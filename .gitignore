@@ -1,3 +1,11 @@
 .godot/
 *.log
 /work/godot/
+
+# Portable Godot engine: Godot.exe is ~156 MB, over GitHub's 100 MB file limit.
+# Download Godot 4.5.1 and place it in engine/ or set GODOT_EXE.
+/engine/
+
+# Local test-run output
+*-results.txt
+capture-v5.txt

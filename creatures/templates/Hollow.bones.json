@@ -1,0 +1,377 @@
+{
+  "bones": [
+    {
+      "head": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "name": "root",
+      "parent": ""
+    },
+    {
+      "head": [
+        0.0,
+        1.2,
+        0.02
+      ],
+      "name": "hips",
+      "parent": "root"
+    },
+    {
+      "head": [
+        0.0,
+        1.45,
+        0.01
+      ],
+      "name": "spine",
+      "parent": "hips"
+    },
+    {
+      "head": [
+        0.0,
+        1.72,
+        -0.05
+      ],
+      "name": "chest",
+      "parent": "spine"
+    },
+    {
+      "head": [
+        0.0,
+        1.96,
+        -0.155
+      ],
+      "name": "neck",
+      "parent": "chest"
+    },
+    {
+      "head": [
+        0.0,
+        2.09,
+        -0.23
+      ],
+      "name": "head",
+      "parent": "neck"
+    },
+    {
+      "head": [
+        0.0,
+        2.13,
+        -0.25
+      ],
+      "name": "jaw",
+      "parent": "head"
+    },
+    {
+      "head": [
+        0.06,
+        1.89,
+        -0.11
+      ],
+      "name": "clav_R",
+      "parent": "chest"
+    },
+    {
+      "head": [
+        0.25,
+        1.88,
+        -0.09
+      ],
+      "name": "uparm_R",
+      "parent": "clav_R"
+    },
+    {
+      "head": [
+        0.33,
+        1.4,
+        -0.05
+      ],
+      "name": "forearm_R",
+      "parent": "uparm_R"
+    },
+    {
+      "head": [
+        0.37,
+        0.94,
+        -0.06
+      ],
+      "name": "hand_R",
+      "parent": "forearm_R"
+    },
+    {
+      "head": [
+        0.372,
+        0.835,
+        -0.094
+      ],
+      "name": "finger0_R",
+      "parent": "hand_R"
+    },
+    {
+      "head": [
+        0.364,
+        0.727,
+        -0.106
+      ],
+      "name": "fingertip0_R",
+      "parent": "finger0_R"
+    },
+    {
+      "head": [
+        0.372,
+        0.835,
+        -0.071
+      ],
+      "name": "finger1_R",
+      "parent": "hand_R"
+    },
+    {
+      "head": [
+        0.364,
+        0.715,
+        -0.083
+      ],
+      "name": "fingertip1_R",
+      "parent": "finger1_R"
+    },
+    {
+      "head": [
+        0.372,
+        0.835,
+        -0.049
+      ],
+      "name": "finger2_R",
+      "parent": "hand_R"
+    },
+    {
+      "head": [
+        0.364,
+        0.719,
+        -0.061
+      ],
+      "name": "fingertip2_R",
+      "parent": "finger2_R"
+    },
+    {
+      "head": [
+        0.372,
+        0.835,
+        -0.026
+      ],
+      "name": "finger3_R",
+      "parent": "hand_R"
+    },
+    {
+      "head": [
+        0.364,
+        0.737,
+        -0.038
+      ],
+      "name": "fingertip3_R",
+      "parent": "finger3_R"
+    },
+    {
+      "head": [
+        0.365,
+        0.9,
+        -0.095
+      ],
+      "name": "thumb_R",
+      "parent": "hand_R"
+    },
+    {
+      "head": [
+        0.12,
+        1.17,
+        0.02
+      ],
+      "name": "thigh_R",
+      "parent": "hips"
+    },
+    {
+      "head": [
+        0.135,
+        0.66,
+        -0.035
+      ],
+      "name": "shin_R",
+      "parent": "thigh_R"
+    },
+    {
+      "head": [
+        0.145,
+        0.11,
+        0.03
+      ],
+      "name": "foot_R",
+      "parent": "shin_R"
+    },
+    {
+      "head": [
+        0.15,
+        0.035,
+        -0.13
+      ],
+      "name": "toe_R",
+      "parent": "foot_R"
+    },
+    {
+      "head": [
+        -0.06,
+        1.89,
+        -0.11
+      ],
+      "name": "clav_L",
+      "parent": "chest"
+    },
+    {
+      "head": [
+        -0.25,
+        1.88,
+        -0.09
+      ],
+      "name": "uparm_L",
+      "parent": "clav_L"
+    },
+    {
+      "head": [
+        -0.33,
+        1.4,
+        -0.05
+      ],
+      "name": "forearm_L",
+      "parent": "uparm_L"
+    },
+    {
+      "head": [
+        -0.37,
+        0.94,
+        -0.06
+      ],
+      "name": "hand_L",
+      "parent": "forearm_L"
+    },
+    {
+      "head": [
+        -0.372,
+        0.835,
+        -0.094
+      ],
+      "name": "finger0_L",
+      "parent": "hand_L"
+    },
+    {
+      "head": [
+        -0.364,
+        0.727,
+        -0.106
+      ],
+      "name": "fingertip0_L",
+      "parent": "finger0_L"
+    },
+    {
+      "head": [
+        -0.372,
+        0.835,
+        -0.071
+      ],
+      "name": "finger1_L",
+      "parent": "hand_L"
+    },
+    {
+      "head": [
+        -0.364,
+        0.715,
+        -0.083
+      ],
+      "name": "fingertip1_L",
+      "parent": "finger1_L"
+    },
+    {
+      "head": [
+        -0.372,
+        0.835,
+        -0.049
+      ],
+      "name": "finger2_L",
+      "parent": "hand_L"
+    },
+    {
+      "head": [
+        -0.364,
+        0.719,
+        -0.061
+      ],
+      "name": "fingertip2_L",
+      "parent": "finger2_L"
+    },
+    {
+      "head": [
+        -0.372,
+        0.835,
+        -0.026
+      ],
+      "name": "finger3_L",
+      "parent": "hand_L"
+    },
+    {
+      "head": [
+        -0.364,
+        0.737,
+        -0.038
+      ],
+      "name": "fingertip3_L",
+      "parent": "finger3_L"
+    },
+    {
+      "head": [
+        -0.365,
+        0.9,
+        -0.095
+      ],
+      "name": "thumb_L",
+      "parent": "hand_L"
+    },
+    {
+      "head": [
+        -0.12,
+        1.17,
+        0.02
+      ],
+      "name": "thigh_L",
+      "parent": "hips"
+    },
+    {
+      "head": [
+        -0.135,
+        0.66,
+        -0.035
+      ],
+      "name": "shin_L",
+      "parent": "thigh_L"
+    },
+    {
+      "head": [
+        -0.145,
+        0.11,
+        0.03
+      ],
+      "name": "foot_L",
+      "parent": "shin_L"
+    },
+    {
+      "head": [
+        -0.15,
+        0.035,
+        -0.13
+      ],
+      "name": "toe_L",
+      "parent": "foot_L"
+    }
+  ],
+  "creature": "Hollow",
+  "facing": "-Z",
+  "units": "metres",
+  "up": "+Y"
+}
