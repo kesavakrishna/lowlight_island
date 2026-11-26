@@ -37,6 +37,7 @@ class Creature:
 	var tick := 0.0
 	var clip := ""
 	var flag := false         # one-shot effect inside a timed action (spores, snare, ram impact)
+	var focus                 # the survivor it is dealing with (island.gd nearest_survivor)
 
 var game
 var list: Array[Creature] = []
@@ -157,7 +158,11 @@ func spawn_veilcaps(avoid: Array[Vector3]) -> void:
 		var p := land_point(rng.randf_range(150, 1000), rng.randf_range(-450, 450))
 		if game.canopy_cover(p) > 0.4 or game.terrain_noise.get_noise_2d(p.x * 0.41, p.z * 0.41) > 0.2:
 			centres.append(p)
-	centres.shuffle()
+	for i in range(centres.size() - 1, 0, -1):   # seeded shuffle: every co-op game must place the same Veilcaps
+		var j := rng.randi_range(0, i)
+		var swap = centres[i]
+		centres[i] = centres[j]
+		centres[j] = swap
 	var placed: Array[Vector3] = []
 	for centre in centres:
 		if placed.size() >= 16:
@@ -187,17 +192,20 @@ func night_out(c: Creature) -> bool:
 	return game.night_active() and (c.night == 1 or game.second_night())
 
 func update(delta: float) -> void:
+	game.refresh_local()
+	game.focus = game.me
 	if not enabled:
 		return
 	var p: Vector3 = game.player.position
-	player_speed = Vector2(p.x - last_player.x, p.z - last_player.z).length() / maxf(delta, 1e-4)
+	game.me.speed = Vector2(p.x - last_player.x, p.z - last_player.z).length() / maxf(delta, 1e-4)
 	last_player = p
 	calm = maxf(calm - delta, 0.0)
 	tier_clock -= delta
 	if tier_clock <= 0.0:
 		tier_clock = 0.5
 		for c in list:
-			var d := c.body.position.distance_to(p)
+			var near = game.nearest_survivor(c.body.position)
+			var d: float = c.body.position.distance_to(near.position if near != null else p)
 			c.tier = 0 if d < ACTIVE_RANGE else (1 if d < NEAR_RANGE else 2)
 			var shown := c.tier < 2 and (night_out(c) or c.kind != "Hollow")
 			c.body.visible = shown
@@ -217,6 +225,13 @@ func update(delta: float) -> void:
 				continue
 			step = c.tick
 		c.tick = 0.0
+		# Each creature deals with the nearest survivor, and keeps after the one it is already hunting.
+		var f = game.nearest_survivor(c.body.position, c.focus if c.state in ["chase", "warn", "charge", "pounce", "siege", "howl"] else null)
+		if f == null:
+			continue
+		c.focus = f
+		game.focus = f
+		player_speed = f.speed
 		match c.kind:
 			"Hollow": update_hollow(c, step, chasers)
 			"Veilcap": update_veilcap(c, step, chasers)
@@ -272,13 +287,14 @@ func move(c: Creature, goal: Vector3, speed: float, delta: float, avoid_water :=
 # Shared senses ----------------------------------------------------------------------------------
 
 func player_hidden() -> bool:
-	return game.crouched and not game.light.visible and ((game.perch == null and game.foliage_hidden()) or (game.perch != null and game.perch_leafy()))
+	var f = game.focus
+	return f.crouched and not f.light and (f.foliage or f.leafy)
 
 func line_of_sight(c: Creature, eye: float) -> bool:
-	return not game.blocked(c.body.position + Vector3.UP * eye, game.camera.global_position, 5)
+	return not game.blocked(c.body.position + Vector3.UP * eye, game.focus.eye, 5)
 
 func in_cone(c: Creature, half_angle_deg: float) -> bool:
-	var to: Vector3 = game.player.position - c.body.position
+	var to: Vector3 = game.focus.position - c.body.position
 	to.y = 0.0
 	if to.length() < 0.5:
 		return true
@@ -291,11 +307,11 @@ func noticing() -> float:
 	return (0.5 if calm > 0.0 else 1.0)*(1.0+game.alert_boost())
 
 func catch_if_close(c: Creature, reach: float) -> bool:
-	if game.ended or game.test_invisible:
+	if game.ended or game.focus.invisible:
 		return false
-	var d: float = c.body.position.distance_to(game.player.position)
+	var d: float = c.body.position.distance_to(game.focus.position)
 	if d < reach and line_of_sight(c, 1.0):
-		game.catch_player(c.body, c.anim, c.kind)
+		game.catch_survivor(game.focus, c.body, c.anim, c.kind)
 		return true
 	return false
 
@@ -333,20 +349,20 @@ func update_hollow(c: Creature, delta: float, chasers: int) -> void:
 			end_chase(c, "rest")
 			c.body.position = c.home
 		return
-	var p: Vector3 = game.player.position
+	var p: Vector3 = game.focus.position
 	var dist := c.body.position.distance_to(p)
 	c.timer += delta
 	c.cooldown = maxf(c.cooldown - delta, 0.0)
 	# Senses: movement inside the gaze cone, light from far, glowing spores from farther.
 	var sees := false
-	if c.tier == 0 and not game.test_invisible:
-		var sight: float = 45.0 * (1.0 - 0.6 * game.canopy_cover(p)) * (1.8 if game.spore_time > 0.0 else 1.0)
-		var lit: bool = game.light.visible
+	if c.tier == 0 and not game.focus.invisible:
+		var sight: float = 45.0 * (1.0 - 0.6 * game.canopy_cover(p)) * (1.8 if game.focus.spores else 1.0)
+		var lit: bool = game.focus.light
 		if lit:
 			sight = 70.0
 		if dist < sight and in_cone(c, 65.0) and line_of_sight(c, 2.1):
-			var moving: bool = player_speed > 0.35 or not game.climb_path.is_empty()
-			if lit or game.spore_time > 0.0 or dist < 3.0 or (moving and not player_hidden()):
+			var moving: bool = player_speed > 0.35 or game.focus.climbing
+			if lit or game.focus.spores or dist < 3.0 or (moving and not player_hidden()):
 				sees = true
 				var rate := 3.5 if (lit or player_speed > 5.5) else (0.9 if player_speed > 2.6 else 0.4)
 				rate *= clampf(1.6 - dist / sight, 0.35, 1.6) * noticing()
@@ -401,7 +417,7 @@ func update_hollow(c: Creature, delta: float, chasers: int) -> void:
 			if dist < 4.5 and sees and c.cooldown < 25.0:
 				c.state = "pounce"
 				c.timer = 0.0
-			elif game.perch != null and p.y - game.ground_surface_height(p) > 2.0:
+			elif game.focus.perch != null and p.y - game.ground_surface_height(p) > 2.0:
 				c.state = "siege"
 				c.timer = 0.0
 			else:
@@ -425,13 +441,13 @@ func update_hollow(c: Creature, delta: float, chasers: int) -> void:
 				c.timer = 0.0
 		"siege":
 			# Only the crash-site Hollow climbs; the others wait at the foot of the tree.
-			var foot: Vector3 = game.perch.trunk if game.perch != null else c.target
+			var foot: Vector3 = game.focus.perch.trunk if game.focus.perch != null else c.target
 			play(c, "listen" if c.body.position.distance_to(foot) < 2.2 else "run")
 			if c.body.position.distance_to(foot) >= 2.2:
 				move(c, foot, 5.0, delta)
 			else:
 				face(c, p, 3.0, delta)
-			if game.perch == null:
+			if game.focus.perch == null:
 				c.state = "chase"
 			elif (player_hidden() and c.timer > 12.0) or c.timer > 30.0:
 				end_chase(c, "patrol")
@@ -456,14 +472,14 @@ func update_hollow(c: Creature, delta: float, chasers: int) -> void:
 # ---- VEILCAP ------------------------------------------------------------------------------------
 
 func update_veilcap(c: Creature, delta: float, chasers: int) -> void:
-	var p: Vector3 = game.player.position
+	var p: Vector3 = game.focus.position
 	var dist := c.body.position.distance_to(p)
 	c.timer += delta
 	c.cooldown = maxf(c.cooldown - delta, 0.0)
 	var night := night_out(c)
 	# Feels footsteps through the soil: not from wood, not from water, barely from a crouch.
 	var felt := false
-	if c.tier == 0 and not game.test_invisible and game.perch == null and not game.wading and p.y - game.ground_surface_height(p) < 0.45:
+	if c.tier == 0 and not game.focus.invisible and game.focus.perch == null and not game.focus.wading and p.y - game.ground_surface_height(p) < 0.45:
 		var reach := 24.0 if player_speed > 5.5 else (10.0 if player_speed > 2.6 else (3.0 if player_speed > 0.3 else 0.0))
 		if not night:
 			reach = minf(reach, 1.6)
@@ -473,9 +489,9 @@ func update_veilcap(c: Creature, delta: float, chasers: int) -> void:
 	else:
 		c.detection = maxf(c.detection - 0.35 * delta, 0.0)
 	# A flashlight held on it makes the caps close.
-	if game.light.visible and dist < 14.0 and c.state not in ["flinch", "burst", "kill"]:
-		var cam_fwd: Vector3 = -game.camera.global_transform.basis.z
-		var to: Vector3 = (c.body.position + Vector3.UP * 1.6 - game.camera.global_position).normalized()
+	if game.focus.light and dist < 14.0 and c.state not in ["flinch", "burst", "kill"]:
+		var cam_fwd: Vector3 = game.focus.look
+		var to: Vector3 = (c.body.position + Vector3.UP * 1.6 - game.focus.eye).normalized()
 		if cam_fwd.dot(to) > 0.95:
 			c.state = "flinch"
 			c.timer = 0.0
@@ -526,8 +542,8 @@ func update_veilcap(c: Creature, delta: float, chasers: int) -> void:
 			play(c, "spore_burst", 0.15)
 			if c.timer > 1.0 and not c.flag:
 				c.flag = true
-				if dist < 7.5 and not game.test_invisible:
-					game.mark_spores(18.0)
+				if dist < 7.5 and not game.focus.invisible:
+					game.affect(game.focus, "spores", 18.0)
 			if c.timer > 2.0:
 				c.cooldown = 14.0
 				c.flag = false
@@ -537,8 +553,8 @@ func update_veilcap(c: Creature, delta: float, chasers: int) -> void:
 			play(c, "root_snare", 0.15)
 			if c.timer > 0.9 and not c.flag:
 				c.flag = true
-				if dist < 12.5 and game.perch == null and not game.test_invisible:
-					game.snare(3.0)
+				if dist < 12.5 and game.focus.perch == null and not game.focus.invisible:
+					game.affect(game.focus, "snare", 3.0)
 			if c.timer > 1.8:
 				c.state = "hunt"
 				c.timer = 0.0
@@ -551,23 +567,23 @@ func update_veilcap(c: Creature, delta: float, chasers: int) -> void:
 # ---- THORNBACK ----------------------------------------------------------------------------------
 
 func update_thornback(c: Creature, delta: float, chasers: int) -> void:
-	var p: Vector3 = game.player.position
+	var p: Vector3 = game.focus.position
 	var dist := c.body.position.distance_to(p)
 	var from_home := Vector2(p.x - c.home.x, p.z - c.home.z).length()
 	c.timer += delta
 	var night := night_out(c)
 	var sees := false
-	if c.tier == 0 and not game.test_invisible and from_home < TERRITORY * 1.45:
+	if c.tier == 0 and not game.focus.invisible and from_home < TERRITORY * 1.45:
 		var awake := night or c.state not in ["rest", "sleep"]
-		var sight: float = (24.0 if awake else 3.5) * (1.6 if game.spore_time > 0.0 else 1.0)
-		var noticed: bool = not player_hidden() and (awake or (player_speed > 1.0 and not game.crouched))
+		var sight: float = (24.0 if awake else 3.5) * (1.6 if game.focus.spores else 1.0)
+		var noticed: bool = not player_hidden() and (awake or (player_speed > 1.0 and not game.focus.crouched))
 		if dist < sight and (in_cone(c, 60.0) or not awake or dist < 2.0) and noticed and line_of_sight(c, 1.9):
 			sees = true
-			var rate: float = 3.0 if game.light.visible else (0.6 if game.crouched else 1.3)
+			var rate: float = 3.0 if game.focus.light else (0.6 if game.focus.crouched else 1.3)
 			c.detection = minf(c.detection + rate * delta * noticing() * (3.0 if not awake else 1.0), 1.0)
 	if not sees:
 		c.detection = maxf(c.detection - 0.4 * delta, 0.0)
-	var in_tree: bool = game.perch != null and Vector2(game.perch.trunk.x - c.home.x, game.perch.trunk.z - c.home.z).length() < TERRITORY * 1.3
+	var in_tree: bool = game.focus.perch != null and Vector2(game.focus.perch.trunk.x - c.home.x, game.focus.perch.trunk.z - c.home.z).length() < TERRITORY * 1.3
 	match c.state:
 		"rest", "sleep":
 			c.state = "sleep"
@@ -656,11 +672,11 @@ func update_thornback(c: Creature, delta: float, chasers: int) -> void:
 # Rams the tree the player is in. Below 10 m a ram shakes you off unless you hold on near the trunk,
 # crouched. Higher up it can only wait; hidden in leaves long enough, it gives up.
 func siege(c: Creature, p: Vector3, delta: float) -> void:
-	if game.perch == null:
+	if game.focus.perch == null:
 		c.state = "warn" if c.detection > 0.5 else "look"
 		c.timer = 0.0
 		return
-	var trunk: Vector3 = game.perch.trunk
+	var trunk: Vector3 = game.focus.perch.trunk
 	if c.body.position.distance_to(trunk) > 2.4:
 		play(c, "walk", 0.2, 1.4)
 		if not move(c, trunk, 2.6, delta, true):
@@ -674,12 +690,12 @@ func siege(c: Creature, p: Vector3, delta: float) -> void:
 		c.flag = false
 		if not siege_warned:
 			siege_warned = true
-			game.show_message("It lowers its spines at your tree. Hold on near the trunk!")
+			game.tell(game.focus, "It lowers its spines at your tree. Hold on near the trunk!")
 	elif cycle < 1.7:
 		play(c, "ram", 0.1)
 		if cycle > 1.25 and not c.flag:
 			c.flag = true
-			game.tree_rammed(height)
+			game.affect(game.focus, "ram", height)
 	else:
 		play(c, "idle", 0.3)
 	if (player_hidden() and c.timer > 20.0) or c.timer > 45.0:

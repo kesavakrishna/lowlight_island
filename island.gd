@@ -203,6 +203,17 @@ var moon_tint := Color("9cbcf0")     # red on a blood moon
 var flash := 0.0                     # lightning
 var sea_offset := 0.0                # tide: the sea is this much above its usual level
 
+const Survivor := preload("res://net/survivor.gd")
+var me = Survivor.new()               # the local player, as creatures see them (refresh_local)
+var survivors: Array = [me]           # everyone on the island; teammates join in co-op
+var focus = me                        # the survivor a population creature is dealing with right now
+var hunted                            # the survivor the crash-site Hollow is after
+var coop: Node                        # net/coop.gd in a co-op run, otherwise null
+var lobby: Control                    # net/lobby.gd while the co-op lobby is open on the title screen
+var bot := false                      # --bot: a scripted test player (co-op smoke test)
+static var dev_args_read := false     # --host / --join / --autostart / --quit-after are read once per launch
+static var autostart := 0
+
 func generate_layout() -> void:
 	if world_seed < 0:
 		rng.randomize()
@@ -316,6 +327,16 @@ func generate_layout() -> void:
 		if flat: plains.append(c)
 
 func _ready() -> void:
+	me.local = true
+	var session := net()
+	var in_coop: bool = session != null and session.in_match and not session.match_params.is_empty()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--seed=") and not in_coop:
+			world_seed = int(a.get_slice("=", 1))   # replay an island on purpose
+	if in_coop:
+		world_seed = int(session.match_params["seed"])
+		expedition_mode = false   # co-op covers the six-minute rescue for now
+		resume = false
 	if not mode_read:
 		mode_read = true
 		expedition_mode = OS.get_cmdline_user_args().has("--expedition")
@@ -328,11 +349,13 @@ func _ready() -> void:
 			if not saved.is_empty():
 				world_seed = int(saved.seed)
 				story.pending = saved
+	var build_start := Time.get_ticks_msec()
 	generate_layout()
 	map_forest()
 	build_world()
 	add_child(population)
 	population.setup(self)
+	print("island %d built in %.1f s" % [world_seed, (Time.get_ticks_msec()-build_start)/1000.0])
 	if story != null:
 		add_child(story)
 		story.populate()
@@ -367,6 +390,17 @@ func _ready() -> void:
 	setup_build_preview()
 	update_light()
 	setup_hud()
+	if session != null:
+		session.match_begin.connect(_on_match_begin)
+		session.roster_changed.connect(_on_roster_changed)
+	if in_coop:
+		coop = preload("res://net/coop.gd").new()
+		add_child(coop)
+		coop.setup(self)
+		coop.place_crew()
+		read_dev_args()
+		return
+	read_dev_args()
 	var saved: Dictionary = preload("res://story/expedition.gd").read_save()
 	var resume_line := "\nC  continue the saved expedition (day %d)" % int(saved.day) if not saved.is_empty() else ""
 	if story != null:
@@ -375,7 +409,131 @@ func _ready() -> void:
 			story.restore(story.pending)
 			story.pending = {}
 	else:
-		show_message("LOWLIGHT ISLAND\nThe island is dark. Click to start.\nX  switch to the Expedition" + resume_line, 0.0)
+		show_message("LOWLIGHT ISLAND\nThe island is dark. Click to start.\nX  switch to the Expedition     M  play with friends (co-op)" + resume_line, 0.0)
+
+# Building an island takes many seconds; in a co-op session keep answering the network meanwhile
+# so the connection isn't dropped (net.gd also allows a long timeout).
+func keep_alive() -> void:
+	var session := net()
+	if session != null and session.in_session:
+		multiplayer.poll()
+
+func net() -> Node:
+	return get_node_or_null("/root/Net")
+
+# Command-line options for testing co-op without the lobby (each read once per launch):
+#   --host / --join=ADDRESS / --name=NAME / --autostart=N (host starts once N are in) / --seed=N
+#   --bot (walk and pick up the battery by script) / --quit-after=SECONDS (print a SMOKE line and quit)
+func read_dev_args() -> void:
+	var args := OS.get_cmdline_user_args()
+	for a in args:
+		if a == "--bot":
+			bot = true
+		elif a == "--bot=idle":
+			bot = false   # stands where it spawned (screenshots)
+		elif a == "--look-at-crew" and coop != null:
+			get_tree().create_timer(0.5).timeout.connect(func() -> void:
+				for s in survivors:
+					if not s.local:
+						player.look_at(Vector3(s.position.x, player.position.y, s.position.z))
+						camera.rotation.x = -0.12
+						break)
+		elif a == "--invisible":
+			test_invisible = true   # testing: creatures ignore this player
+		elif a.begins_with("--test-down=") and coop != null and coop.is_host:
+			coop.test_down_at = float(a.get_slice("=", 1))
+		elif a == "--test-skip-night" and coop != null and coop.is_host:
+			coop.test_skip_night = true
+		elif a.begins_with("--start-time=") and coop != null and coop.is_host:
+			coop.test_start_time = float(a.get_slice("=", 1))
+		elif a.begins_with("--screenshot="):
+			var shot_path := a.get_slice("=", 1)
+			var delay := 8.0
+			for b in args:
+				if b.begins_with("--shot-delay="):
+					delay = float(b.get_slice("=", 1))
+			get_tree().create_timer(delay).timeout.connect(func() -> void:
+				get_viewport().get_texture().get_image().save_png(shot_path)
+				print("screenshot saved ", shot_path))
+		elif a.begins_with("--quit-after="):
+			get_tree().create_timer(float(a.get_slice("=", 1))).timeout.connect(smoke_report)
+	if dev_args_read:
+		return
+	dev_args_read = true
+	var session := net()
+	if session == null:
+		return
+	var pname := "Bot" if bot else ""
+	for a in args:
+		if a.begins_with("--name="):
+			pname = a.get_slice("=", 1)
+		elif a.begins_with("--seed="):
+			session.forced_seed = int(a.get_slice("=", 1))
+		elif a.begins_with("--autostart="):
+			autostart = int(a.get_slice("=", 1))
+			session.min_players = maxi(autostart, 1)
+	for a in args:
+		if a == "--host":
+			session.host_session(session.DEFAULT_PORT, pname if pname != "" else "Host")
+		elif a.begins_with("--join="):
+			session.join_session(a.get_slice("=", 1), session.DEFAULT_PORT, pname if pname != "" else "Guest")
+
+func _on_roster_changed() -> void:
+	var session := net()
+	if autostart > 0 and session.is_host and not session.in_match and session.roster.size() >= autostart:
+		session.start_match()
+	if lobby != null:
+		lobby.refresh()
+
+func _on_match_begin(_params: Dictionary) -> void:
+	get_tree().reload_current_scene()
+
+func open_lobby() -> void:
+	if lobby != null:
+		return
+	lobby = preload("res://net/lobby.gd").new()
+	lobby.game = self
+	notice.get_parent().add_child(lobby)
+	notice.hide()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func close_lobby() -> void:
+	if lobby != null:
+		lobby.queue_free()
+		lobby = null
+	notice.show()
+
+# A fingerprint of the generated island and its creatures: equal on every game in a co-op run.
+func world_fingerprint() -> int:
+	var parts: Array = [perches.size(), tree_sites.size(), supply_caches.size(), snappedf(battery.position.x, 0.01), snappedf(battery.position.z, 0.01)]
+	for c in population.list:
+		parts.append(snappedf(c.home.x, 0.1))
+	for site in tree_sites:
+		parts.append(snappedf(site.x, 0.1))
+	return hash(str(parts))
+
+func fingerprint_parts() -> String:
+	var homes: Array = []
+	for c in population.list:
+		homes.append(snappedf(c.home.x, 0.1))
+	var sites: Array = []
+	for site in tree_sites:
+		sites.append(snappedf(site.x, 0.1))
+	return "perches=%d sites=%d/%d caches=%d battery=%s pop=%d" % [perches.size(), tree_sites.size(), hash(str(sites)), supply_caches.size(), battery.position.snapped(Vector3.ONE*0.01), hash(str(homes))]
+
+func smoke_report() -> void:
+	var role := "solo"
+	if coop != null:
+		role = "host" if coop.is_host else "client"
+	var moved := 0.0
+	for s in survivors:
+		if not s.local:
+			moved = maxf(moved, s.position.length())
+	print("SMOKE %s players=%d started=%s time=%.1f fingerprint=%d snapshots=%d inputs=%d remote_from_spawn=%.1f local_from_spawn=%.1f carrier=%d carrying=%s" % [
+		role, survivors.size(), started, time, world_fingerprint(), coop.snapshots if coop != null else 0, coop.remote_inputs if coop != null else 0,
+		moved, player.position.length(), coop.battery_carrier if coop != null else 0, carrying])
+	print("FINGERPRINT " + fingerprint_parts())
+	get_tree().quit()
 
 func material(color: Color) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
@@ -510,11 +668,13 @@ func build_world() -> void:
 			ecology.colors[name_key]=material.emission
 	night_basin = lake_outlet + axis*basin_sizes.back().x*1.14
 	night_grove_enabled = rng.randf()<.82
+	keep_alive()
 	build_terrain()
 	rock_noise.seed = rng.randi()
 	rock_noise.frequency = 2.1
 	var rock := rock_mesh()
 	karst.setup(self)
+	keep_alive()
 	karst.place_karst()
 	if story != null:
 		story.plan()  # reserve the expedition sites before anything is planted
@@ -528,7 +688,9 @@ func build_world() -> void:
 	for offset in [Vector2(13,12),Vector2(16,14),Vector2(19,-13)]:
 		if add_tree(axis*offset.x+side*offset.y,15.0,false,3):
 			break
+	keep_alive()
 	build_rainforest(grove)
+	keep_alive()
 	build_jungle(grove)
 	for i in range(940):
 		var spot := Vector3(rng.randf_range(-197,197),0,rng.randf_range(-197,197))
@@ -546,6 +708,7 @@ func build_world() -> void:
 			add_tree(spot,height,false,1 if size > 0.44 and height < 20.0 else 0)
 	add_tree(tree,29.0,true)
 	add_understory(grove)
+	keep_alive()
 	plant_outer_island()
 	if not ecology.instances.has("Arch Palm"):
 		for station in forest_walk:
@@ -556,7 +719,9 @@ func build_world() -> void:
 	collecting_forest = false
 	shrub_neighbors.clear()
 	crown_anchors.clear()
+	keep_alive()
 	dress_forest_floor()
+	keep_alive()
 	batch_forest()
 	build_treehouse()
 	for x in [-3.55,3.55]:
@@ -630,12 +795,16 @@ func build_world() -> void:
 			cover.append(spot)
 	for i in range(cover.size()):
 		cover[i].y = elevation(cover[i])
+	keep_alive()
 	add_leaves()
+	keep_alive()
 	add_grass()
+	keep_alive()
 	build_cliff_faces()
 	add_talus(rock)
 	dress_grove()
 	build_fall_cliff()
+	keep_alive()
 	karst.dress_water()
 	for plain in plains:
 		# A scatter of lone mossy boulders out on each plain.
@@ -645,8 +814,10 @@ func build_world() -> void:
 			p.y = ground_surface_height(p)
 			if coast_depth(p) > 6.0 and not karst.keep_open(p) and freshwater_distance(p) > 4.0:
 				karst.add_boulder(p,rng.randf_range(0.9,2.4),true)
+	keep_alive()
 	karst.skin_steep()
 	karst.flush_cobbles()
+	keep_alive()
 	refit_blocked_forks()
 	build_motes()
 	build_creature()
@@ -2741,6 +2912,34 @@ func catch_player(body: Node3D, anim: AnimationPlayer, kind: String) -> void:
 	anim.play("kill",0.1)
 	finish(false,"A %s caught you." % kind)
 
+# A creature reached survivor s. Solo: the run ends (catch_player). Co-op: they go down and a teammate can help.
+func catch_survivor(s, body: Node3D, anim: AnimationPlayer, kind: String) -> void:
+	if coop == null:
+		if s.local:
+			catch_player(body, anim, kind)
+		return
+	coop.down(s, body, anim, kind)
+
+# A creature's effect on survivor s (spores, snare, tree ram), applied by the game that survivor plays in.
+func affect(s, what: String, value: float) -> void:
+	if s == null:
+		return
+	if not s.local:
+		if coop != null:
+			coop.affect(s, what, value)
+		return
+	match what:
+		"spores": mark_spores(value)
+		"snare": snare(value)
+		"ram": tree_rammed(value)
+
+func break_door() -> void:
+	set_door_closed(false)
+	door_broken = true
+	show_message("The cave door broke!")
+	if coop != null:
+		coop.world_event("door", [door_built, door_broken, false])
+
 func mark_spores(seconds: float) -> void:
 	if spore_time <= 0.0:
 		show_message("Spores! You're glowing. Wash them off in water.",4.0)
@@ -2751,6 +2950,8 @@ func snare(seconds: float) -> void:
 	show_message("Roots grab your legs!",2.0)
 
 func creature_howl(at: Vector3) -> void:
+	if coop != null:
+		coop.howl(at)
 	howl.position = at
 	howl.pitch_scale = rng.randf_range(0.9,1.1)
 	howl.play()
@@ -2804,6 +3005,7 @@ func setup_hud() -> void:
 	notice.offset_top = -96
 	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	notice.add_theme_font_size_override("font_size", 28)
+	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	spore_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	spore_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spore_veil.color = Color(0.3,0.86,0.78,0.0)
@@ -2824,9 +3026,11 @@ func show_message(message: String, seconds := 3.0) -> void:
 	display_time = seconds
 
 func _unhandled_input(event: InputEvent) -> void:
+	if lobby != null:
+		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not ended:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		if not started:
+		if not started and coop == null:
 			started = true
 			show_message("Stay low until first light. C to crouch.", 4.0)
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -2848,7 +3052,21 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.keycode == KEY_ESCAPE:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		if event.keycode == KEY_R and ended:
+			var session := net()
+			if coop != null and session != null and session.in_session:
+				if coop.is_host:
+					session.start_match()
+				return
 			get_tree().reload_current_scene()
+		if event.keycode == KEY_L and coop != null and ended:
+			net().leave_session()
+			get_tree().reload_current_scene()
+			return
+		if coop != null and not started:
+			return
+		if event.keycode == KEY_M and not started:
+			open_lobby()
+			return
 		if event.keycode == KEY_X and not started:
 			expedition_mode = not expedition_mode
 			get_tree().reload_current_scene()
@@ -2864,7 +3082,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		match event.keycode:
 			KEY_F: light.visible = not light.visible
 			KEY_C: crouched = not crouched
-			KEY_E: interact()
+			KEY_E:
+				if action() == "revive":
+					coop.start_revive(coop.downed_near())
+				else:
+					interact()
 			KEY_SPACE: jump_requested = true
 			KEY_Q: climb_higher()
 			KEY_G: throw_decoy()
@@ -2892,6 +3114,10 @@ func throw_decoy() -> void:
 	decoys -= 1
 	var direction := -player.transform.basis.z
 	var landing := player.position + direction * 11.0
+	if coop != null:
+		coop.request("decoy",[landing])
+		show_message("Decoy thrown")
+		return
 	population.decoy(landing)
 	if not chase:
 		target = landing
@@ -2900,8 +3126,10 @@ func throw_decoy() -> void:
 	show_message("Decoy thrown")
 
 func action() -> String:
-	if not climb_path.is_empty():
+	if not climb_path.is_empty() or me.down or me.escaped:
 		return ""
+	if coop != null and coop.downed_near() != null:
+		return "revive"
 	if placing_screen:
 		return "place_screen"
 	if perch != null:
@@ -2953,17 +3181,29 @@ func interact() -> void:
 	var key := action()
 	match key:
 		"wood":
+			if coop != null:
+				coop.request("wood",[supply_caches.find(nearby_wood())])
+				return
 			nearby_wood().hide()
 			wood += 4
 			show_message("Picked up four planks")
 		"pickup":
+			if coop != null:
+				coop.request("pickup")
+				return
 			battery.hide()
 			carrying = true
 		"drop":
+			if coop != null:
+				coop.request("drop",[player.position])
+				return
 			battery.position = player.position
 			battery.show()
 			carrying = false
 		"power":
+			if coop != null:
+				coop.request("power")
+				return
 			powered = true
 			carrying = false
 			show_message("Rescue confirmed. Board at the dock after dawn.",5.0)
@@ -2973,7 +3213,9 @@ func interact() -> void:
 				show_message("Circle the trunk to the low branch or ladder.")
 				return
 			perch = site
-			if chase and creature.position.distance_to(player.position) < 25.0 and not blocked(creature.position+Vector3.UP*1.91,camera.global_position,5):
+			if coop != null and not coop.is_host:
+				coop.request("climbed",[perches.find(perch)])
+			elif chase and (hunted == null or hunted == me) and creature.position.distance_to(player.position) < 25.0 and not blocked(creature.position+Vector3.UP*1.91,camera.global_position,5):
 				pursue_tree(perch)
 			climb_path = PackedVector3Array([perch.base])
 			if perch != landmark_perch:
@@ -3008,14 +3250,26 @@ func interact() -> void:
 			door_broken = false
 			set_door_closed(false)
 			show_message("Door built. Step inside, then close it with E.")
-		"open_door": set_door_closed(false)
+			share_door()
+		"open_door":
+			set_door_closed(false)
+			share_door()
 		"close_door":
 			if absf(player.position.z - door.position.z) > 0.55:
 				set_door_closed(true)
-		"escape": finish(true,"You reached the rescue boat.")
+				share_door()
+		"escape":
+			if coop != null:
+				coop.request("escape")
+				return
+			finish(true,"You reached the rescue boat.")
 		_:
 			if story != null and key != "":
 				story.interact(key)
+
+func share_door() -> void:
+	if coop != null:
+		coop.request("door",[door_built, door_broken, door.visible])
 
 func climb_top(site: TreePerch) -> Vector3:
 	return site.climb_anchor
@@ -3183,8 +3437,13 @@ func build_branch_platform() -> void:
 		show_message("A platform needs two planks.")
 		return
 	wood -= 2
-	var floor_pos: Vector3 = spot.origin
-	var platform := box(floor_pos,Vector3(2.56,0.22,2.3),Color("6c5032"))
+	make_platform(spot, perches.find(perch))
+	if coop != null:
+		coop.request("platform",[spot, perches.find(perch)])
+	show_message("Platform built. Aim at the edge and press B to add a screen.")
+
+func make_platform(spot: Transform3D, perch_index: int) -> void:
+	var platform := box(spot.origin,Vector3(2.56,0.22,2.3),Color("6c5032"))
 	platform.set_meta("climbable",true)
 	platform.basis = spot.basis
 	branch_platforms.append(platform)
@@ -3194,8 +3453,16 @@ func build_branch_platform() -> void:
 	for x in [-0.87,0.87]:
 		var support := timber(platform,Vector3(x,-0.53,-0.42),Vector3(0.11,1.3,0.11),Color("64472e"))
 		support.rotation.x = -0.72
-	perch.platform = platform
-	show_message("Platform built. Aim at the edge and press B to add a screen.")
+	if perch_index >= 0 and perch_index < perches.size():
+		perches[perch_index].platform = platform
+
+func make_screen(pos: Vector3, angle: float) -> void:
+	var panel := box(pos,Vector3(1.46,1.13,0.14),Color("77573b"))
+	panel.rotation.y = angle
+	panel.collision_layer = 4
+	panel.get_child(0).hide()
+	for i in range(5):
+		timber(panel,Vector3(0,-0.45+i*0.225,0),Vector3(1.46,0.225,0.14),Color("705234").lightened((i%3)*0.04))
 
 func setup_build_preview() -> void:
 	var panel := BoxMesh.new()
@@ -3271,12 +3538,9 @@ func place_screen() -> void:
 	if not update_screen_preview():
 		return
 	wood -= 1
-	var panel := box(preview.position,Vector3(1.46,1.13,0.14),Color("77573b"))
-	panel.rotation.y = screen_angle
-	panel.collision_layer = 4
-	panel.get_child(0).hide()
-	for i in range(5):
-		timber(panel,Vector3(0,-0.45+i*0.225,0),Vector3(1.46,0.225,0.14),Color("705234").lightened((i%3)*0.04))
+	make_screen(preview.position, screen_angle)
+	if coop != null:
+		coop.request("screen",[preview.position, screen_angle])
 	placing_screen = false
 	preview.hide()
 	show_message("Screen placed. Crouch behind it to break sight.")
@@ -3318,7 +3582,7 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if not started or ended:
 		return
-	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and coop == null and not bot:
 		show_message("Paused\nClick to resume")
 		return
 	step_world(delta)
@@ -3336,13 +3600,19 @@ func step_world(delta: float) -> void:
 			story.new_day()
 	else:
 		time += delta
-		if time >= DEADLINE:
-			finish(false,"The pickup window closed.")
+		if time >= DEADLINE and (coop == null or coop.is_host):
+			if coop != null:
+				coop.end_run(false,"The pickup window closed.")
+			else:
+				finish(false,"The pickup window closed.")
 			return
 	var move := Vector3.ZERO
-	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not (me.down or me.escaped):
 		move.x = float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 		move.z = float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
+	if bot:
+		bot_step()
+		move.z = -1.0 if time < 8.0 else 0.0
 	var sprinting: bool = not carrying and not (story != null and story.heavy()) and not crouched and move.length() > 0 and stamina > 4 and Input.is_physical_key_pressed(KEY_SHIFT)
 	stamina = clampf(stamina + (-29.0 if sprinting else (0.0 if spore_time > 0.0 else 17.0))*delta,0,100)
 	var waterline := -.23
@@ -3390,8 +3660,11 @@ func step_world(delta: float) -> void:
 		update_screen_preview()
 	else:
 		preview.hide()
-	camera.position.y = move_toward(camera.position.y,0.82 if crouched else 1.65,delta*5)
-	if time < FIRST_DAWN or (time >= DAY and time < NIGHT):
+	camera.position.y = move_toward(camera.position.y,0.35 if me.down else (0.82 if crouched else 1.65),delta*5)
+	me.noisy = sprinting or (wading and move.length_squared() > 0.0)
+	if coop != null and not coop.is_host:
+		pass  # the host runs every creature; coop.gd draws them from its snapshots
+	elif time < FIRST_DAWN or (time >= DAY and time < NIGHT):
 		creature.show()
 		update_creature(delta,sprinting or (wading and move.length_squared() > 0.0))
 		update_howl(delta)
@@ -3407,10 +3680,63 @@ func step_world(delta: float) -> void:
 		warned_climb = false
 		pursuing_perch = null
 		howl.stop()
-	population.update(delta)
+	if coop != null and not coop.is_host and night_active():
+		update_howl(delta)   # a client hears the island's distant howls too
+	if coop == null or coop.is_host:
+		population.update(delta)
 	if story != null and not ended:
 		story.step(delta)
 	update_hud()
+
+# --bot: a scripted player for the co-op smoke test. Walks out, fetches the battery, powers the radio and
+# boards; helps up a downed teammate on the way. Teleports between steps (it tests the network, not walking).
+var bot_stage := 0
+var bot_wait := 0.0
+func bot_step() -> void:
+	bot_wait -= get_physics_process_delta_time()
+	if bot_wait > 0.0 or me.down or me.escaped or not started:
+		return
+	if coop != null and coop.revive_target == null:
+		for s in survivors:
+			if s.down and not s.local:
+				player.position = s.position + Vector3(0.8, 0.4, 0)
+				player.velocity = Vector3.ZERO
+				coop.start_revive(s)
+				bot_wait = 3.5
+				return
+	if bot_stage == 0 and time > 9.0:
+		bot_stage = 1
+		player.position = battery.position + Vector3(0.6, 0.3, 0)
+		player.velocity = Vector3.ZERO
+		bot_wait = 1.0
+	elif bot_stage == 1:
+		if carrying:
+			bot_stage = 2
+			player.position = radio + Vector3(1.5, 0.5, 0)
+			player.velocity = Vector3.ZERO
+			bot_wait = 1.0
+		elif battery.visible:
+			player.position = battery.position + Vector3(0.6, 0.3, 0)
+			if action() == "pickup":
+				interact()
+			bot_wait = 1.0
+		elif powered:
+			bot_stage = 3
+	elif bot_stage == 2:
+		if action() == "power":
+			interact()
+			bot_stage = 3
+		elif not carrying:
+			bot_stage = 1
+		bot_wait = 1.0
+	elif bot_stage == 3 and powered and time >= NIGHT:
+		player.position = dock + Vector3(0, 0.5, 0)
+		player.velocity = Vector3.ZERO
+		bot_stage = 4
+		bot_wait = 1.0
+	elif bot_stage == 4 and action() == "escape":
+		interact()
+		bot_stage = 5
 
 # Up a tree, side twigs crossing a branch would stop the capsule dead. Lift over anything up to 0.32 m
 # when the space above is clear; walking *along* thin wood (no footing) stays awkward.
@@ -3539,37 +3865,97 @@ func pursue_tree(site: TreePerch) -> void:
 	pursuing_perch = site
 	creature_up = false
 
+# The local player's state as the creatures read it. Cheap enough to run before every creature update.
+func refresh_local() -> void:
+	me.local = true
+	me.position = player.position
+	me.eye = camera.global_position
+	me.look = -camera.global_transform.basis.z
+	me.yaw = player.rotation.y
+	me.pitch = camera.rotation.x
+	me.crouched = crouched
+	me.light = light.visible
+	me.spores = spore_time > 0.0
+	me.wading = wading
+	me.climbing = not climb_path.is_empty()
+	me.climb_end_y = climb_path[climb_path.size()-1].y if me.climbing else player.position.y
+	me.perch = perch
+	me.leafy = crouched and perch_leafy()
+	me.foliage = crouched and perch == null and foliage_hidden()
+	me.canopy = canopy_cover(player.position)
+	me.carrying = carrying
+	me.invisible = test_invisible
+
+# Who a creature at `from` deals with: the one it is already after if they are still in play, else the nearest.
+func nearest_survivor(from: Vector3, keep = null):
+	if keep != null and keep.active() and survivors.has(keep):
+		return keep
+	var best = null
+	var best_distance := INF
+	for s in survivors:
+		if not s.active():
+			continue
+		var d: float = from.distance_squared_to(s.position)
+		if d < best_distance:
+			best = s
+			best_distance = d
+	return best
+
+# The TreePerch a survivor is in.
+func perch_of(s) -> TreePerch:
+	return s.perch if s != null else null
+
+# Show a message to one survivor: on this screen if it's the local player, else on theirs.
+func tell(s, message: String, seconds := 3.0) -> void:
+	if s == null or s.local:
+		show_message(message, seconds)
+	elif coop != null:
+		coop.tell(s, message, seconds)
+
 func update_creature(delta: float, sprinting: bool) -> void:
-	var offset := player.position - creature.position
+	refresh_local()
+	me.noisy = sprinting
+	var f = nearest_survivor(creature.position, hunted if chase or pursuing_perch != null else null)
+	if f == null:
+		return
+	if f != hunted:
+		if hunted != null:
+			chase = false
+			detection = 0.0
+			pursuing_perch = null
+			creature_up = false
+		hunted = f
+	var f_perch := perch_of(f)
+	var offset: Vector3 = f.position - creature.position
 	var distance := offset.length()
-	var inside_cave := player.position.distance_to(cave) < 2.3
-	var hidden := door.visible and inside_cave
-	if crouched and perch_leafy() and distance > 5.5 and climb_path.is_empty():
+	var inside_cave: bool = f.position.distance_to(cave) < 2.3
+	var hidden: bool = door.visible and inside_cave
+	if f.leafy and distance > 5.5 and not f.climbing:
 		hidden = true
-	if crouched and perch == null and foliage_hidden():
+	if f.foliage:
 		hidden = true
 	var facing := -creature.basis.z.dot(offset.normalized()) > 0.25
 	# Jungle shade hides you; a lit flashlight mostly gives that back.
-	var under_canopy := canopy_cover(player.position)*(0.15 if light.visible else 0.42)
-	var sight_range := (33.0 if light.visible else (10.5 if crouched else 20.0)) * (1.0-0.37*swamp_weight(player.position)) * (1.0-under_canopy)
-	var seen := not test_invisible and distance < sight_range*(1.8 if spore_time > 0.0 else 1.0) and (facing or distance < 3.0) and (not hidden or light.visible or spore_time > 0.0) and not blocked(creature.position + Vector3.UP * 1.91, camera.global_position,5)
+	var under_canopy: float = f.canopy*(0.15 if f.light else 0.42)
+	var sight_range: float = (33.0 if f.light else (10.5 if f.crouched else 20.0)) * (1.0-0.37*swamp_weight(f.position)) * (1.0-under_canopy)
+	var seen: bool = not f.invisible and distance < sight_range*(1.8 if f.spores else 1.0) and (facing or distance < 3.0) and (not hidden or f.light or f.spores) and not blocked(creature.position + Vector3.UP * 1.91, f.eye,5)
 	if seen:
-		detection = minf(detection + delta * (2.8 if light.visible else 1.7),1.0)
+		detection = minf(detection + delta * (2.8 if f.light else 1.7),1.0)
 		if detection >= 1.0:
 			if not chase:
-				show_message("It saw you!")
+				tell(f, "It saw you!")
 			chase = true
-			target = player.position
+			target = f.position
 			investigate = 5.0
-			if perch != null:
-				pursue_tree(perch)
+			if f_perch != null:
+				pursue_tree(f_perch)
 	else:
 		detection = maxf(detection - delta * 0.9,0.0)
 		investigate = maxf(investigate - delta,0.0)
 		if investigate == 0.0 and pursuing_perch == null:
 			chase = false
-		if sprinting and not test_invisible and distance < 14 and not chase and investigate < 1.0:
-			target = player.position
+		if f.noisy and not f.invisible and distance < 14 and not chase and investigate < 1.0:
+			target = f.position
 			investigate = 3.0
 	var goal := target
 	if investigate <= 0.0 and pursuing_perch == null:
@@ -3591,11 +3977,11 @@ func update_creature(delta: float, sprinting: bool) -> void:
 				climbing = true
 				if not warned_climb:
 					warned_climb = true
-					show_message("It's climbing the tree!")
+					tell(f, "It's climbing the tree!")
 				if creature.position.distance_to(top) < 0.09:
 					creature_up = true
-		elif perch == pursuing_perch:
-			goal = player.position if climb_path.is_empty() else pursuing_perch.seat
+		elif f_perch == pursuing_perch:
+			goal = f.position if not f.climbing else pursuing_perch.seat
 			climbing = true
 		elif creature.position.y > feet.y+0.08:
 			goal = top if Vector2(creature.position.x-top.x,creature.position.z-top.z).length() > 0.09 else feet
@@ -3608,10 +3994,8 @@ func update_creature(delta: float, sprinting: bool) -> void:
 		goal.y = 0.0
 		door_pressure += delta
 		if door_pressure >= 2.5:
-			set_door_closed(false)
-			door_broken = true
+			break_door()
 			door_pressure = 0.0
-			show_message("The cave door broke!")
 	var next := creature.position.move_toward(goal,delta*2.6) if climbing else creature_ground_step(goal, delta*(4.05 if chase else 2.25))
 	var step := next - creature.position
 	if Vector2(step.x,step.z).length() > 0.001:
@@ -3630,8 +4014,8 @@ func update_creature(delta: float, sprinting: bool) -> void:
 		clip = "scan"
 	if creature_anim.current_animation != clip:
 		creature_anim.play(clip,0.25)
-	if chase and not test_invisible and distance < 1.1 and not blocked(creature.position+Vector3.UP,camera.global_position,5):
-		catch_player(creature,creature_anim,"Hollow")
+	if chase and not f.invisible and distance < 1.1 and not blocked(creature.position+Vector3.UP,f.eye,5):
+		catch_survivor(f,creature,creature_anim,"Hollow")
 
 # Free-climbing pursuit on an ordinary tree. Returns [goal, climbing].
 # Up the trunk on the climbing side to the player's height, round the bark to the player's branch, then out
@@ -3639,12 +4023,14 @@ func update_creature(delta: float, sprinting: bool) -> void:
 # it back down to the ground, where the pursuit ends.
 func creature_branch_goal() -> Array:
 	var site := pursuing_perch
+	var f = hunted if hunted != null else me
+	var f_perch := perch_of(f)
 	var feet := site.base
 	feet.y = ground_surface_height(feet)
-	var player_here := perch != null and perch.trunk == site.trunk
-	var target_y := player.position.y if player_here else site.seat.y
-	if not climb_path.is_empty() and player_here:
-		target_y = climb_path[climb_path.size()-1].y
+	var player_here: bool = f_perch != null and f_perch.trunk == site.trunk
+	var target_y: float = f.position.y if player_here else site.seat.y
+	if f.climbing and player_here:
+		target_y = f.climb_end_y
 	var c_trunk := trunk_at(site,creature.position.y)
 	var c_out := Vector3(creature.position.x-c_trunk[0].x,0,creature.position.z-c_trunk[0].z)
 	var on_trunk: bool = c_out.length() < c_trunk[1]+0.9
@@ -3654,7 +4040,7 @@ func creature_branch_goal() -> Array:
 			return [feet,false]
 		if not warned_climb:
 			warned_climb = true
-			show_message("It's climbing the tree!")
+			tell(f, "It's climbing the tree!")
 		var top := trunk_point(site,target_y,site.approach)
 		if creature.position.distance_to(top) < 0.12:
 			creature_up = true
@@ -3671,18 +4057,18 @@ func creature_branch_goal() -> Array:
 		pursuing_perch = null
 		creature_up = false
 		return [creature.position,false]
-	var p_trunk := trunk_at(site,player.position.y)
-	var p_out := Vector3(player.position.x-p_trunk[0].x,0,player.position.z-p_trunk[0].z)
+	var p_trunk := trunk_at(site,f.position.y)
+	var p_out := Vector3(f.position.x-p_trunk[0].x,0,f.position.z-p_trunk[0].z)
 	var p_dir := p_out.normalized() if p_out.length() > 0.05 else site.heading
 	if not on_trunk:
-		var same_branch := c_out.normalized().dot(p_dir) > 0.82 and absf(creature.position.y-player.position.y) < 1.6
+		var same_branch := c_out.normalized().dot(p_dir) > 0.82 and absf(creature.position.y-f.position.y) < 1.6
 		if same_branch:
-			return [player.position,true]
+			return [f.position,true]
 		return [trunk_point(site,creature.position.y,c_out.normalized()),true]
 	# Lined up with the player's branch at their height: commit to walking out (no flip-flopping at the bark).
 	var c_dir_now := c_out.normalized() if c_out.length() > 0.05 else site.approach
 	if c_dir_now.dot(p_dir) > 0.9 and absf(creature.position.y-(target_y+0.05)) < 0.5:
-		return [player.position,true]
+		return [f.position,true]
 	var beside := trunk_point(site,target_y+0.05,p_dir)
 	if creature.position.distance_to(beside) > 0.15:
 		# Round the bark in short steps so it never cuts through the trunk.
@@ -3691,7 +4077,7 @@ func creature_branch_goal() -> Array:
 		var next_dir := c_dir.rotated(Vector3.UP,-clampf(turn,-0.6,0.6))
 		var y := move_toward(creature.position.y,target_y+0.05,1.0)
 		return [trunk_point(site,y,next_dir),true]
-	return [player.position,true]
+	return [f.position,true]
 
 func creature_ground_step(goal: Vector3, step_size: float) -> Vector3:
 	var direction := Vector3(goal.x-creature.position.x,0,goal.z-creature.position.z)
@@ -3735,6 +4121,17 @@ func update_hud() -> void:
 	hud.text = "%s  %ds     WOOD %d     DECOYS %d     STAMINA %d\n%s" % [phase,ceili((limit-time)/pace),wood,decoys,roundi(stamina),objective]
 	if story != null:
 		hud.text += story.hud_lines()
+	if coop != null:
+		var crew: Array = []
+		for s in survivors:
+			if not s.local:
+				var state := "aboard" if s.escaped else ("DOWN" if s.down else ("gone" if s.away else "%d m" % roundi(s.position.distance_to(player.position))))
+				crew.append("%s %s" % [s.name, state])
+		hud.text += "\nCREW  " + "   ".join(crew)
+		if me.down:
+			hud.text += "\nYou're down. Stay still: a teammate can help you up."
+		if coop.revive_target != null:
+			hud.text += "\nHelping %s up... %d%%" % [coop.revive_target.name, roundi(coop.revive_time/coop.REVIVE_TIME*100.0)]
 	if test_invisible:
 		hud.text += "\nINVISIBLE (TEST)  F9 to turn off"
 	if spore_time > 0.0:
@@ -3747,7 +4144,7 @@ func update_hud() -> void:
 		hud.text += "\nConcealed in foliage"
 	if crouched and perch_leafy() and not light.visible and climb_path.is_empty():
 		hud.text += "\nHidden in the leaves"
-	var actions := {"wood":"Collect wood","pickup":"Pick up battery","power":"Power radio and call rescue","drop":"Set down battery","climb":"Climb tree","descend":"Climb down","place_screen":"Place screen   •   T Rotate   •   B Cancel","build_door":"Build cave door","open_door":"Open cave door","close_door":"Close cave door","escape":"Board rescue boat"}
+	var actions := {"wood":"Collect wood","pickup":"Pick up battery","power":"Power radio and call rescue","drop":"Set down battery","climb":"Climb tree","descend":"Climb down","place_screen":"Place screen   •   T Rotate   •   B Cancel","build_door":"Build cave door","open_door":"Open cave door","close_door":"Close cave door","escape":"Board rescue boat","revive":"Help them up (hold)"}
 	var key := action()
 	var label: String = str(actions[key]) if actions.has(key) else (story.label(key) if story != null else key)
 	prompt.text = "+" if key.is_empty() else "+\nE  " + label
@@ -3779,6 +4176,9 @@ func finish(won: bool, reason: String) -> void:
 		notice.hide()  # shown once the kill has played (see _process)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	prompt.text = ""
+	if coop != null:
+		show_message(("ESCAPED" if won else "RUN ENDED") + "\n" + reason + "\n" + coop.end_text(),0.0)
+		return
 	show_message(("ESCAPED" if won else "RUN ENDED") + "\n" + reason + "\nPress R for a new island",0.0)
 
 

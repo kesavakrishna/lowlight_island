@@ -1,5 +1,6 @@
 .godot/
 *.log
+*.log.err
 /work/godot/
 
 # Portable Godot engine: Godot.exe is ~156 MB, over GitHub's 100 MB file limit.

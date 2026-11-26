@@ -147,7 +147,7 @@ Run everything with `world/run_checks.ps1`. `world/capture_expedition.gd` saves 
 
 ## Not built yet
 
-* **Co-op for 2–4 players.** Every creature, interaction and test assumes a single player, so this needs its own project. The plan: Godot multiplayer over ENet, with one player hosting the world.
+* **Co-op for the Expedition.** Co-op for 2–4 players now works in the six-minute Rescue (see [CO-OP.md](CO-OP.md)). The Expedition is still single-player; it is phase 3 of the co-op plan.
 * **Smaller items from the story plan:** machete, lantern, smoke pots, scent herbs, a repairable zipline across the gorge.
 * **Rough edges:**
   * From the crash, the forest hides the lighthouse's opening flashes.

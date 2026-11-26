@@ -1,3 +1,7 @@
+# Lowlight Island: co-op
+
+Press **M** on the title screen to play the six-minute Rescue with 2–4 friends over the internet or your home network. One player hosts and the others join by address. A caught player goes down until a teammate helps them up with **E**. See [CO-OP.md](CO-OP.md) for setup, how it works, and what comes next.
+
 # Lowlight Island: Expedition
 
 Double-click **Expedition.cmd** (or press **X** on the title screen) for **The Last Signal**, a long expedition across the whole island. Find the keeper's page by the wreck and the journal in the keeper's cabin. Then recover three lighthouse parts:
