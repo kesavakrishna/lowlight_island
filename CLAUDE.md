@@ -1,3 +1,16 @@
+**Expedition mode (27 November 2026).** `story/expedition.gd` adds "The Last Signal" (story stages 1 and 2 in STORY.md) as a separate mode: Expedition.cmd passes `-- --expedition`, and X on the title screen toggles it. The mode is a static var on island.gd, so R keeps it. island.gd only hooks in when `story != null`, so the six-minute rescue and its checks are unchanged. The hooks:
+
+* `story.plan()` runs after `place_karst()` and reserves sites through `karst.reserve`/`tree_sites`.
+* `story.build()` runs at the end of `build_world()`, and `story.populate()` runs after the population is set up.
+* `story.action()`, `story.interact()` and `story.label()` run ahead of the usual actions.
+* `story.step()` runs in `step_world`.
+* The HUD gets an objective with guidance, plus extra lines.
+* `foliage_hidden()` counts the cabin as cover.
+* `indoor` dims the ambient light in the mine and the cabin.
+* The clock runs at `EXPEDITION_PACE` and wraps at `NIGHT-2` back to `FIRST_DAWN`. The sun, moon and glow match there.
+
+Check with `world/checks/test-expedition.gd`, and review the sites with `world/capture_expedition.gd`.
+
 **v4 update.** Read README.md for the current playable version. The 64 new environment models are integrated. The v3 handoff below records earlier work.
 
 # Lowlight Island | Claude project handoff

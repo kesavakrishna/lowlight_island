@@ -189,6 +189,12 @@ var patrol := 0.0
 var door_pressure := 0.0
 var axis := Vector3.RIGHT
 var side := Vector3.BACK
+# Expedition mode ("The Last Signal", story/expedition.gd) replaces the six-minute rescue objective.
+static var expedition_mode := false  # survives reload_current_scene, so R and X keep or switch the mode
+static var mode_read := false        # the "-- --expedition" launch flag is read once
+const EXPEDITION_PACE := 0.5         # the expedition's day-night cycle runs at half speed (about 7 minutes)
+var story: Node                      # story/expedition.gd in Expedition mode, otherwise null
+var indoor := 0.0                    # 0 outside, 1 deep in the mine (eased): dims the ambient light
 
 func generate_layout() -> void:
 	if world_seed < 0:
@@ -303,11 +309,20 @@ func generate_layout() -> void:
 		if flat: plains.append(c)
 
 func _ready() -> void:
+	if not mode_read:
+		mode_read = true
+		expedition_mode = OS.get_cmdline_user_args().has("--expedition")
+	if expedition_mode:
+		story = preload("res://story/expedition.gd").new()
+		story.g = self
 	generate_layout()
 	map_forest()
 	build_world()
 	add_child(population)
 	population.setup(self)
+	if story != null:
+		add_child(story)
+		story.populate()
 	add_child(player)
 	player.collision_layer = 2
 	var shape := CollisionShape3D.new()
@@ -339,7 +354,10 @@ func _ready() -> void:
 	setup_build_preview()
 	update_light()
 	setup_hud()
-	show_message("LOWLIGHT ISLAND\nThe island is dark. Click to start.", 0.0)
+	if story != null:
+		show_message("LOWLIGHT ISLAND: EXPEDITION\nThe island is dark. Click to start.\nX  switch to the six-minute Rescue", 0.0)
+	else:
+		show_message("LOWLIGHT ISLAND\nThe island is dark. Click to start.\nX  switch to the Expedition", 0.0)
 
 func material(color: Color) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
@@ -480,6 +498,8 @@ func build_world() -> void:
 	var rock := rock_mesh()
 	karst.setup(self)
 	karst.place_karst()
+	if story != null:
+		story.plan()  # reserve the expedition sites before anything is planted
 	ecology.reserve_nursewood()
 	var grove: Array[Vector3] = [side*18.0 + axis*3.0, -side*25.0 + axis*18.0, swamps[0]+axis*(maxf(basin_sizes[0].x,basin_sizes[0].y)+6.0)]
 	grove.append(axis*135.0-side*62.0)
@@ -612,6 +632,8 @@ func build_world() -> void:
 	refit_blocked_forks()
 	build_motes()
 	build_creature()
+	if story != null:
+		story.build()
 
 # Continuous forest follows the long axis of each overlapping island lobe.
 func forest_field(p: Vector3) -> float:
@@ -2774,6 +2796,9 @@ func setup_hud() -> void:
 	controls.position = Vector2(24,650)
 	controls.add_theme_constant_override("outline_size", 6)
 	controls.text = "WASD  Move     Shift  Sprint     Space  Jump     C  Crouch     F  Flashlight     G  Decoy     E  Use\nQ  Climb higher     V  Platform     B  Screen     T  Rotate     Esc  Pause     F11  Full screen     F9  Test: invisible"
+	if story != null:
+		controls.position.y = 626
+		controls.text += "\nJ  Journal     Z  Binoculars (hold, once found)"
 
 func show_message(message: String, seconds := 3.0) -> void:
 	notice.text = message
@@ -2805,6 +2830,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		if event.keycode == KEY_R and ended:
 			get_tree().reload_current_scene()
+		if event.keycode == KEY_X and not started:
+			expedition_mode = not expedition_mode
+			get_tree().reload_current_scene()
+			return
 		if not started or ended or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			return
 		match event.keycode:
@@ -2819,6 +2848,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				placing_screen = not placing_screen and wood > 0 and not carrying and climb_path.is_empty()
 				screen_angle = player.rotation.y
 			KEY_T: screen_angle += PI/12.0
+			KEY_J:
+				if story != null:
+					story.toggle_journal()
 
 func throw_decoy() -> void:
 	if decoys == 0 or not creature.visible:
@@ -2840,6 +2872,10 @@ func action() -> String:
 		return "place_screen"
 	if perch != null:
 		return "descend" if near_trunk() else ""
+	if story != null:
+		var story_key: String = story.action()
+		if story_key != "":
+			return story_key
 	if player.position.distance_to(dock) < 4 and powered and time >= NIGHT:
 		return "escape"
 	if player.position.distance_to(radio) < 3 and carrying:
@@ -2880,7 +2916,8 @@ func set_door_closed(closed: bool) -> void:
 	door.collision_layer = 1 if closed else 0
 
 func interact() -> void:
-	match action():
+	var key := action()
+	match key:
 		"wood":
 			nearby_wood().hide()
 			wood += 4
@@ -2942,6 +2979,9 @@ func interact() -> void:
 			if absf(player.position.z - door.position.z) > 0.55:
 				set_door_closed(true)
 		"escape": finish(true,"You reached the rescue boat.")
+		_:
+			if story != null and key != "":
+				story.interact(key)
 
 func climb_top(site: TreePerch) -> Vector3:
 	return site.climb_anchor
@@ -3216,6 +3256,11 @@ func _process(delta: float) -> void:
 	if shade != canopy_shade:
 		canopy_shade = shade
 		last_light_time = -1.0
+	if story != null:
+		var inside := move_toward(indoor,story.indoor_at(player.position),delta*1.2)
+		if inside != indoor:
+			indoor = inside
+			last_light_time = -1.0
 	if clock != last_light_time:
 		update_light(clock)
 	spore_veil.color.a = (0.1+0.05*sin(Time.get_ticks_msec()*0.004)) if spore_time > 0.0 and not ended else 0.0
@@ -3246,18 +3291,25 @@ func _physics_process(delta: float) -> void:
 
 # One unpaused game step (split from _physics_process so headless tests can drive the real movement).
 func step_world(delta: float) -> void:
-	time += delta
 	display_time -= delta
 	if display_time <= 0:
 		notice.text = ""
-	if time >= DEADLINE:
-		finish(false,"The pickup window closed.")
-		return
+	if story != null:
+		# Days repeat: just before the second dawn the clock wraps to the first dawn (same sun, moon and glow).
+		time += delta*EXPEDITION_PACE
+		if time >= NIGHT-2.0:
+			time = FIRST_DAWN+time-(NIGHT-2.0)
+			story.new_day()
+	else:
+		time += delta
+		if time >= DEADLINE:
+			finish(false,"The pickup window closed.")
+			return
 	var move := Vector3.ZERO
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		move.x = float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 		move.z = float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
-	var sprinting := not carrying and not crouched and move.length() > 0 and stamina > 4 and Input.is_physical_key_pressed(KEY_SHIFT)
+	var sprinting: bool = not carrying and not (story != null and story.heavy()) and not crouched and move.length() > 0 and stamina > 4 and Input.is_physical_key_pressed(KEY_SHIFT)
 	stamina = clampf(stamina + (-29.0 if sprinting else (0.0 if spore_time > 0.0 else 17.0))*delta,0,100)
 	var waterline := -.23
 	if fall_height>0 and (Vector2(player.position.x-swamps[1].x,player.position.z-swamps[1].z)/basin_sizes[1]).length()<1:
@@ -3321,6 +3373,8 @@ func step_world(delta: float) -> void:
 		pursuing_perch = null
 		howl.stop()
 	population.update(delta)
+	if story != null and not ended:
+		story.step(delta)
 	update_hud()
 
 # Up a tree, side twigs crossing a branch would stop the capsule dead. Lift over anything up to 0.32 m
@@ -3371,7 +3425,7 @@ func update_light(clock := -1.0) -> void:
 	# Under the jungle roof: dimmer, greener ambient, filtered sun and a thicker green-grey haze.
 	var shade := canopy_shade
 	atmosphere.ambient_light_color = Color("cfdde6").lerp(Color("7f9bcc"),darkness).lerp(Color("9fbfa4"),shade*0.5)
-	atmosphere.ambient_light_energy = lerpf(0.68-0.12*warm,0.22,darkness)*(1.0-0.40*shade)
+	atmosphere.ambient_light_energy = lerpf(0.68-0.12*warm,0.22,darkness)*(1.0-0.40*shade)*(1.0-0.88*indoor)
 	atmosphere.fog_light_color = horizon.lerp(Color("3d5a48").lerp(Color("0f1a1c"),darkness),shade*0.6)
 	var marsh := swamp_weight(player.position)
 	atmosphere.fog_density = lerpf(0.0015,0.010,darkness)+marsh*lerpf(0.0022,0.012,darkness)+shade*lerpf(0.0048,0.0055,darkness)
@@ -3636,7 +3690,16 @@ func update_hud() -> void:
 		limit = FIRST_DAWN
 		if not carrying and not powered:
 			objective = "Stay low. Find the battery in the clearing."
-	hud.text = "%s  %ds     WOOD %d     DECOYS %d     STAMINA %d\n%s" % [phase,ceili(limit-time),wood,decoys,roundi(stamina),objective]
+	var pace := 1.0
+	if story != null:
+		objective = story.objective()
+		phase = "DAY %d  %s" % [story.day, phase]
+		pace = EXPEDITION_PACE
+		if time >= DAY:
+			limit = NIGHT-2.0  # where the expedition clock wraps to the next dawn
+	hud.text = "%s  %ds     WOOD %d     DECOYS %d     STAMINA %d\n%s" % [phase,ceili((limit-time)/pace),wood,decoys,roundi(stamina),objective]
+	if story != null:
+		hud.text += story.hud_lines()
 	if test_invisible:
 		hud.text += "\nINVISIBLE (TEST)  F9 to turn off"
 	if spore_time > 0.0:
@@ -3651,7 +3714,8 @@ func update_hud() -> void:
 		hud.text += "\nHidden in the leaves"
 	var actions := {"wood":"Collect wood","pickup":"Pick up battery","power":"Power radio and call rescue","drop":"Set down battery","climb":"Climb tree","descend":"Climb down","place_screen":"Place screen   •   T Rotate   •   B Cancel","build_door":"Build cave door","open_door":"Open cave door","close_door":"Close cave door","escape":"Board rescue boat"}
 	var key := action()
-	prompt.text = "+" if key.is_empty() else "+\nE  " + str(actions[key])
+	var label: String = str(actions[key]) if actions.has(key) else (story.label(key) if story != null else key)
+	prompt.text = "+" if key.is_empty() else "+\nE  " + label
 	if platform_spot() != null:
 		prompt.text += "\nV  Build platform (2 planks)"
 	if perch != null and perch.higher != null and climb_path.is_empty() and not placing_screen and near_trunk():
@@ -3660,6 +3724,8 @@ func update_hud() -> void:
 		prompt.text += "\nWalk back to the trunk to climb"
 
 func foliage_hidden() -> bool:
+	if story != null and story.sheltered(player.position):
+		return true  # inside the keeper's cabin
 	for bush in bushes:
 		if player.position.distance_squared_to(bush) < 1.05*1.05:
 			return true

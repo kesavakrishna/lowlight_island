@@ -1,0 +1,1212 @@
+extends Node
+# Expedition mode, "The Last Signal" (STORY.md stages 1 and 2). Enabled from Expedition.cmd
+# (-- --expedition) or X on the title screen; the six-minute rescue never creates this node.
+#
+# The island calls, in order:
+#   plan()      right after place_karst(), before any tree is planted: picks and reserves every site
+#   build()     at the end of build_world(): builds the sites, items, rope climbs and the mine's Hollows
+#   populate()  after the population is set up: Thornbacks at the summit, Veilcaps by the drowned lab
+#   step(delta) every unpaused game step
+# Story: a page at the wreck leads to the keeper's cabin; the keeper's journal names three lighthouse
+# parts (Power Core in the mine under a karst tower, Lens in the flooded lake lab, Fuel at the summit
+# station) and two tools (diving mask at the fisherman's hut, rope and grapple at the gorge camp).
+# Fit all three, light the lamp, survive the night it draws, and board the ship at the jetty at dawn.
+
+const CELL := 3.0              # mine grid cell (m)
+const BREATH_HELD := 5.0       # seconds under water without the mask
+const BREATH_MASK := 45.0
+const PRY_TIME := 6.0          # seconds crouched at the locker to free the lens
+const PARTS := ["core", "lens", "fuel"]
+const PART_NAMES := {"core": "Power Core", "lens": "Lens", "fuel": "Fuel"}
+
+const PAGES := [
+	["A page by the wreck", "Pinned under a stone beside your wreck, as if left for whoever came next:\n\n\"The light on the far headland still works, but not without its parts. Don't follow it in the dark. Find my cabin first: inland, in the trees, where the canopy closes. Everything you need is in my journal there. Stay low after sunset. They follow light.\"  - K."],
+	["The keeper's journal", "\"The lamp has been dark since the last storm. Three parts are missing, and I hid each where I thought nothing would follow:\n\nTHE POWER CORE - down the old mine beneath the stone tower. The Hollows sleep in there now. No light, no running.\n\nTHE LENS - the research team's, lost when their lab flooded in the lake. You will have to go under. The fisherman's hut on the shore has a mask.\n\nTHE FUEL - the last can is at the weather station on the summit. Thornbacks walk those slopes. The gorge camp below the waterfall has rope and a grapple for the cliffs.\n\nBring all three to the lighthouse and light it. A ship still watches for that light. But it is not the only thing that will see it.\""],
+	["Mine foreman's note, 1951", "\"We broke into a hollow behind the seam and something was asleep in it. We sealed it and walked away.\"\n\nUnderneath, in the keeper's hand: \"I opened it again to hide the core where nothing would dare go. Turn your light off. They wake to light and to running feet.\""],
+	["Research log, 1984", "\"The Veilcaps feel footsteps through the ground. Wood and water carry nothing; walk the boards.\n\nThe lab is lost. The lens is in the locker at the back. The locker sticks, you have to stay down with it, and the water is colder than you think.\""],
+	["Weather station, final entry", "\"Storm on the ridge. The mast lights drew them up the slope. Thornbacks don't climb, but they wait.\n\nWe are going down the rope by the cliff tonight. If anyone finds this, the fuel is on the bench. Leave the lights off.\""],
+	["Climber's tag", "Tied to the crate at the gorge camp:\n\n\"Rope and grapple. Iron stakes are set at the top of the waterfall cliff and on a cliff below the summit. Hook on, climb, and save yourself the long way round.\""],
+	["Fisherman's slate", "\"Mask is on the hook. Don't stay under longer than you can count.\""],
+]
+
+var g                                  # the island (island.gd)
+var rng := RandomNumberGenerator.new()
+
+# Sites (all positions on the ground)
+var cabin := Vector3.ZERO
+var cabin_dir := Vector3.FORWARD       # the door faces this way
+var lighthouse := Vector3.ZERO
+var lighthouse_door := Vector3.ZERO
+var jetty_end := Vector3.ZERO
+var sea_dir := Vector3.FORWARD
+var tower := Vector3.ZERO              # karst tower above the mine (x, radius, z)
+var mine_start := Vector3.ZERO         # centre of mine cell (0,0)
+var mine_dir := Vector3.FORWARD        # from the tower out towards the entrance
+var mine_cells: Array[Vector2i] = []
+var mine_floor := {}                   # Vector2i -> ground height
+var lab := Vector3.ZERO                # lake lab centre; y = floor height
+var lab_dir := Vector3.FORWARD         # from the lab towards its walkway and the shore
+var lab_floor := -1.2
+var shore := Vector3.ZERO              # walkway's shore end
+var hut := Vector3.ZERO
+var station := Vector3.ZERO
+var camp := Vector3.ZERO
+var ropes: Array = []                  # [foot, top, path up (PackedVector3Array)]
+
+# State
+var pickups: Array = []                # {id, pos, node, label, item, page, taken}
+var items := {}                        # item id -> true
+var installed := {}
+var pages: Array[int] = []
+var lit := false
+var saw_night_lit := false
+var ship_ready := false
+var day := 1
+var intro := 0.0
+var flashes_done := false
+var breath := 1.0
+var submerged := false
+var prying := false
+var pry_progress := 0.0
+var sleepers: Array = []               # {body, anim, home, state, stir, heading, timer}
+var stir := 0.0                        # loudest sleeper disturbance (for the HUD)
+var last_player := Vector3.ZERO
+var alert_timer := 0.0
+
+# Built pieces
+var lamp_light: OmniLight3D
+var beam: SpotLight3D
+var flare: MeshInstance3D
+var lamp_head: Node3D
+var ship: Node3D
+var locker_door: MeshInstance3D
+var water_veil := ColorRect.new()
+var journal := PanelContainer.new()
+var journal_text := Label.new()
+
+# ---- planning (before the forest grows) ---------------------------------------------------------
+
+func plan() -> void:
+	rng.seed = int(g.world_seed)*92821+5
+	plan_cabin()
+	plan_lighthouse()
+	plan_mine()
+	plan_lab()
+	plan_station()
+	plan_camp()
+	plan_ropes()
+
+func reserve(p: Vector3, radius: float) -> void:
+	g.karst.reserve(p, radius)
+	g.tree_sites.append(Vector3(p.x, radius, p.z))
+
+func ground(p: Vector3) -> Vector3:
+	return Vector3(p.x, g.ground_surface_height(p), p.z)
+
+func flat_span(p: Vector3, radius: float) -> float:
+	var low := INF
+	var high := -INF
+	for k in range(9):
+		var q: Vector3 = p if k == 8 else p+Vector3(cos(k*TAU/8.0), 0, sin(k*TAU/8.0))*radius
+		var h: float = g.ground_surface_height(q)
+		low = minf(low, h)
+		high = maxf(high, h)
+	return high-low
+
+func dry(p: Vector3, margin := 4.0) -> bool:
+	return g.coast_depth(p) > margin and g.swamp_weight(p) < 0.2 and g.ground_surface_height(p) > -0.1
+
+func random_land(near_u: float, far_u: float) -> Vector3:
+	return g.axis*rng.randf_range(near_u, far_u)+g.side*rng.randf_range(-540.0, 540.0)
+
+# The keeper's cabin: in the forest, a few minutes inland, on level dry ground off the rescue route.
+func plan_cabin() -> void:
+	var best := Vector3.INF
+	for attempt in range(3000):
+		var relax := attempt/3000.0
+		var a := rng.randf()*TAU
+		var p := Vector3(cos(a), 0, sin(a))*rng.randf_range(140.0, 320.0+300.0*relax)
+		if g.regional_cover(p) < 0.45*(1.0-relax) or not dry(p, 30.0) or flat_span(p, 5.0) > 1.2+relax:
+			continue
+		if not g.karst.site_ok(p, 7.0):
+			continue
+		best = p
+		break
+	if best == Vector3.INF:
+		best = g.axis*200.0+g.side*120.0
+	cabin = ground(best)
+	cabin_dir = Vector3(-cabin.x, 0, -cabin.z).normalized()  # door towards the crash
+	reserve(cabin, 8.0)
+
+# The lighthouse: a low coastal headland far from the crash and the dock, with a jetty out to sea.
+func plan_lighthouse() -> void:
+	var best := Vector3.INF
+	var score := -INF
+	for attempt in range(5000):
+		var p := random_land(-200.0, 1050.0)
+		var depth: float = g.coast_depth(p)
+		var far := Vector2(p.x, p.z).length()
+		if depth < 7.0 or depth > 15.0 or far < 420.0 or p.distance_to(g.dock) < 220.0:
+			continue
+		var h: float = g.ground_surface_height(p)
+		if h < 0.4 or h > 9.0 or flat_span(p, 3.5) > 1.4 or g.karst.in_rock(p, 6.0) or g.swamp_weight(p) > 0.05:
+			continue
+		var s := far*0.02+h*0.6-flat_span(p, 3.5)*3.0
+		if s > score:
+			score = s
+			best = p
+	if best == Vector3.INF:
+		best = -g.dock.normalized()*600.0
+	lighthouse = ground(best)
+	# Seaward = down the coast_depth slope.
+	var grad := Vector3(g.coast_depth(lighthouse+Vector3.RIGHT)-g.coast_depth(lighthouse+Vector3.LEFT), 0,
+		g.coast_depth(lighthouse+Vector3.BACK)-g.coast_depth(lighthouse+Vector3.FORWARD))
+	sea_dir = -grad.normalized() if grad.length() > 0.001 else -lighthouse.normalized()
+	lighthouse_door = ground(lighthouse-sea_dir*3.6)
+	jetty_end = lighthouse
+	for i in range(140):
+		jetty_end += sea_dir*0.5
+		if g.coast_depth(jetty_end) < -7.0:
+			break
+	jetty_end.y = 0.3
+	reserve(lighthouse, 9.0)
+
+# The mine: a rock-roofed tunnel at the foot of a karst tower, winding in to a chamber against the tower.
+func plan_mine() -> void:
+	var shape: Array[Vector2i] = [Vector2i(0,-1), Vector2i(0,0), Vector2i(0,1), Vector2i(1,-1), Vector2i(1,0), Vector2i(1,1),
+		Vector2i(2,0), Vector2i(3,0), Vector2i(4,0), Vector2i(4,1), Vector2i(4,2), Vector2i(5,2), Vector2i(6,2), Vector2i(7,2)]
+	var towers: Array = []
+	for s in g.karst.rock_sites:
+		if s.y > 6.0:
+			towers.append(s)
+	towers.sort_custom(func(a: Vector3, b: Vector3) -> bool:
+		return absf(Vector2(a.x, a.z).length()-450.0) < absf(Vector2(b.x, b.z).length()-450.0))
+	var best_span := INF
+	for t in towers:
+		var centre := Vector3(t.x, 0, t.z)
+		for k in range(16):
+			var d := Vector3(cos(k*TAU/16.0), 0, sin(k*TAU/16.0))
+			for flip in [1.0, -1.0]:
+				var across: Vector3 = d.cross(Vector3.UP)*flip
+				var start: Vector3 = centre+d*(t.y+3.5)
+				var low := INF
+				var high := -INF
+				var ok := true
+				for c in shape:
+					var p: Vector3 = start+d*c.x*CELL+across*c.y*CELL
+					if not dry(p, 10.0) or g.freshwater_distance(p) < 4.0 or g.ground_grade(p) > 0.5:
+						ok = false
+						break
+					for s in g.karst.rock_sites:
+						if s != t and Vector2(p.x-s.x, p.z-s.z).length() < s.y+4.0:
+							ok = false
+					var h: float = g.ground_surface_height(p)
+					low = minf(low, h)
+					high = maxf(high, h)
+				if ok and high-low < best_span:
+					best_span = high-low
+					tower = t
+					mine_dir = d
+					mine_start = start
+					mine_cells = shape.duplicate()
+					if flip < 0.0:
+						for i in range(mine_cells.size()):
+							mine_cells[i] = Vector2i(mine_cells[i].x, -mine_cells[i].y)
+		if best_span < 2.5:
+			break
+	if mine_cells.is_empty():
+		# No tower suits: dig into a hillside instead, still on dry land.
+		for attempt in range(2000):
+			var p := random_land(200.0, 800.0)
+			if dry(p, 20.0) and flat_span(p, 12.0) < 4.0 and not g.karst.in_rock(p, 20.0):
+				mine_start = p
+				break
+		mine_dir = g.axis
+		mine_cells = shape.duplicate()
+	for c in mine_cells:
+		var p := cell_center(c)
+		mine_floor[c] = g.ground_surface_height(p)
+		reserve(p, 3.4)
+	reserve(cell_center(Vector2i(9,mine_cells.back().y)), 3.0)  # room in front of the entrance
+
+func mine_across() -> Vector3:
+	return mine_dir.cross(Vector3.UP)
+
+func cell_center(c: Vector2i) -> Vector3:
+	var p: Vector3 = mine_start+mine_dir*c.x*CELL+mine_across()*c.y*CELL
+	return Vector3(p.x, mine_floor.get(c, 0.0), p.z)
+
+func mine_cell_at(p: Vector3) -> Vector2i:
+	var rel := p-mine_start
+	return Vector2i(roundi(rel.dot(mine_dir)/CELL), roundi(rel.dot(mine_across())/CELL))
+
+# The drowned lab: in the lake where the bed is deep enough that a crouching head is under water,
+# joined to the nearest shore by a plank walkway; the fisherman's hut stands at the shore end.
+func plan_lab() -> void:
+	var lake: Vector3 = g.lake_outlet
+	var size: Vector2 = g.basin_sizes.back()
+	var best := lake
+	var best_high := INF
+	for attempt in range(1500):
+		var p := lake+Vector3(rng.randf_range(-size.x, size.x), 0, rng.randf_range(-size.y, size.y))*0.8
+		if g.swamp_weight(p) < 0.9:
+			continue
+		var high := -INF
+		for k in range(9):
+			var q: Vector3 = p if k == 8 else p+Vector3(cos(k*TAU/8.0)*3.6, 0, sin(k*TAU/8.0)*3.6)
+			high = maxf(high, g.ground_surface_height(q))
+		if high < best_high:
+			best_high = high
+			best = p
+	lab_floor = clampf(best_high+0.03, -1.3, -1.12)
+	# Nearest shore: the direction with the shortest walk to dry ground.
+	var shortest := INF
+	for k in range(24):
+		var d := Vector3(cos(k*TAU/24.0), 0, sin(k*TAU/24.0))
+		for step in range(8, 240):
+			var q: Vector3 = best+d*step*0.5
+			if g.ground_surface_height(q) > 0.15 and g.swamp_weight(q) < 0.6:
+				if step*0.5 < shortest:
+					shortest = step*0.5
+					lab_dir = d
+					shore = ground(q)
+				break
+	lab = Vector3(best.x, lab_floor, best.z)
+	hut = ground(shore+lab_dir*5.0+lab_dir.cross(Vector3.UP)*4.5)
+	for i in range(30):
+		if dry(hut, 3.0) and flat_span(hut, 2.0) < 1.0:
+			break
+		hut = ground(hut+lab_dir*1.0)
+	reserve(hut, 4.5)
+	reserve(shore, 3.0)
+
+# The weather station: the highest level ground on the island.
+func plan_station() -> void:
+	var best := Vector3.INF
+	var top := -INF
+	for attempt in range(9000):
+		var p := random_land(-150.0, 1050.0)
+		if g.coast_depth(p) < 20.0 or g.karst.in_rock(p, 10.0) or g.ground_grade(p) > 0.3:
+			continue
+		var h: float = g.ground_surface_height(p)
+		if h > top and flat_span(p, 4.5) < 2.0:
+			top = h
+			best = p
+	station = ground(best)
+	reserve(station, 9.0)
+
+# The gorge camp: dry ground beside the plunge pool at the foot of the waterfall.
+func plan_camp() -> void:
+	var pool: Vector3 = g.plunge_pool
+	camp = ground(pool+g.axis*18.0)
+	for attempt in range(800):
+		var a := rng.randf()*TAU
+		var p := pool+Vector3(cos(a), 0, sin(a))*rng.randf_range(15.0, 30.0)
+		if dry(p, 6.0) and g.freshwater_distance(p) > 3.0 and g.ground_grade(p) < 0.3 and not g.karst.in_rock(p, 3.0) and flat_span(p, 2.5) < 1.0:
+			camp = ground(p)
+			break
+	reserve(camp, 5.0)
+
+# Rope climbs: the waterfall cliff above the camp, and a cliff on the way up to the summit.
+func plan_ropes() -> void:
+	for spot in [[g.plunge_pool, 34.0, 5.0], [station, 240.0, 4.5]]:
+		var cliff := find_cliff(spot[0], spot[1], spot[2])
+		if not cliff.is_empty():
+			ropes.append(cliff)
+			reserve(cliff[0], 2.5)
+			reserve(cliff[1], 2.5)
+
+func find_cliff(centre: Vector3, radius: float, rise: float) -> Array:
+	var best: Array = []
+	var best_score := 0.0
+	for attempt in range(1800):
+		var a := rng.randf()*TAU
+		var foot := ground(centre+Vector3(cos(a), 0, sin(a))*radius*sqrt(rng.randf()))
+		if not dry(foot, 5.0) or g.ground_grade(foot) > 0.5 or g.karst.in_rock(foot, 1.5) or g.freshwater_distance(foot) < 2.5:
+			continue
+		for k in range(8):
+			var d := Vector3(cos(k*TAU/8.0), 0, sin(k*TAU/8.0))
+			for reach in [4.0, 6.0, 8.0]:
+				var top := ground(foot+d*reach)
+				var up := top.y-foot.y
+				if up < rise or g.ground_grade(top) > 0.5 or not dry(top, 5.0) or g.karst.in_rock(top, 1.5):
+					continue
+				var score: float = up/reach
+				if score > best_score:
+					best_score = score
+					best = [foot, top]
+	if best.is_empty():
+		return []
+	# Path: walk in to the foot of the face, straight up past the highest ground between, then over the top.
+	var foot: Vector3 = best[0]
+	var top: Vector3 = best[1]
+	var d := Vector3(top.x-foot.x, 0, top.z-foot.z).normalized()
+	var base := foot
+	for i in range(20):
+		if Vector2(top.x-base.x, top.z-base.z).length() <= 0.6 or g.ground_surface_height(base+d*0.5) >= foot.y+0.9:
+			break
+		base += d*0.5
+	var crest := top.y
+	var q := base
+	for i in range(40):
+		if Vector2(top.x-q.x, top.z-q.z).length() <= 0.3:
+			break
+		q += d*0.3
+		crest = maxf(crest, g.ground_surface_height(q))
+	base.y = g.ground_surface_height(base)+0.05
+	var path := PackedVector3Array([base, Vector3(base.x, crest+0.4, base.z), top+Vector3.UP*0.08])
+	return [foot, top, path]
+
+# ---- building ------------------------------------------------------------------------------------
+
+func build() -> void:
+	g.battery.hide()   # the six-minute rescue's battery has no part in the expedition
+	build_wreck_page()
+	build_cabin()
+	build_lighthouse()
+	build_mine()
+	build_lab()
+	build_station()
+	build_camp()
+	build_ropes()
+	setup_ui()
+
+func wood(parent: Node3D, pos: Vector3, size: Vector3, tint := Color("6f5235")) -> MeshInstance3D:
+	return g.timber(parent, pos, size, tint)
+
+# A solid board whose top surface runs from a to b (ramps, walkways, jetty).
+func slab(a: Vector3, b: Vector3, width: float, thick: float, color: Color) -> StaticBody3D:
+	var f := b-a
+	var length := f.length()
+	f /= length
+	var r := Vector3.UP.cross(f).normalized()
+	var u := f.cross(r)
+	var body: StaticBody3D = g.box(Vector3.ZERO, Vector3(width, thick, length), color)
+	body.global_transform = Transform3D(Basis(r, u, f), (a+b)*0.5-u*thick*0.5)
+	g.surface(body.get_child(0), color, Vector3(6, 6, 0.75), 0.38)
+	return body
+
+func wall(pos: Vector3, size: Vector3, yaw: float, color: Color, stone := false) -> StaticBody3D:
+	var body: StaticBody3D = g.box(pos, size, color)
+	body.rotation.y = yaw
+	if stone:
+		g.surface(body.get_child(0), color, Vector3(13, 17, 13), 0.62, true)
+	else:
+		g.surface(body.get_child(0), color, Vector3(13, 0.75, 13), 0.38)
+	return body
+
+func yaw_of(d: Vector3) -> float:
+	return atan2(d.x, d.z)
+
+func glow_material(color: Color, energy := 1.6) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = energy
+	return mat
+
+func add_pickup(id: String, pos: Vector3, label: String, item: String, page: int, node: Node3D, tag := "") -> void:
+	pickups.append({"id": id, "pos": pos, "node": node, "label": label, "item": item, "page": page, "taken": false})
+	if tag != "":
+		g.marker(node, tag, 0.7)
+
+func page_node(pos: Vector3) -> Node3D:
+	var n := Node3D.new()
+	g.add_child(n)
+	n.position = pos
+	var sheet := BoxMesh.new()
+	sheet.size = Vector3(0.26, 0.012, 0.34)
+	var m: MeshInstance3D = g.mesh(n, sheet, Vector3.UP*0.01, Color("e9e1c8"))
+	m.rotation.y = rng.randf()*TAU
+	return n
+
+func item_node(pos: Vector3, size: Vector3, color: Color, glow := false) -> Node3D:
+	var n := Node3D.new()
+	g.add_child(n)
+	n.position = pos
+	var shape := BoxMesh.new()
+	shape.size = size
+	var m: MeshInstance3D = g.mesh(n, shape, Vector3.UP*size.y*0.5, color)
+	if glow:
+		m.material_override = glow_material(color)
+	return n
+
+func build_wreck_page() -> void:
+	var p := ground(-g.axis*4.4+g.side*0.6)
+	add_pickup("page_wreck", p, "Read the page", "", 0, page_node(p), "LOG PAGE")
+
+func build_cabin() -> void:
+	var yaw := yaw_of(cabin_dir)
+	var right := cabin_dir.cross(Vector3.UP)
+	var high := cabin.y
+	for k in range(9):
+		var q: Vector3 = cabin if k == 8 else cabin+Vector3(cos(k*TAU/8.0), 0, sin(k*TAU/8.0))*3.2
+		high = maxf(high, g.ground_surface_height(q))
+	var floor_y := high+0.3
+	var base := Vector3(cabin.x, floor_y, cabin.z)
+	var plank := Color("6b4f34")
+	wall(base-Vector3.UP*0.2, Vector3(5.4, 0.4, 4.6), yaw, plank)                                # floor
+	for side_sign in [-1.0, 1.0]:
+		wall(base+right*side_sign*2.6+Vector3.UP*1.2, Vector3(0.2, 2.4, 4.6), yaw, plank)          # side walls
+	wall(base-cabin_dir*2.2+Vector3.UP*1.2, Vector3(5.4, 2.4, 0.2), yaw, plank)                   # back wall
+	for side_sign in [-1.0, 1.0]:                                                                 # front, door gap 1.3 m
+		wall(base+cabin_dir*2.2+right*side_sign*1.68+Vector3.UP*1.2, Vector3(2.05, 2.4, 0.2), yaw, plank)
+	wall(base+cabin_dir*2.2+Vector3.UP*2.25, Vector3(1.3, 0.3, 0.2), yaw, plank)
+	for side_sign in [-1.0, 1.0]:                                                                 # pitched roof
+		var roof := wall(base+right*side_sign*1.4+Vector3.UP*2.85, Vector3(3.2, 0.16, 5.4), yaw, Color("4f3d2b"))
+		roof.rotate_object_local(Vector3.BACK, side_sign*0.42)
+	for end in [-1.0, 1.0]:                                                                        # gable ends under the roof
+		var gable := PrismMesh.new()
+		gable.size = Vector3(5.3, 1.15, 0.2)
+		var tri: MeshInstance3D = g.mesh(g, gable, base+cabin_dir*end*2.2+Vector3.UP*2.97, plank)
+		tri.rotation.y = yaw
+		g.surface(tri, plank, Vector3(13, 0.75, 13), 0.38)
+	slab(ground(cabin+cabin_dir*4.0)+Vector3.UP*0.02, base+cabin_dir*2.3, 1.3, 0.2, plank)        # ramp to the door
+	# Inside: table with the journal, a bunk, a workbench, a warm lamp.
+	var table := base-cabin_dir*1.3+right*1.4
+	wood(g, table+Vector3.UP*0.75, Vector3(1.2, 0.08, 0.8)).rotation.y = yaw
+	for c in [Vector2(-0.5,-0.3), Vector2(0.5,-0.3), Vector2(-0.5,0.3), Vector2(0.5,0.3)]:
+		wood(g, table+right*c.x+cabin_dir*c.y+Vector3.UP*0.37, Vector3(0.07, 0.74, 0.07))
+	var book := item_node(table+Vector3.UP*0.79, Vector3(0.3, 0.06, 0.22), Color("5b2a22"))
+	add_pickup("journal", book.position, "Read the keeper's journal", "", 1, book, "JOURNAL")
+	wall(base-cabin_dir*1.2-right*1.8+Vector3.UP*0.3, Vector3(0.9, 0.35, 2.0), yaw, Color("5d4632"))  # bunk
+	wood(g, base+right*2.2+Vector3.UP*0.9, Vector3(0.6, 0.08, 1.6)).rotation.y = yaw                 # workbench
+	var lamp := OmniLight3D.new()
+	g.add_child(lamp)
+	lamp.position = table+Vector3.UP*1.6
+	lamp.light_color = Color("ffbf73")
+	lamp.light_energy = 0.9
+	lamp.omni_range = 5.5
+	g.marker_at(base+Vector3.UP*0.2, "KEEPER'S CABIN", 4.4)
+
+func build_lighthouse() -> void:
+	var body := StaticBody3D.new()
+	g.add_child(body)
+	body.position = lighthouse-Vector3.UP*0.4
+	var hit := CollisionShape3D.new()
+	var column := CylinderShape3D.new()
+	column.radius = 2.6
+	column.height = 17.0
+	hit.shape = column
+	hit.position.y = 8.5
+	body.add_child(hit)
+	var plinth := CylinderMesh.new()  # stone footing down into the slope, so the tower never floats
+	plinth.height = 3.0
+	plinth.top_radius = 2.9
+	plinth.bottom_radius = 3.1
+	g.surface(g.mesh(body, plinth, Vector3.UP*-1.1, Color("8a857a")), Color("8a857a"), Vector3(13, 17, 13), 0.5, true)
+	for band in range(4):  # white and red bands tapering upward
+		var piece := CylinderMesh.new()
+		piece.height = 4.0
+		piece.bottom_radius = 2.6-band*0.2
+		piece.top_radius = 2.4-band*0.2
+		var m: MeshInstance3D = g.mesh(body, piece, Vector3.UP*(2.0+band*4.0), Color("e8e4da") if band%2 == 0 else Color("9c3b30"))
+		g.surface(m, m.material_override.albedo_color, Vector3(9, 4, 9), 0.25, true)
+	var gallery := CylinderMesh.new()
+	gallery.height = 0.25
+	gallery.top_radius = 2.5
+	gallery.bottom_radius = 2.5
+	g.mesh(body, gallery, Vector3.UP*16.1, Color("2d2f30"))
+	lamp_head = Node3D.new()
+	body.add_child(lamp_head)
+	lamp_head.position = Vector3.UP*17.2
+	var glass := CylinderMesh.new()
+	glass.height = 1.9
+	glass.top_radius = 1.2
+	glass.bottom_radius = 1.2
+	var pane: MeshInstance3D = g.mesh(lamp_head, glass, Vector3.ZERO, Color("324048"))
+	pane.material_override.albedo_color = Color(0.3, 0.42, 0.48, 0.55)
+	pane.material_override.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var cap := CylinderMesh.new()
+	cap.height = 1.1
+	cap.top_radius = 0.05
+	cap.bottom_radius = 1.45
+	g.mesh(lamp_head, cap, Vector3.UP*1.5, Color("2d2f30"))
+	lamp_light = OmniLight3D.new()
+	lamp_head.add_child(lamp_light)
+	lamp_light.light_color = Color("ffe2a6")
+	lamp_light.omni_range = 34.0
+	lamp_light.light_energy = 3.2
+	lamp_light.hide()
+	beam = SpotLight3D.new()
+	lamp_head.add_child(beam)
+	beam.light_color = Color("fff0c8")
+	beam.spot_range = 320.0
+	beam.spot_angle = 7.0
+	beam.light_energy = 6.0
+	beam.hide()
+	# A big unfogged glow, so the lamp reads from across the island.
+	flare = MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(9, 9)
+	flare.mesh = quad
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glow.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	glow.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	glow.set("disable_fog", true)
+	var image := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	for y in range(64):
+		for x in range(64):
+			var r := Vector2(x-31.5, y-31.5).length()/32.0
+			image.set_pixel(x, y, Color(1, 0.9, 0.7, clampf(exp(-r*r*7.0), 0, 1)))
+	glow.albedo_texture = ImageTexture.create_from_image(image)
+	flare.material_override = glow
+	flare.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	lamp_head.add_child(flare)
+	flare.hide()
+	# Door and the parts panel on the landward side.
+	var door_yaw := yaw_of(-sea_dir)
+	wall(lighthouse_door+sea_dir*0.98+Vector3.UP*1.1, Vector3(1.2, 2.2, 0.12), door_yaw, Color("3e2f22"))
+	g.marker_at(lighthouse_door, "LIGHTHOUSE", 3.0)
+	# Jetty from the shore out to deep water.
+	var start := lighthouse+sea_dir*4.0
+	for i in range(160):
+		if start.distance_to(jetty_end) < 3.0 or g.ground_surface_height(start) <= 0.25:
+			break
+		start += sea_dir*0.5
+	start.y = maxf(g.ground_surface_height(start), 0.3)
+	slab(ground(start-sea_dir*2.0)+Vector3.UP*0.03, start, 2.2, 0.2, Color("6e5a45"))
+	slab(start, jetty_end, 2.2, 0.25, Color("6e5a45"))
+	var posts := floori(start.distance_to(jetty_end)/2.5)
+	for i in range(posts+1):
+		var along := start.lerp(jetty_end, float(i)/maxf(posts, 1))
+		var post_ground: float = g.ground_surface_height(along)
+		if post_ground < 0.1:
+			for s in [-1.0, 1.0]:
+				var p: Vector3 = along+sea_dir.cross(Vector3.UP)*s*1.0
+				var height := 0.3-post_ground+0.4
+				wood(g, Vector3(p.x, post_ground+height*0.5-0.4, p.z), Vector3(0.2, height, 0.2), Color("4f4033"))
+	g.marker_at(jetty_end, "JETTY", 1.4)
+
+func build_mine() -> void:
+	var rock := Color("77746c")
+	var cells := {}
+	for c in mine_cells:
+		cells[c] = true
+	var entrance: Vector2i = mine_cells.back()
+	var across := mine_across()
+	var rock_shape: ArrayMesh = g.rock_mesh()
+	for c in mine_cells:
+		var centre := cell_center(c)
+		var h: float = mine_floor[c]
+		wall(centre+Vector3.UP*3.25, Vector3(CELL+0.5, 0.5, CELL+0.5), yaw_of(mine_dir), rock, true)
+		g.solid_rock(rock_shape, centre+Vector3.UP*4.3, Vector3(4.2, 2.4, 4.2))
+		for n in [Vector2i(1,0), Vector2i(-1,0), Vector2i(0,1), Vector2i(0,-1)]:
+			if cells.has(c+n) or (c == entrance and n == Vector2i(1,0)):
+				continue
+			var normal: Vector3 = mine_dir*n.x+across*n.y
+			wall(centre+normal*CELL*0.5+Vector3.UP*0.9, Vector3(CELL+0.5, 4.2, 0.5), yaw_of(normal), rock, true)
+			var t := Vector2i(n.y, n.x)
+			if not cells.has(c+n+t) and not cells.has(c+n-t):  # keep the lump out of a neighbouring run
+				g.solid_rock(rock_shape, centre+normal*(CELL*0.5+2.6)+Vector3.UP*1.4, Vector3(3.4, 4.8, 3.4))
+		# Timber props in the tunnel (not the chamber), standing against the walls of the run.
+		if c.x >= 2:
+			var runs_across := cells.has(c+Vector2i(0,1)) or cells.has(c+Vector2i(0,-1))
+			var wall_dir: Vector3 = mine_dir if runs_across else across
+			for s in [-1.0, 1.0]:
+				wood(g, centre+wall_dir*s*1.2+Vector3.UP*1.4, Vector3(0.22, 2.8, 0.22), Color("4a3a2a"))
+			var lintel := wood(g, centre+Vector3.UP*2.85, Vector3(2.7, 0.22, 0.24), Color("4a3a2a"))
+			lintel.rotation.y = yaw_of(across if runs_across else mine_dir)
+	var mouth := cell_center(entrance)+mine_dir*CELL*0.5
+	g.marker_at(mouth, "OLD MINE", 3.4)
+	var note_at := cell_center(entrance)+across*0.9
+	add_pickup("page_mine", note_at, "Read the note", "", 2, page_node(note_at), "LOG PAGE")
+	# The core on a crate deep in the chamber, glowing faintly.
+	var core_at := cell_center(Vector2i(0,0))
+	wood(g, core_at+Vector3.UP*0.3, Vector3(0.9, 0.6, 0.7), Color("5a4630"))
+	var core := item_node(core_at+Vector3.UP*0.6, Vector3(0.38, 0.5, 0.38), Color("58e0d2"), true)
+	var glow := OmniLight3D.new()
+	core.add_child(glow)
+	glow.position.y = 0.4
+	glow.light_color = Color("58e0d2")
+	glow.light_energy = 0.8
+	glow.omni_range = 6.0
+	add_pickup("core", core.position, "Take the Power Core", "core", -1, core, "POWER CORE")
+	# The Hollow nest: three sleepers around the core.
+	for c in [Vector2i(0,-1), Vector2i(1,1), Vector2i(0,1)]:
+		var at := cell_center(c)+Vector3(rng.randf_range(-0.6,0.6), 0, rng.randf_range(-0.6,0.6))
+		var body: Node3D = preload("res://creatures/Hollow.scn").instantiate()
+		g.add_child(body)
+		body.position = at
+		var heading := rng.randf()*TAU
+		body.rotation.y = heading
+		var anim := AnimationPlayer.new()
+		body.add_child(anim)
+		anim.add_animation_library("", preload("res://creatures/Hollow_anims.res"))
+		anim.play("idle")
+		anim.speed_scale = 0.25
+		sleepers.append({"body": body, "anim": anim, "home": at, "state": "sleep", "stir": 0.0, "heading": heading, "timer": 0.0})
+
+func build_lab() -> void:
+	var across := lab_dir.cross(Vector3.UP)
+	var yaw := yaw_of(lab_dir)
+	var concrete := Color("6c7470")
+	var top := 0.9
+	var low := lab_floor-0.6
+	var mid := (top+low)*0.5
+	var h := top-low
+	var floor_centre := Vector3(lab.x, lab_floor, lab.z)
+	wall(floor_centre-Vector3.UP*0.1, Vector3(5.2, 0.2, 7.2), yaw, concrete, true)                  # floor
+	for s in [-1.0, 1.0]:
+		wall(Vector3(lab.x, mid, lab.z)+across*s*2.6, Vector3(0.25, h, 7.2), yaw, concrete, true)
+	wall(Vector3(lab.x, mid, lab.z)-lab_dir*3.6, Vector3(5.2, h, 0.25), yaw, concrete, true)
+	for s in [-1.0, 1.0]:  # front wall with a 1.4 m doorway
+		wall(Vector3(lab.x, mid, lab.z)+lab_dir*3.6+across*s*1.65, Vector3(1.9, h, 0.25), yaw, concrete, true)
+	for i in range(3):  # what is left of the roof
+		var beam_piece := wood(g, Vector3(lab.x, top+0.1, lab.z)+lab_dir*(-2.4+i*2.0), Vector3(5.4, 0.18, 0.22), Color("3c3a35"))
+		beam_piece.rotation.y = yaw
+		beam_piece.rotation.z = 0.08*(i-1)
+	# Ramp down from the walkway inside the door to the floor.
+	var door := Vector3(lab.x, 0.3, lab.z)+lab_dir*3.6
+	slab(door, Vector3(lab.x, lab_floor, lab.z)+lab_dir*0.2, 1.3, 0.2, Color("5b544a"))
+	# Walkway to the shore on posts.
+	slab(Vector3(shore.x, 0.3, shore.z), door+lab_dir*0.1, 1.5, 0.2, Color("6e5a45"))
+	if shore.y < 0.3:
+		slab(shore+lab_dir*1.6+Vector3.UP*0.02, Vector3(shore.x, 0.3, shore.z), 1.5, 0.2, Color("6e5a45"))
+	var walk_end := Vector3(shore.x, 0.3, shore.z)
+	var posts := floori(door.distance_to(walk_end)/2.2)
+	for i in range(1, posts+1):
+		var along := door.lerp(walk_end, float(i)/(posts+1))
+		var bed: float = g.ground_surface_height(along)
+		for s in [-1.0, 1.0]:
+			var p: Vector3 = along+across*s*0.7
+			wood(g, Vector3(p.x, (bed+0.3)*0.5, p.z), Vector3(0.16, 0.3-bed+0.1, 0.16), Color("4f4033"))
+	# Locker at the back, under the water; its door swings open when the lens comes free.
+	var locker := Vector3(lab.x, lab_floor, lab.z)-lab_dir*3.1
+	wall(locker+Vector3.UP*0.5, Vector3(1.0, 1.0, 0.5), yaw, Color("4c5a5c"))
+	locker_door = MeshInstance3D.new()
+	var plate := BoxMesh.new()
+	plate.size = Vector3(0.9, 0.9, 0.04)
+	locker_door.mesh = plate
+	locker_door.material_override = g.material(Color("5d6c6e"))
+	g.add_child(locker_door)
+	locker_door.position = locker+lab_dir*0.28+Vector3.UP*0.5
+	locker_door.rotation.y = yaw
+	var lens_glint := item_node(locker+lab_dir*0.32+Vector3.UP*0.45, Vector3(0.12, 0.12, 0.02), Color("bfe6ff"), true)
+	add_pickup("lens", locker+lab_dir*0.6, "Pry the locker open", "lens", -1, lens_glint, "")
+	g.marker_at(locker, "LOCKER", 1.5)
+	var shelf := Vector3(lab.x, 0.55, lab.z)+lab_dir*3.0+across*2.2
+	wood(g, shelf, Vector3(0.6, 0.06, 0.5), Color("5a4a3a"))
+	add_pickup("page_lab", shelf+Vector3.UP*0.03, "Read the research log", "", 3, page_node(shelf+Vector3.UP*0.03), "LOG PAGE")
+	g.marker_at(Vector3(lab.x, 0.9, lab.z), "FLOODED LAB", 2.0)
+	build_hut()
+
+func build_hut() -> void:
+	var face := Vector3(shore.x-hut.x, 0, shore.z-hut.z).normalized()
+	var right := face.cross(Vector3.UP)
+	var yaw := yaw_of(face)
+	var plank := Color("70583c")
+	for s in [-1.0, 1.0]:
+		wall(hut+right*s*1.5+Vector3.UP*1.1, Vector3(0.15, 2.2, 3.0), yaw, plank)
+	wall(hut-face*1.5+Vector3.UP*1.1, Vector3(3.0, 2.2, 0.15), yaw, plank)
+	var roof := wall(hut+Vector3.UP*2.35, Vector3(3.4, 0.14, 3.6), yaw, Color("4d4030"))
+	roof.rotate_object_local(Vector3.RIGHT, 0.12)
+	var hook := hut-face*1.3+Vector3.UP*1.3
+	var mask := item_node(hook, Vector3(0.3, 0.18, 0.12), Color("2f6f8a"))
+	add_pickup("mask", hut-face*0.7, "Take the diving mask", "mask", -1, mask, "DIVING MASK")
+	var slate_at := hut+right*0.9-face*0.6
+	add_pickup("page_hut", slate_at, "Read the slate", "", 6, page_node(slate_at), "")
+	g.marker_at(hut, "FISHERMAN'S HUT", 2.9)
+
+func build_station() -> void:
+	var face := Vector3(-station.x, 0, -station.z).normalized()
+	var right := face.cross(Vector3.UP)
+	var yaw := yaw_of(face)
+	var high := station.y
+	for k in range(8):
+		high = maxf(high, g.ground_surface_height(station+Vector3(cos(k*TAU/8.0), 0, sin(k*TAU/8.0))*2.4))
+	var base := Vector3(station.x, high+0.15, station.z)
+	var board := Color("7a7a6e")
+	wall(base-Vector3.UP*0.25, Vector3(4.4, 0.5, 4.4), yaw, board)
+	for s in [-1.0, 1.0]:
+		wall(base+right*s*2.1+Vector3.UP*1.15, Vector3(0.18, 2.3, 4.4), yaw, board)
+		wall(base+face*2.1+right*s*1.45+Vector3.UP*1.15, Vector3(1.5, 2.3, 0.18), yaw, board)
+	wall(base-face*2.1+Vector3.UP*1.15, Vector3(4.4, 2.3, 0.18), yaw, board)
+	wall(base+Vector3.UP*2.4, Vector3(4.8, 0.2, 4.8), yaw, Color("54564f"))
+	slab(ground(station+face*3.8)+Vector3.UP*0.02, base+face*2.2, 1.2, 0.2, board)
+	var bench := base-face*1.4
+	wood(g, bench+Vector3.UP*0.8, Vector3(2.2, 0.08, 0.7), Color("5e5243")).rotation.y = yaw
+	var fuel := item_node(bench+Vector3.UP*0.84-right*0.5, Vector3(0.36, 0.48, 0.2), Color("b0302a"))
+	add_pickup("fuel", fuel.position, "Take the fuel can", "fuel", -1, fuel, "FUEL")
+	var glasses := item_node(bench+Vector3.UP*0.84+right*0.4, Vector3(0.22, 0.1, 0.14), Color("23272a"))
+	add_pickup("binoculars", glasses.position, "Take the binoculars", "binoculars", -1, glasses, "BINOCULARS")
+	var log_at := bench+Vector3.UP*0.85+right*0.95
+	add_pickup("page_station", log_at, "Read the station log", "", 4, page_node(log_at), "")
+	# The old mast beside the hut.
+	var mast := station+right*4.0
+	mast.y = g.ground_surface_height(mast)
+	g.box(mast+Vector3.UP*6.0, Vector3(0.18, 12.0, 0.18), Color("8d8a80"), true)
+	g.box(mast+Vector3.UP*11.0, Vector3(2.4, 0.08, 0.08), Color("8d8a80"), false)
+	g.marker_at(base, "WEATHER STATION", 3.3)
+
+func build_camp() -> void:
+	var face := Vector3(g.plunge_pool.x-camp.x, 0, g.plunge_pool.z-camp.z).normalized()
+	var right := face.cross(Vector3.UP)
+	for s in [-1.0, 1.0]:  # A-frame tent, no collision
+		var sheet := BoxMesh.new()
+		sheet.size = Vector3(1.5, 0.04, 2.2)
+		var m: MeshInstance3D = g.mesh(g, sheet, camp-face*2.0+right*s*0.55+Vector3.UP*0.62, Color("6d6a4a"))
+		m.rotation.y = yaw_of(face)
+		m.rotate_object_local(Vector3.BACK, s*0.95)
+	for k in range(7):  # fire ring
+		var a := k*TAU/7.0
+		var stone := SphereMesh.new()
+		stone.radius = 0.16
+		stone.height = 0.22
+		g.mesh(g, stone, ground(camp+face*1.2+Vector3(cos(a), 0, sin(a))*0.45)+Vector3.UP*0.05, Color("5f5d57"))
+	var crate_at := camp+right*1.6
+	wood(g, crate_at+Vector3.UP*0.3, Vector3(0.8, 0.6, 0.6), Color("7c6141"))
+	var rope := item_node(crate_at+Vector3.UP*0.6, Vector3(0.42, 0.16, 0.42), Color("b39a64"))
+	add_pickup("rope", rope.position, "Take the rope and grapple", "grapple", -1, rope, "ROPE & GRAPPLE")
+	add_pickup("page_camp", ground(camp+right*0.4+face*0.3), "Read the climber's tag", "", 5, page_node(ground(camp+right*0.4+face*0.3)), "")
+	g.marker_at(camp, "GORGE CAMP", 2.4)
+
+func build_ropes() -> void:
+	for r in ropes:
+		var path: PackedVector3Array = r[2]
+		var top: Vector3 = path[1]
+		var foot: Vector3 = path[0]
+		var stake := CylinderMesh.new()
+		stake.top_radius = 0.04
+		stake.bottom_radius = 0.06
+		stake.height = 0.7
+		g.mesh(g, stake, Vector3(path[2].x, path[2].y+0.3, path[2].z), Color("3a3633"))
+		var line := CylinderMesh.new()
+		line.top_radius = 0.03
+		line.bottom_radius = 0.03
+		line.height = top.y-foot.y
+		g.mesh(g, line, (top+foot)*0.5, Color("b39a64"))
+		g.marker_at(r[0], "ROPE", 1.6)
+
+func setup_ui() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 2
+	g.add_child(layer)
+	water_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	water_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	water_veil.color = Color(0.08, 0.3, 0.32, 0.0)
+	layer.add_child(water_veil)
+	layer.add_child(journal)
+	journal.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	journal.custom_minimum_size = Vector2(640, 0)
+	journal.offset_left = -320
+	journal.offset_right = 320
+	journal.offset_top = -250
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.09, 0.08, 0.06, 0.9)
+	style.set_content_margin_all(22)
+	style.border_color = Color("8a7550")
+	style.set_border_width_all(2)
+	journal.add_theme_stylebox_override("panel", style)
+	journal.add_child(journal_text)
+	journal_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	journal_text.custom_minimum_size = Vector2(596, 0)
+	journal_text.add_theme_color_override("font_color", Color("efe2c4"))
+	journal_text.add_theme_font_size_override("font_size", 17)
+	journal.hide()
+
+# ---- population ---------------------------------------------------------------------------------
+
+func populate() -> void:
+	var pop = g.population
+	if not pop.enabled:
+		return
+	for k in range(2):  # Thornbacks guarding the summit approaches
+		for attempt in range(60):
+			var a := rng.randf()*TAU
+			var p := ground(station+Vector3(cos(a), 0, sin(a))*rng.randf_range(24.0, 40.0))
+			if dry(p, 10.0) and g.ground_grade(p) < 0.45:
+				pop.add("Thornback", p, 1)
+				break
+	var across := lab_dir.cross(Vector3.UP)
+	for s in [-1.0, 1.0, 0.0]:  # Veilcaps on the shore round the walkway (the boards carry no footsteps)
+		var p := ground(shore+lab_dir*7.0+across*s*7.0)
+		if dry(p, 3.0):
+			pop.add("Veilcap", p, 1)
+
+# ---- interaction --------------------------------------------------------------------------------
+
+func near_pickup(reach := 2.3) -> Dictionary:
+	var best := {}
+	var best_d := reach
+	for p in pickups:
+		if p.taken:
+			continue
+		var d: float = g.player.position.distance_to(p.pos)
+		if d < best_d:
+			best_d = d
+			best = p
+	return best
+
+func near_rope() -> Array:
+	for r in ropes:
+		var path: PackedVector3Array = r[2]
+		if g.player.position.distance_to(r[0]) < 2.0 or g.player.position.distance_to(path[0]) < 1.6:
+			return [r, true]
+		if g.player.position.distance_to(r[1]) < 2.0:
+			return [r, false]
+	return []
+
+func held_parts() -> Array:
+	return PARTS.filter(func(p: String) -> bool: return items.has(p) and not installed.has(p))
+
+func action() -> String:
+	var p: Vector3 = g.player.position
+	if ship_ready and p.distance_to(jetty_end) < 3.5:
+		return "board"
+	if p.distance_to(lighthouse_door) < 3.5:
+		if not held_parts().is_empty():
+			return "install"
+		if installed.size() == 3 and not lit:
+			return "light"
+	var item := near_pickup()
+	if not item.is_empty():
+		return "pry" if item.id == "lens" else "story_pickup"
+	if not near_rope().is_empty():
+		return "rope"
+	return ""
+
+func label(key: String) -> String:
+	match key:
+		"story_pickup": return near_pickup().get("label", "Take")
+		"pry": return "Hold your breath and pry the locker open" if not prying else "Prying..."
+		"rope":
+			var r := near_rope()
+			if not items.has("grapple"):
+				return "Climb the rope (needs rope and grapple)"
+			return "Climb the rope" if r[1] else "Climb down the rope"
+		"install": return "Fit " + ", ".join(PackedStringArray(held_parts().map(func(x: String) -> String: return PART_NAMES[x])))
+		"light": return "Light the lamp"
+		"board": return "Board the ship"
+	return key
+
+func interact(key: String) -> void:
+	match key:
+		"story_pickup": take(near_pickup())
+		"pry":
+			if not g.crouched:
+				g.show_message("Crouch (C) to reach the locker under the water.")
+				return
+			prying = true
+			pry_progress = 0.0
+		"rope":
+			var r := near_rope()
+			if not items.has("grapple"):
+				g.show_message("The cliff is too sheer. A rope and grapple would get you up.")
+				return
+			var path: PackedVector3Array = r[0][2]
+			if r[1]:
+				g.climb_path = path.duplicate()
+			else:
+				var down := path.duplicate()
+				down.reverse()
+				down[down.size()-1] = Vector3(r[0][0].x, r[0][0].y+0.05, r[0][0].z)
+				g.climb_path = down
+			g.perch = null
+		"install":
+			for part in held_parts():
+				installed[part] = true
+			g.show_message("Fitted. " + ("The lamp is ready to light." if installed.size() == 3 else "%d of 3 parts in place." % installed.size()), 4.0)
+		"light":
+			lit = true
+			saw_night_lit = g.night_active()
+			lamp_light.show()
+			beam.show()
+			flare.show()
+			g.creature_howl(lighthouse+sea_dir*-40.0)
+			g.show_message("The lamp blazes out over the sea.\nEverything on the island saw that. Hold on until dawn.", 6.0)
+		"board":
+			g.finish(true, "The ship saw the light. You escaped Lowlight Island on day %d." % day)
+
+func take(p: Dictionary) -> void:
+	if p.is_empty():
+		return
+	p.taken = true
+	p.node.hide()
+	if p.item != "":
+		items[p.item] = true
+		var named := {"core": "the Power Core", "lens": "the Lens", "fuel": "the fuel can", "mask": "the diving mask",
+			"grapple": "the rope and grapple", "binoculars": "the binoculars (hold Z)"}
+		g.show_message("You take %s." % named[p.item], 3.5)
+		if p.item == "core":
+			for s in sleepers:   # lifting it off the crate makes a noise
+				s.stir = maxf(s.stir, 0.45)
+	if p.page >= 0:
+		pages.append(p.page)
+		show_journal(p.page)
+
+func show_journal(page := -1) -> void:
+	if pages.is_empty():
+		journal_text.text = "JOURNAL\n\nNo pages yet."
+	else:
+		var shown: int = page if page >= 0 else pages.back()
+		var list := ", ".join(PackedStringArray(pages.map(func(i: int) -> String: return PAGES[i][0])))
+		journal_text.text = "%s\n\n%s\n\nPages found: %s\n(J to close)" % [PAGES[shown][0].to_upper(), PAGES[shown][1], list]
+	journal.show()
+
+func toggle_journal() -> void:
+	if journal.visible:
+		journal.hide()
+	else:
+		show_journal()
+
+# ---- per step -----------------------------------------------------------------------------------
+
+func heavy() -> bool:
+	return items.has("fuel") and not installed.has("fuel")
+
+func sheltered(p: Vector3) -> bool:
+	var rel := p-cabin
+	return absf(rel.dot(cabin_dir)) < 2.1 and absf(rel.dot(cabin_dir.cross(Vector3.UP))) < 2.5 and absf(rel.y) < 2.5
+
+func indoor_at(p: Vector3) -> float:
+	var c := mine_cell_at(p)
+	if mine_floor.has(c) and p.y < mine_floor[c]+3.0:
+		return 0.8 if c == mine_cells.back() else 1.0
+	return 0.5 if sheltered(p) else 0.0
+
+func new_day() -> void:
+	day += 1
+	g.show_message("DAY %d" % day, 3.0)
+
+func step(delta: float) -> void:
+	var player: CharacterBody3D = g.player
+	intro += delta
+	if not flashes_done:
+		# Far off, the lighthouse flashes three times and goes dark (the hook for the whole story).
+		var t := intro-2.0
+		flare.visible = t > 0.0 and t < 3.6 and fmod(t, 1.2) < 0.5
+		lamp_light.visible = flare.visible
+		if intro > 2.2 and intro < 2.3:
+			g.show_message("Far off, a lighthouse flashes three times...", 3.0)
+		if t >= 3.6:
+			flashes_done = true
+			flare.visible = lit
+			lamp_light.visible = lit
+			g.show_message("...and goes dark. Search the wreck.", 3.5)
+	if lit:
+		lamp_head.rotation.y += delta*0.9
+		beam.rotation.x = -0.05
+		if g.night_active():
+			saw_night_lit = true
+			alert_timer -= delta
+			if alert_timer <= 0.0:
+				alert_timer = 15.0
+				g.population.alert(lighthouse, 260.0)
+		elif saw_night_lit and not ship_ready:
+			ship_ready = true
+			build_ship()
+			g.show_message("Dawn. A ship has come in to the lighthouse jetty!", 6.0)
+	update_breath(delta)
+	update_pry(delta)
+	update_sleepers(delta)
+	if items.has("binoculars") and Input.is_physical_key_pressed(KEY_Z) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		g.camera.fov = move_toward(g.camera.fov, 20.0, delta*220.0)
+	else:
+		g.camera.fov = move_toward(g.camera.fov, 76.0, delta*220.0)
+	last_player = player.position
+
+func water_level_at(p: Vector3) -> float:
+	for i in range(g.swamps.size()):
+		var marsh: Vector3 = g.swamps[i]
+		if (Vector2(p.x-marsh.x, p.z-marsh.z)/g.basin_sizes[i]).length() < 1.15:
+			return -0.23+(g.fall_height if i == 1 else 0.0)
+	return -INF
+
+func update_breath(delta: float) -> void:
+	var eye: Vector3 = g.camera.global_position
+	submerged = eye.y < water_level_at(eye)-0.05 and g.swamp_weight(eye) > 0.44
+	var hold := BREATH_MASK if items.has("mask") else BREATH_HELD
+	if submerged:
+		breath -= delta/hold
+		if breath <= 0.0 and not g.test_invisible:
+			breath = 0.0
+			g.finish(false, "You ran out of air under the water.")
+	else:
+		breath = minf(breath+delta*0.5, 1.0)
+	water_veil.color.a = 0.42 if submerged and not g.ended else 0.0
+
+func update_pry(delta: float) -> void:
+	if not prying:
+		return
+	var lens := near_pickup(2.6)
+	if lens.is_empty() or lens.id != "lens" or not g.crouched:
+		prying = false
+		pry_progress = 0.0
+		g.show_message("You let go of the locker.", 2.0)
+		return
+	pry_progress += delta
+	if pry_progress >= PRY_TIME:
+		prying = false
+		locker_door.rotation.y += 1.6
+		take(lens)
+
+func build_ship() -> void:
+	ship = Node3D.new()
+	g.add_child(ship)
+	var across := sea_dir.cross(Vector3.UP)
+	ship.position = Vector3(jetty_end.x, -1.0, jetty_end.z)+across*4.0
+	ship.rotation.y = yaw_of(sea_dir)
+	var hull := BoxMesh.new()
+	hull.size = Vector3(4.0, 2.0, 14.0)
+	g.mesh(ship, hull, Vector3.UP*0.6, Color("2f3a44"))
+	var cabin_box := BoxMesh.new()
+	cabin_box.size = Vector3(3.0, 2.2, 4.0)
+	g.mesh(ship, cabin_box, Vector3(0, 2.7, -2.0), Color("d9d4c7"))
+	var light := OmniLight3D.new()
+	ship.add_child(light)
+	light.position = Vector3(0, 4.2, -2.0)
+	light.light_color = Color("ffe8b0")
+	light.omni_range = 18.0
+	g.marker(ship, "SHIP", 5.0)
+
+# ---- the Hollow nest ----------------------------------------------------------------------------
+
+func update_sleepers(delta: float) -> void:
+	if sleepers.is_empty():
+		return
+	var player: CharacterBody3D = g.player
+	var speed := Vector2(player.position.x-last_player.x, player.position.z-last_player.z).length()/maxf(delta, 1e-4)
+	stir = 0.0
+	var wake := false
+	for s in sleepers:
+		var body: Node3D = s.body
+		var d: float = body.position.distance_to(player.position)
+		match s.state:
+			"sleep":
+				if d > 30.0:
+					s.stir = maxf(s.stir-delta*0.2, 0.0)
+					continue
+				var add := 0.0
+				var sees: bool = not g.blocked(body.position+Vector3.UP*1.2, g.camera.global_position)
+				if g.light.visible and d < 13.0 and sees:
+					add += 0.35+0.9*(1.0-d/13.0)
+				if speed > 5.5 and d < 16.0:
+					add += 0.8
+				elif speed > 1.0 and not g.crouched and d < 6.0:
+					add += 0.35
+				elif speed > 0.6 and d < 2.5:
+					add += 0.12
+				if g.test_invisible:
+					add = 0.0
+				s.stir = clampf(s.stir+(add if add > 0.0 else -0.15)*delta, 0.0, 1.0)
+				stir = maxf(stir, s.stir)
+				if s.stir >= 1.0:
+					wake = true
+			"wake":
+				s.timer += delta
+				if s.timer > 1.4:
+					s.state = "chase"
+					s.anim.speed_scale = 1.0
+					s.anim.play("run", 0.2)
+			"chase":
+				if g.test_invisible or d > 42.0 or g.ended:
+					s.state = "return"
+					s.anim.play("walk", 0.3)
+					continue
+				hunt(s, player.position, 5.3, delta)
+				if d < 1.3 and not g.blocked(body.position+Vector3.UP*1.0, g.camera.global_position):
+					g.catch_player(body, s.anim, "Hollow")
+			"return":
+				if hunt(s, s.home, 2.2, delta) < 0.6:
+					s.state = "sleep"
+					s.stir = 0.3
+					s.anim.play("idle", 0.4)
+					s.anim.speed_scale = 0.25
+	if wake:
+		for s in sleepers:
+			if s.state == "sleep":
+				s.state = "wake"
+				s.timer = 0.0
+				s.anim.speed_scale = 1.0
+				s.anim.play("howl", 0.2)
+		g.creature_howl(sleepers[0].body.position)
+		g.show_message("The Hollows are awake. RUN.", 3.0)
+
+# Move toward goal at speed, steering around walls; returns the remaining distance.
+func hunt(s: Dictionary, goal: Vector3, speed: float, delta: float) -> float:
+	var body: Node3D = s.body
+	var dir := Vector3(goal.x-body.position.x, 0, goal.z-body.position.z)
+	var dist := dir.length()
+	if dist < 0.1:
+		return dist
+	dir /= dist
+	var chest := body.position+Vector3.UP*1.0
+	for degrees in [0.0, 35.0, -35.0, 70.0, -70.0, 110.0, -110.0]:
+		var steer := dir.rotated(Vector3.UP, deg_to_rad(degrees))
+		if not g.blocked(chest, chest+steer*0.9):
+			var next: Vector3 = body.position+steer*minf(speed*delta, dist)
+			next.y = g.ground_surface_height(next)
+			var c := mine_cell_at(next)
+			if mine_floor.has(c):
+				next.y = maxf(next.y, mine_floor[c])
+			body.position = next
+			s.heading = rotate_toward(s.heading, atan2(-steer.x, -steer.z), 8.0*delta)
+			body.rotation.y = s.heading
+			break
+	return Vector3(goal.x-body.position.x, 0, goal.z-body.position.z).length()
+
+# ---- HUD ----------------------------------------------------------------------------------------
+
+func bearing(to: Vector3) -> String:
+	var forward: Vector3 = -g.player.global_transform.basis.z
+	forward.y = 0.0
+	var dir: Vector3 = to-g.player.position
+	dir.y = 0.0
+	if dir.length() < 1.0:
+		return "here"
+	var angle := rad_to_deg(forward.signed_angle_to(dir, Vector3.UP))
+	var names := ["ahead", "ahead-left", "left", "behind-left", "behind", "behind-right", "right", "ahead-right"]
+	return names[posmod(roundi(angle/45.0), 8)]
+
+func guide(name: String, at: Vector3) -> String:
+	return "\n  > %s  %d m %s" % [name, roundi(Vector2(at.x-g.player.position.x, at.z-g.player.position.z).length()), bearing(at)]
+
+func objective() -> String:
+	if not pages.has(0) and not pages.has(1):
+		return "Search the wreck."
+	if not pages.has(1):
+		return "Find the keeper's cabin in the forest." + guide("Keeper's cabin", cabin)
+	if ship_ready:
+		return "The ship is here. Board it at the lighthouse jetty!" + guide("Jetty", jetty_end)
+	if lit:
+		return "Survive until dawn. The ship will come to the lighthouse jetty." + guide("Lighthouse", lighthouse)
+	if installed.size() == 3:
+		return "Light the lighthouse lamp." + guide("Lighthouse", lighthouse_door)
+	var text := "Lighthouse parts:"
+	for part in PARTS:
+		text += "  [%s] %s" % ["x" if installed.has(part) else ("+" if items.has(part) else " "), PART_NAMES[part]]
+	if not items.has("core"):
+		text += guide("Old mine (Power Core)", cell_center(mine_cells.back()))
+	if not items.has("lens"):
+		text += guide("Flooded lab in the lake (Lens)", Vector3(lab.x, 0, lab.z))
+	if not items.has("fuel"):
+		text += guide("Weather station on the summit (Fuel)", station)
+	if not held_parts().is_empty():
+		text += guide("Lighthouse (fit parts)", lighthouse_door)
+	if not items.has("mask") and not items.has("lens"):
+		text += guide("optional: Fisherman's hut (diving mask)", hut)
+	if not items.has("grapple"):
+		text += guide("optional: Gorge camp (rope & grapple)", camp)
+	return text
+
+func hud_lines() -> String:
+	var text := ""
+	var gear: Array = []
+	for item in ["mask", "grapple", "binoculars"]:
+		if items.has(item):
+			gear.append({"mask": "Mask", "grapple": "Rope", "binoculars": "Binoculars (Z)"}[item])
+	if not gear.is_empty():
+		text += "\nGear: " + ", ".join(PackedStringArray(gear))
+	if heavy():
+		text += "\nThe fuel can is heavy: no sprinting"
+	if submerged or breath < 1.0:
+		text += "\nBREATH %d%%" % roundi(breath*100.0)
+	if prying:
+		text += "\nPrying the locker... %d / %d s" % [floori(pry_progress), roundi(PRY_TIME)]
+	if stir > 0.05:
+		text += "\nSomething stirs in the dark... %d%%" % roundi(stir*100.0)
+	return text

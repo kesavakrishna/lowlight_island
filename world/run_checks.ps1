@@ -30,6 +30,7 @@ Run-Check "world/checks/test-canopy-stealth-v2.gd" $true
 Run-Check "world/checks/test-habitat-pack-v2.gd" $true
 Run-Check "world/checks/test-forest-walk-v2.gd" $true
 Run-Check "world/checks/test-ecosystem.gd" $false
+Run-Check "world/checks/test-expedition.gd" $true
 "done" | Add-Content $out
 if ($failed) { exit 1 }
 

@@ -1,3 +1,13 @@
+# Lowlight Island: Expedition
+
+Double-click **Expedition.cmd** (or press **X** on the title screen) for **The Last Signal**, a long expedition across the whole island. Find the keeper's page by the wreck and the journal in the keeper's cabin. Then recover three lighthouse parts:
+
+* the Power Core from the old mine, past a nest of sleeping Hollows
+* the Lens from a flooded lab at the bottom of the lake (the diving mask is at the fisherman's hut)
+* the Fuel from the weather station on the summit (a rope and grapple at the gorge camp opens two cliff climbs)
+
+Fit the parts at the lighthouse and light the lamp. Survive the night it draws, then board the ship at dawn. Days repeat; there is no six-minute deadline. **J** opens the journal and **Z** zooms the binoculars. See [STORY.md](STORY.md) for the full story plan and what is built.
+
 # Lowlight Island v5
 
 Run Play.cmd for rescue or Forest-Walk.cmd for exploration. The v5 island distributes fireflies and small luminous colonies across walkable regions, lights the ground near emissive plants, mixes adjacent tree families, and keeps winding routes open on the rear shoulders of ridges.
