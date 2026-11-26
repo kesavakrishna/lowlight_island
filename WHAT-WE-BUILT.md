@@ -1,0 +1,173 @@
+# Lowlight Island: what we have built
+
+A first-person survival game in Godot 4.5.1. You crash on a randomly generated island and have to escape while creatures hunt you after dark. There are two ways to play. The original **six-minute Rescue** is a short, tense run. The **Expedition** ("The Last Signal") is a long story campaign across the whole island.
+
+This file covers everything built so far, how to play it, and what is still missing. The detailed rules are in [STORY.md](STORY.md).
+
+---
+
+## How to play
+
+| To play | Do this |
+|---|---|
+| The Expedition | Double-click **Expedition.cmd**, or press **X** on the title screen |
+| The six-minute Rescue | Double-click **Play.cmd** |
+| Continue a saved Expedition | Press **C** on the title screen |
+| Explore by day without a story | Double-click **Forest-Walk.cmd** |
+
+The launchers look for Godot at `engine/Godot.exe`. That file is not on GitHub because it is too big (156 MB, over GitHub's limit). Anyone downloading the game needs [Godot 4.5.1](https://godotengine.org) placed in `engine/`, or the `GODOT_EXE` environment variable set to it.
+
+### Controls
+
+| Key | Action |
+|---|---|
+| Mouse, WASD, Shift | Look, move, sprint |
+| Space | Jump |
+| C | Crouch (the key to hiding) |
+| F | Flashlight (helps you see, helps them see you) |
+| E | Use: pick up, climb, open, fit, reinforce, board |
+| Q / V | Climb higher in a tree / build a platform |
+| B, T | Place and rotate a lookout screen |
+| G | Throw a decoy |
+| **J** | Journal (Expedition) |
+| **Z** | Binoculars, hold (Expedition) |
+| **1** | Fire a flare (Expedition) |
+| **2** | Drop a glow stick (Expedition) |
+| **H** | Bandage an injury (Expedition) |
+| Esc, F11, R | Pause, full screen, new island after a run ends |
+| F9 | Test cheat: creatures can't see you (remove before sharing the game) |
+
+---
+
+## The six-minute Rescue (the original game)
+
+This was already in the project and still works unchanged:
+
+* Find the battery at the crash, carry it to the radio mast and power it.
+* Reach the dock when the pickup window opens at the second dawn.
+* You get one night, a day and a second night.
+* There are three kinds of creature: Hollows, Veilcaps and Thornbacks.
+
+---
+
+## The Expedition: "The Last Signal"
+
+### The story
+
+A storm brings your plane down at night. Far off, a lighthouse flashes three times and goes dark. Three groups were stranded here before you: a 1950s weather-station crew, a 1980s research team, and the lighthouse keeper. Each left something behind. The creatures follow light and noise. To escape, you have to light the signal that brings a ship, knowing it will wake everything on the island.
+
+### How a run goes
+
+1. **The crash.** Survive the first night. A page by the wreck points to the keeper's cabin.
+2. **The keeper's cabin.** The journal names the three missing lighthouse parts and where they are hidden.
+3. **Three expeditions, in any order:**
+   * **Power Core:** in an old mine under a stone tower, guarded by sleeping Hollows. Light or running wakes them.
+   * **Lens:** in a flooded lab in the lake. Crouch underwater and pry a locker open. The diving mask from the fisherman's hut lets you hold your breath long enough.
+   * **Fuel:** at the weather station on the summit, where Thornbacks patrol. A rope and grapple from the gorge camp opens two cliff shortcuts.
+4. **The lighthouse.** Fit the parts and light the lamp. The light wakes the whole island. Shut yourself inside, nail planks across the door, stay quiet, and hold out until the ship docks at dawn.
+
+Days repeat with no time limit. A full day and night lasts about 7 minutes.
+
+### Places
+
+| Place | What's there |
+|---|---|
+| Plane wreck | Start, first log page |
+| Keeper's cabin | The journal. A safe place to hide, and a bunk to rest and save |
+| Old mine | Dark tunnel, Hollow nest, the Power Core |
+| Fisherman's hut | Diving mask |
+| Flooded lab | Underwater locker with the Lens, reached by a plank walkway |
+| Gorge camp | Rope and grapple, below the waterfall |
+| Weather station | Fuel, binoculars. A shelter from lightning |
+| Lighthouse | Fit the parts, light the lamp. A room with a door you can barricade. A jetty where the ship arrives |
+| *Shipwreck* (optional) | On an islet, reachable at low tide: flare gun, decoys, the keeper's last page |
+| *Sunken plane* (optional) | In a marsh: bandages, a 1962 flight manifest |
+| *Abandoned village* (optional) | Planks, glow sticks, a bandage, a notice |
+| *Watchtower* (optional) | Climb it and use the binoculars to mark every creature within 300 m |
+| *Sinkhole* (optional) | A rope straight down into the mine, right beside the nest |
+
+Every site is placed fresh on each new island.
+
+### Creatures and dangers
+
+| Threat | How it works | How to survive |
+|---|---|---|
+| **Hollows** | See movement and light from far away | Stay crouched, still and dark |
+| **Veilcaps** | Feel footsteps through the ground. Spores make you glow | Walk on boards or through water. Wash spores off in water |
+| **Thornbacks** | Guard territories and charge | Keep trees and rocks between you |
+| **Hollow nest** (mine) | Wakes to light, running, or walking upright close by | Crouch, light off, move slowly |
+| **Mire Stalker** (new) | Hunts anyone wading at night. Never near the fords | Cross at fords, or by day |
+| **Canopy Gliders** (new) | Swoop at climbers in jungle trees at night | Crouch at the trunk to hold on |
+| **The Lowlight** (new) | A giant Hollow that wakes when the island is roused or the lamp is lit | Hide. A flare stuns it |
+| **Island alert** (new) | Rises with light, noise and chases, and higher each day. Sends hunters after you | Keep quiet, use light sparingly |
+| **Drowning** | 5 seconds of air without the mask, 45 with it | Get the mask first |
+| **Falls** (new) | About 5 m injures, about 12 m kills | Bandage injuries (H) |
+| **Storms** (new) | Lightning strikes anyone in the open above 42 m | Get under trees or indoors within 10 s |
+| **Flash floods** (new) | The gorge floods 40 s into a storm | Climb out within 8 s |
+| **Landslides** (new) | A storm can bury a rope climb for good | Find another way |
+
+**Weather and nights.** Storms, fog, and blood moons (the moon turns red and more creatures hunt). Two tides a day decide when you can wade out to the islets.
+
+### Items
+
+* **Parts:** Power Core, Lens, Fuel (heavy, so no sprinting).
+* **Tools:** diving mask, rope and grapple, binoculars, flare gun with flares, glow sticks, bandages, decoys, planks.
+* **Pages:** 10 log pages. Found pages are remembered from one game to the next. Finding all 10 in one run unlocks the **hidden ending**: what happened to the keeper.
+
+### Saving
+
+The game saves automatically at each dawn, and when you rest at the cabin bunk. Press **C** on the title screen to continue.
+
+---
+
+## What was done, step by step
+
+| Step | Work |
+|---|---|
+| 1 | Checked the ChatGPT-made project for errors. All scripts load, both scenes run, all tests pass. Kept the 156 MB engine out of GitHub, restored the ignore rules and fixed the README. First push |
+| 2 | Wrote the story plan: "The Last Signal" |
+| 3 | Stages 1–2: keeper's cabin, lighthouse, mine with the Hollow nest, flooded lab with diving, summit station, rope climbs, journal, looping days. Second push |
+| 4 | Stages 3–5: alert meter and lighthouse siege, Mire Stalker, Canopy Gliders, the Lowlight, falls and bandages, flares, storms, floods, landslides, fog, blood moons, tides, five optional sites, saving, lore across runs, the hidden ending. Third push |
+
+---
+
+## Testing
+
+| Test | Covers | Result |
+|---|---|---|
+| Original game tests (creatures, smoke, open world, climbing, jungle, stealth, ecosystem…) | The six-minute Rescue and the island | Pass, except two checks that each failed once on a random island (below) |
+| `world/checks/test-expedition.gd` | Stages 1–2 on three islands: sites, walking into each place, every pickup, the underwater locker, ropes, lighting, the ship. Also the nest killing you, and drowning without the mask | 57 of 57 |
+| `world/checks/test-expedition-threats.gd` | Stages 3–5: alert, falls, flares, a whole night under siege at the lighthouse (survived), every new creature, lightning, flood, landslide, tides, optional sites, sinkhole, watchtower, save and resume, hidden ending | 31 of 31 |
+
+Run everything with `world/run_checks.ps1`. `world/capture_expedition.gd` saves screenshots of every site, each creature and the weather, for review.
+
+**About the two failures.** The cave check in the smoke test and one jungle bridge test each failed once, on a random island. A similar stealth failure was checked on 8 fixed islands and turned out to depend only on the island, not on our changes. These two were not checked the same way: testing stopped there.
+
+---
+
+## Not built yet
+
+* **Co-op for 2–4 players.** Every creature, interaction and test assumes a single player, so this needs its own project. The plan: Godot multiplayer over ENet, with one player hosting the world.
+* **Smaller items from the story plan:** machete, lantern, smoke pots, scent herbs, a repairable zipline across the gorge.
+* **Rough edges:**
+  * From the crash, the forest hides the lighthouse's opening flashes.
+  * Grass grows on the mine floor and through the sinkhole.
+  * Thunder is silent: only creature howls make sound, by the original design.
+  * The Stalker and Gliders are simple shapes.
+  * Speed hasn't been measured on a GTX 1650.
+
+---
+
+## Where things are
+
+| File | What it does |
+|---|---|
+| `island.gd`, `island.tscn` | The game: island generation, player, the original creature, HUD |
+| `story/expedition.gd` | The Expedition: story, sites, items, journal, saving |
+| `story/threats.gd` | Alert, hunters, siege, flares, Mire Stalker, Gliders, the Lowlight |
+| `story/weather.gd` | Storms, lightning, floods, landslides, fog, blood moon, tides |
+| `story/sites.gd` | Shipwreck, sunken plane, village, watchtower, sinkhole |
+| `creatures/` | Hollow, Veilcap and Thornback models, animations and behaviour |
+| `world/` | Rocks and landmarks, plant placement, tests, screenshot tools |
+| `STORY.md` | Full story design and exact rules |
+| `CLAUDE.md` | Technical notes for continuing development |
