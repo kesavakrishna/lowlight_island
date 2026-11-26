@@ -21,9 +21,9 @@ A storm brings down your plane at night. Far off, a lighthouse flashes three tim
 |---|---|---|
 | 1 | Keeper's cabin, lighthouse, Power Core in the mine | **Done** |
 | 2 | Lens (flooded lab, diving), Fuel (summit station, rope climbs) | **Done** |
-| 3 | Island alert meter; a full final night at the lighthouse | Not started (lighting the lamp already calls creatures towards it every 15 s at night) |
-| 4 | New creatures: Mire Stalker (water ambush), Canopy Gliders, the Lowlight (boss) | Not started |
-| 5 | Weather and tides, random events, optional sites (shipwreck, sunken plane, ruins, sinkhole), saving, co-op | Not started |
+| 3 | Island alert meter; a full final night at the lighthouse | **Done** |
+| 4 | New creatures: Mire Stalker (water ambush), Canopy Gliders, the Lowlight (boss) | **Done** (built in code; the Lowlight reuses the Hollow rig) |
+| 5 | Weather and tides, nightly events, optional sites, saving, lore across runs, hidden ending | **Done**, except co-op (see below) |
 
 ## What stages 1 and 2 contain
 
@@ -43,8 +43,32 @@ All in `story/expedition.gd`, with small hooks in `island.gd`.
 
 Days repeat in the expedition (no six-minute deadline). The clock runs at half speed, so a day and night take about 7 minutes. The HUD shows the day number, the objective, distance and direction to each remaining site, gear, breath, and how close the nest is to waking. J opens the journal (7 pages).
 
+## What stages 3, 4 and 5 contain
+
+`story/threats.gd`, `story/weather.gd` and `story/sites.gd`, created and driven by `story/expedition.gd`.
+
+| Feature | Rules |
+|---|---|
+| Island alert | 0–100%, on the HUD. At night it rises with the flashlight and sprinting, with every new chase, and with each flare. Its floor climbs 12% a day (up to 45%) and a further 35% on a blood moon. Creatures notice you up to 80% faster as it climbs (`island.alert_boost()` in `population.noticing()`). Above 60% at night, a Hollow hunter is sent after you every 45 s (4 a night, 6 on a blood moon) |
+| Final night | The lit lamp holds the alert at 100% and wakes the Lowlight. Two Hollows arrive every 30 s (6 in all), and every Hollow within 150 m heads for the door. The lighthouse room has a door (E to open or close from inside). Each plank nailed across it adds 40 (from 100 up to 340). At the door a Hollow does 1 damage/s and the Lowlight 3/s, four times that if you are standing or your light is on. A Hollow gives up after 20 s at the door. The Lowlight pounds for 25 s, stalks off for 35 s, then comes back. A quiet player behind a fully reinforced door holds until dawn (tested: 340 down to 145) |
+| Mire Stalker | One per marsh and lake, and two along each river, never within 14 m of a ford. Out at night only. Stalks anyone wading within 28 m at 3.9 m/s (wading is 2.7) and lunges after a 0.9 s rise. Leave the water and it gives up |
+| Canopy Gliders | Two or three appear when you are up a tree under the jungle canopy at night. One swoops every 6–9 s. Crouched at the trunk, or crouched and hidden in the leaves with the light off, you hold on. Otherwise you are knocked out, and the fall can injure or kill. On the ground they only rake your stamina |
+| The Lowlight | The Hollow rig at 3.2x scale. Wakes once a night when the alert reaches 95%, and on the night the lamp is lit. Walks at 3.4 m/s and hears movement or light within 170 m (anything within 25 m). Only hiding loses it. The ground shakes as it nears. A flare stuns it for 7 s. It kills within 3.4 m and is gone at dawn |
+| Falls and injury | Landing at about 5 m injures you (70% speed, no sprinting). About 12 m, or any hard landing while injured, ends the run. H uses a bandage (you start with one) |
+| Flares and glow sticks | 1 fires a flare: creatures within 22 m break off and back away, Stalkers dive, gliders flee for 40 s, the Lowlight is stunned. It costs 12% alert. 2 drops a glow stick to mark a trail |
+| Weather | Day 1 is clear. Later days roll storm (30%), fog (20%) or clear, and nights roll a blood moon (20%), fog (22%) or clear. Storms darken the sky and bring rain and lightning. Above 42 m in the open during a storm you have 10 s to get under canopy or indoors (the station hut counts) before lightning strikes. After 40 s of storm, anyone within 36 m of the plunge pool has 8 s to climb out before the flood sweeps them 45 m downstream, injured. Half of all storms bring a landslide that buries one rope climb for good |
+| Tides | Two a day, ±0.5 m on the sea (`island.sea_offset`). The shoals to the islets can only be waded near low tide |
+| Optional sites | **Shipwreck** on an islet: flare gun (3 flares), 2 decoys, the keeper's last page. **Sunken plane** in the marsh nearest the crash: 2 bandages, the 1962 manifest. **Abandoned village** at a plain's edge: 6 planks, 6 glow sticks, a bandage, the village notice. **Watchtower** on a plain: climb it and hold Z with the binoculars to mark every creature within 300 m for 12 s. **Sinkhole** near the mine: a rope straight down into the chamber beside the nest, and back up |
+| Saving | Autosaves at each dawn. "Rest and save" at the cabin bunk. C on the title screen continues (`user://expedition_save.json`): the island is rebuilt from its seed and the state restored |
+| Lore and the hidden ending | Every page found is remembered across runs (`user://expedition_lore.json`) and listed in the journal. Boarding with all 10 pages from this run gives the true ending: what happened to the keeper |
+
+### Co-op (not built)
+
+Co-op for 2–4 players is the one stage-5 item left. Every system assumes a single `player`: creature senses and catches, all interactions, the HUD, the camera, the tests. It needs its own pass. The earlier plan still applies: Godot high-level multiplayer over ENet with one player as host, where the host owns the world, the clock, creatures, items and the lighthouse. Start with two players on a LAN.
+
 ## Tests and review
 
+- `world/checks/test-expedition-threats.gd` (full population, 31 checks) covers stages 3–5: alert, falls and bandages, flares, a whole final night at the lighthouse, Stalker, gliders, Lowlight, lightning, flood, landslide, tides, optional sites, sinkhole, watchtower, saving and resuming, and the hidden ending.
 - `world/checks/test-expedition.gd` (in `world/run_checks.ps1`, solo creature) covers three seeds: dry sites, walking into the cabin, through the mine and down the lab walkway with player physics, every pickup, the underwater locker, each rope climb, fitting and lighting, the day wrap, the ship, and boarding. It also covers the nest waking and killing, the nest staying asleep for a crouched dark player, and drowning without the mask.
 - `world/capture_expedition.gd` (windowed) writes pictures of every site to `world/review/<seed>/expedition/`.
 
@@ -52,4 +76,6 @@ Days repeat in the expedition (no six-minute deadline). The clock runs at half s
 
 - The opening three flashes are mostly hidden by forest from the crash (the lighthouse is about 1 km away). The message tells the story.
 - Grass grows on the mine floor.
-- No saving yet: an expedition is one sitting.
+- Siege Hollows that wedge on roots push straight on after 3 s, so they can clip through a trunk on the way in.
+- Grass shows through the sinkhole floor. Glider and Stalker models are simple shapes.
+- Thunder is silent: the owner's rule keeps creature howls as the only sound.

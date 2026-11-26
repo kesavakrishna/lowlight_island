@@ -27,7 +27,16 @@ const PAGES := [
 	["Weather station, final entry", "\"Storm on the ridge. The mast lights drew them up the slope. Thornbacks don't climb, but they wait.\n\nWe are going down the rope by the cliff tonight. If anyone finds this, the fuel is on the bench. Leave the lights off.\""],
 	["Climber's tag", "Tied to the crate at the gorge camp:\n\n\"Rope and grapple. Iron stakes are set at the top of the waterfall cliff and on a cliff below the summit. Hook on, climb, and save yourself the long way round.\""],
 	["Fisherman's slate", "\"Mask is on the hook. Don't stay under longer than you can count.\""],
+	["The keeper's last entry", "Wrapped in oilcloth in the wreck's cabin, in the keeper's hand:\n\n\"I lit the lamp once, alone, the night the supply boat came. It saw the light. So did they. I closed the door and listened to them at it until dawn, and when the boat came in I could not make myself open it.\n\nI am taking this boat out past the islets instead. If the light ever shines again, it was not me who lit it. Close the door. Keep planks by you. Do not open it until the sky is grey.\""],
+	["Flight manifest, 1962", "A soaked manifest from the plane in the marsh: eleven names, a cargo of medical supplies, and a note in pencil on the back:\n\n\"Four of us made the village. The others went for the light. We heard them all night. Don't go for the light unless you can hold it.\""],
+	["Village notice", "Nailed to a post by the well, the paint nearly gone:\n\n\"BY ORDER OF THE KEEPER: NO FIRES AFTER DARK. NO RUNNING. NO LIGHTS ON THE RIDGE IN A STORM. THE TOWER IS FOR WATCHING, NOT FOR SIGNALLING.\"\n\nSomeone has scratched underneath: \"the tower lets you see where they sleep\"."],
 ]
+const SAVE_PATH := "user://expedition_save.json"
+const LORE_PATH := "user://expedition_lore.json"
+const DOOR_START := 100.0
+const DOOR_MAX := 340.0
+const HURT_FALL := -13.5        # landing speed (m/s) of about a 5 m fall: injured
+const DEADLY_FALL := -21.0      # about 12 m: fatal (as is any hard landing while injured)
 
 var g                                  # the island (island.gd)
 var rng := RandomNumberGenerator.new()
@@ -72,6 +81,23 @@ var sleepers: Array = []               # {body, anim, home, state, stir, heading
 var stir := 0.0                        # loudest sleeper disturbance (for the HUD)
 var last_player := Vector3.ZERO
 var alert_timer := 0.0
+var player_speed := 0.0
+var flares := 0
+var bandages := 1                      # a first-aid kit from the wreck
+var glowsticks := 0
+var injured := false
+var last_vy := 0.0
+var door_closed := false
+var door_broken := false
+var door_hp := DOOR_START
+var door_body: StaticBody3D
+var collapsed: Array[int] = []         # rope climbs buried by landslides
+static var save_path := SAVE_PATH     # tests point these elsewhere so a real save is never touched
+static var lore_path := LORE_PATH
+var pending := {}                      # save data to restore once the island is built
+var threats = preload("res://story/threats.gd").new()
+var weather = preload("res://story/weather.gd").new()
+var sites = preload("res://story/sites.gd").new()
 
 # Built pieces
 var lamp_light: OmniLight3D
@@ -88,6 +114,9 @@ var journal_text := Label.new()
 
 func plan() -> void:
 	rng.seed = int(g.world_seed)*92821+5
+	threats.setup(g, self)
+	weather.setup(g, self)
+	sites.setup(g, self)
 	plan_cabin()
 	plan_lighthouse()
 	plan_mine()
@@ -95,6 +124,7 @@ func plan() -> void:
 	plan_station()
 	plan_camp()
 	plan_ropes()
+	sites.plan()
 
 func reserve(p: Vector3, radius: float) -> void:
 	g.karst.reserve(p, radius)
@@ -369,6 +399,9 @@ func build() -> void:
 	build_station()
 	build_camp()
 	build_ropes()
+	sites.build()
+	threats.build()
+	weather.build()
 	setup_ui()
 
 func wood(parent: Node3D, pos: Vector3, size: Vector3, tint := Color("6f5235")) -> MeshInstance3D:
@@ -484,19 +517,20 @@ func build_lighthouse() -> void:
 	var body := StaticBody3D.new()
 	g.add_child(body)
 	body.position = lighthouse-Vector3.UP*0.4
-	var hit := CollisionShape3D.new()
+	var hit := CollisionShape3D.new()  # solid above the room; the room itself is walls (build_lighthouse_room)
 	var column := CylinderShape3D.new()
 	column.radius = 2.6
-	column.height = 17.0
+	column.height = 13.0
 	hit.shape = column
-	hit.position.y = 8.5
+	hit.position.y = 10.9
 	body.add_child(hit)
+	build_lighthouse_room()
 	var plinth := CylinderMesh.new()  # stone footing down into the slope, so the tower never floats
 	plinth.height = 3.0
 	plinth.top_radius = 2.9
 	plinth.bottom_radius = 3.1
 	g.surface(g.mesh(body, plinth, Vector3.UP*-1.1, Color("8a857a")), Color("8a857a"), Vector3(13, 17, 13), 0.5, true)
-	for band in range(4):  # white and red bands tapering upward
+	for band in range(1, 4):  # red and white bands tapering upward (the room's walls are the first band)
 		var piece := CylinderMesh.new()
 		piece.height = 4.0
 		piece.bottom_radius = 2.6-band*0.2
@@ -557,9 +591,6 @@ func build_lighthouse() -> void:
 	flare.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	lamp_head.add_child(flare)
 	flare.hide()
-	# Door and the parts panel on the landward side.
-	var door_yaw := yaw_of(-sea_dir)
-	wall(lighthouse_door+sea_dir*0.98+Vector3.UP*1.1, Vector3(1.2, 2.2, 0.12), door_yaw, Color("3e2f22"))
 	g.marker_at(lighthouse_door, "LIGHTHOUSE", 3.0)
 	# Jetty from the shore out to deep water.
 	var start := lighthouse+sea_dir*4.0
@@ -580,6 +611,108 @@ func build_lighthouse() -> void:
 				var height := 0.3-post_ground+0.4
 				wood(g, Vector3(p.x, post_ground+height*0.5-0.4, p.z), Vector3(0.2, height, 0.2), Color("4f4033"))
 	g.marker_at(jetty_end, "JETTY", 1.4)
+
+# The lighthouse's ground-floor room: a ring of wall segments with a doorway on the landward side, a ceiling,
+# and a plank door that can be closed, reinforced with planks, and battered down.
+func build_lighthouse_room() -> void:
+	var door_dir := -sea_dir
+	var door_angle := atan2(door_dir.z, door_dir.x)
+	var white := Color("e8e4da")
+	for k in range(20):
+		var a := door_angle+(k+0.5)*TAU/20.0
+		var dir := Vector3(cos(a), 0, sin(a))
+		var gap := absf(angle_difference(a, door_angle)) < deg_to_rad(20.0)
+		var bottom := 2.3 if gap else -0.6
+		var height := 4.4-bottom
+		wall(lighthouse+dir*2.45+Vector3.UP*(bottom+height*0.5), Vector3(0.82, height, 0.35), yaw_of(dir), white, true)
+	var ceiling := StaticBody3D.new()
+	g.add_child(ceiling)
+	ceiling.position = lighthouse+Vector3.UP*3.25
+	var lid := CylinderMesh.new()
+	lid.top_radius = 2.35
+	lid.bottom_radius = 2.35
+	lid.height = 0.3
+	g.mesh(ceiling, lid, Vector3.ZERO, Color("4a4640"))
+	var lid_hit := CollisionShape3D.new()
+	var lid_shape := CylinderShape3D.new()
+	lid_shape.radius = 2.35
+	lid_shape.height = 0.3
+	lid_hit.shape = lid_shape
+	ceiling.add_child(lid_hit)
+	wood(g, lighthouse+sea_dir*1.5+Vector3.UP*0.5, Vector3(0.9, 1.0, 0.6), Color("4f4033")).rotation.y = yaw_of(sea_dir)  # lamp winch
+	door_body = g.box(lighthouse+door_dir*2.45+Vector3.UP*1.15, Vector3(1.6, 2.3, 0.15), Color("5d4229"))
+	door_body.rotation.y = yaw_of(door_dir)
+	g.surface(door_body.get_child(0), Color("5d4229"), Vector3(0.75, 13, 13), 0.38)
+	set_door(false)
+
+func door_point() -> Vector3:
+	return lighthouse-sea_dir*2.45
+
+func inside_lighthouse(p: Vector3) -> bool:
+	return Vector2(p.x-lighthouse.x, p.z-lighthouse.z).length() < 2.25 and absf(p.y-lighthouse.y) < 3.0
+
+func set_door(closed: bool) -> void:
+	door_closed = closed
+	door_body.visible = closed
+	door_body.collision_layer = 1 if closed else 0
+
+func break_door() -> void:
+	door_broken = true
+	door_hp = 0.0
+	set_door(false)
+	g.show_message("The door splinters inward!", 3.0)
+
+# A storm landslide buries one rope climb for good.
+func collapse_rope(index := -1, quiet := false) -> void:
+	var intact: Array = []
+	for i in range(ropes.size()):
+		if not collapsed.has(i):
+			intact.append(i)
+	if intact.is_empty():
+		return
+	if index < 0 or collapsed.has(index):
+		index = intact[rng.randi()%intact.size()]
+	collapsed.append(index)
+	var r: Array = ropes[index]
+	if r.size() > 3:
+		for node in r[3]:
+			node.hide()
+	var rock: ArrayMesh = g.rock_mesh()
+	for k in range(5):
+		var p: Vector3 = ground(r[0]+Vector3(rng.randf_range(-2.2, 2.2), 0, rng.randf_range(-2.2, 2.2)))
+		g.solid_rock(rock, p+Vector3.UP*0.4, Vector3.ONE*rng.randf_range(1.2, 2.0))
+	if not quiet:
+		g.show_message("Somewhere a cliff gives way. One of the rope climbs is buried.", 4.0)
+
+func injure(message: String) -> void:
+	if injured:
+		g.finish(false, message+" Already hurt, you can't go on.")
+		return
+	injured = true
+	g.show_message(message+"\nYou're injured. H to bandage.", 4.0)
+
+func use_bandage() -> void:
+	if not injured:
+		g.show_message("You're not hurt.", 1.5)
+	elif bandages <= 0:
+		g.show_message("No bandages. Look for medical supplies.", 2.5)
+	else:
+		bandages -= 1
+		injured = false
+		g.show_message("You bind the wound. You can run again.", 2.5)
+
+func drop_glowstick() -> void:
+	if glowsticks <= 0:
+		g.show_message("No glow sticks.", 1.5)
+		return
+	glowsticks -= 1
+	var stick := item_node(g.player.position, Vector3(0.05, 0.22, 0.05), Color("7cff9a"), true)
+	var light := OmniLight3D.new()
+	stick.add_child(light)
+	light.position.y = 0.3
+	light.light_color = Color("7cff9a")
+	light.light_energy = 0.6
+	light.omni_range = 3.5
 
 func build_mine() -> void:
 	var rock := Color("77746c")
@@ -773,13 +906,17 @@ func build_ropes() -> void:
 		stake.top_radius = 0.04
 		stake.bottom_radius = 0.06
 		stake.height = 0.7
-		g.mesh(g, stake, Vector3(path[2].x, path[2].y+0.3, path[2].z), Color("3a3633"))
+		var stake_node: MeshInstance3D = g.mesh(g, stake, Vector3(path[2].x, path[2].y+0.3, path[2].z), Color("3a3633"))
 		var line := CylinderMesh.new()
 		line.top_radius = 0.03
 		line.bottom_radius = 0.03
 		line.height = top.y-foot.y
-		g.mesh(g, line, (top+foot)*0.5, Color("b39a64"))
-		g.marker_at(r[0], "ROPE", 1.6)
+		var line_node: MeshInstance3D = g.mesh(g, line, (top+foot)*0.5, Color("b39a64"))
+		var tag := Node3D.new()
+		g.add_child(tag)
+		tag.position = r[0]
+		g.marker(tag, "ROPE", 1.6)
+		r.append([stake_node, line_node, tag])
 
 func setup_ui() -> void:
 	var layer := CanvasLayer.new()
@@ -842,7 +979,10 @@ func near_pickup(reach := 2.3) -> Dictionary:
 	return best
 
 func near_rope() -> Array:
-	for r in ropes:
+	for i in range(ropes.size()):
+		if collapsed.has(i):
+			continue
+		var r: Array = ropes[i]
 		var path: PackedVector3Array = r[2]
 		if g.player.position.distance_to(r[0]) < 2.0 or g.player.position.distance_to(path[0]) < 1.6:
 			return [r, true]
@@ -853,20 +993,36 @@ func near_rope() -> Array:
 func held_parts() -> Array:
 	return PARTS.filter(func(p: String) -> bool: return items.has(p) and not installed.has(p))
 
+func bunk() -> Vector3:
+	return cabin-cabin_dir*1.2-cabin_dir.cross(Vector3.UP)*1.8
+
 func action() -> String:
 	var p: Vector3 = g.player.position
 	if ship_ready and p.distance_to(jetty_end) < 3.5:
 		return "board"
-	if p.distance_to(lighthouse_door) < 3.5:
+	if p.distance_to(lighthouse_door) < 3.5 or inside_lighthouse(p):
 		if not held_parts().is_empty():
 			return "install"
 		if installed.size() == 3 and not lit:
 			return "light"
+	if not door_broken and Vector2(p.x-door_point().x, p.z-door_point().z).length() < 1.9:
+		var inside := inside_lighthouse(p)
+		if door_closed:
+			if inside and g.wood > 0 and door_hp < DOOR_MAX:
+				return "lh_reinforce"
+			return "lh_open"
+		if inside and Vector2(p.x-door_point().x, p.z-door_point().z).length() > 0.7:
+			return "lh_close"
 	var item := near_pickup()
 	if not item.is_empty():
 		return "pry" if item.id == "lens" else "story_pickup"
 	if not near_rope().is_empty():
 		return "rope"
+	var site: String = sites.action()
+	if site != "":
+		return site
+	if Vector2(p.x-bunk().x, p.z-bunk().z).length() < 1.6 and sheltered(p):
+		return "rest"
 	return ""
 
 func label(key: String) -> String:
@@ -881,7 +1037,12 @@ func label(key: String) -> String:
 		"install": return "Fit " + ", ".join(PackedStringArray(held_parts().map(func(x: String) -> String: return PART_NAMES[x])))
 		"light": return "Light the lamp"
 		"board": return "Board the ship"
-	return key
+		"lh_open": return "Open the door"
+		"lh_close": return "Close the door"
+		"lh_reinforce": return "Reinforce the door with a plank (door %d / %d)" % [roundi(door_hp), roundi(DOOR_MAX)]
+		"rest": return "Rest and save (day %d)" % day
+	var site: String = sites.label(key)
+	return site if site != "" else key
 
 func interact(key: String) -> void:
 	match key:
@@ -917,9 +1078,23 @@ func interact(key: String) -> void:
 			beam.show()
 			flare.show()
 			g.creature_howl(lighthouse+sea_dir*-40.0)
-			g.show_message("The lamp blazes out over the sea.\nEverything on the island saw that. Hold on until dawn.", 6.0)
+			g.show_message("The lamp blazes out over the sea.\nEverything on the island saw that. Get inside, close the door, hold on until dawn.", 6.0)
+		"lh_open": set_door(false)
+		"lh_close": set_door(true)
+		"lh_reinforce":
+			g.wood -= 1
+			door_hp = minf(door_hp+40.0, DOOR_MAX)
+			g.show_message("You nail a plank across the door (%d / %d)." % [roundi(door_hp), roundi(DOOR_MAX)], 2.0)
+		"rest":
+			save_game()
+			g.show_message("You rest a moment. Expedition saved (day %d)." % day, 3.0)
 		"board":
-			g.finish(true, "The ship saw the light. You escaped Lowlight Island on day %d." % day)
+			if pages.size() >= PAGES.size():
+				g.finish(true, "The ship saw the light. You escaped on day %d.\nYou carry every page: the keeper took a boat past the islets and never came back. Now someone knows." % day)
+			else:
+				g.finish(true, "The ship saw the light. You escaped Lowlight Island on day %d.\n(%d of %d pages found. The keeper's story is not finished.)" % [day, pages.size(), PAGES.size()])
+		_:
+			sites.interact(key)
 
 func take(p: Dictionary) -> void:
 	if p.is_empty():
@@ -927,24 +1102,38 @@ func take(p: Dictionary) -> void:
 	p.taken = true
 	p.node.hide()
 	if p.item != "":
-		items[p.item] = true
 		var named := {"core": "the Power Core", "lens": "the Lens", "fuel": "the fuel can", "mask": "the diving mask",
-			"grapple": "the rope and grapple", "binoculars": "the binoculars (hold Z)"}
+			"grapple": "the rope and grapple", "binoculars": "the binoculars (hold Z)", "flaregun": "the flare gun and 3 flares (1 to fire)",
+			"decoys": "two decoys", "bandages2": "two bandages (H)", "bandage": "a bandage (H)", "planks": "six planks",
+			"glowsticks": "six glow sticks (2 to drop one)"}
+		match p.item:
+			"flaregun": flares += 3
+			"decoys": g.decoys += 2
+			"bandages2": bandages += 2
+			"bandage": bandages += 1
+			"planks": g.wood += 6
+			"glowsticks": glowsticks += 6
+		items[p.item] = true
 		g.show_message("You take %s." % named[p.item], 3.5)
 		if p.item == "core":
 			for s in sleepers:   # lifting it off the crate makes a noise
 				s.stir = maxf(s.stir, 0.45)
 	if p.page >= 0:
 		pages.append(p.page)
+		remember(p.page)
 		show_journal(p.page)
 
 func show_journal(page := -1) -> void:
+	var remembered := remembered_pages().filter(func(i: int) -> bool: return not pages.has(i))
+	var note := ""
+	if not remembered.is_empty():
+		note = "\nRemembered from earlier expeditions: " + ", ".join(PackedStringArray(remembered.map(func(i: int) -> String: return PAGES[i][0])))
 	if pages.is_empty():
-		journal_text.text = "JOURNAL\n\nNo pages yet."
+		journal_text.text = "JOURNAL\n\nNo pages yet." + note + "\n(J to close)"
 	else:
 		var shown: int = page if page >= 0 else pages.back()
 		var list := ", ".join(PackedStringArray(pages.map(func(i: int) -> String: return PAGES[i][0])))
-		journal_text.text = "%s\n\n%s\n\nPages found: %s\n(J to close)" % [PAGES[shown][0].to_upper(), PAGES[shown][1], list]
+		journal_text.text = "%s\n\n%s\n\nPages found (%d of %d): %s%s\n(J to close)" % [PAGES[shown][0].to_upper(), PAGES[shown][1], pages.size(), PAGES.size(), list, note]
 	journal.show()
 
 func toggle_journal() -> void:
@@ -953,27 +1142,130 @@ func toggle_journal() -> void:
 	else:
 		show_journal()
 
+# ---- lore that outlives a run, and saving -------------------------------------------------------
+
+func remembered_pages() -> Array:
+	if not FileAccess.file_exists(lore_path):
+		return []
+	var data = JSON.parse_string(FileAccess.get_file_as_string(lore_path))
+	return (data as Array).map(func(i) -> int: return int(i)) if data is Array else []
+
+func remember(page: int) -> void:
+	var known := remembered_pages()
+	if known.has(page):
+		return
+	known.append(page)
+	var file := FileAccess.open(lore_path, FileAccess.WRITE)
+	if file != null:
+		file.store_string(JSON.stringify(known))
+
+static func read_save(path := "") -> Dictionary:
+	if path == "":
+		path = save_path
+	if not FileAccess.file_exists(path):
+		return {}
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	return data if data is Dictionary else {}
+
+func v3(a: Array) -> Vector3:
+	return Vector3(a[0], a[1], a[2])
+
+func save_game() -> void:
+	var p: Vector3 = g.player.position
+	var data := {
+		"seed": g.world_seed, "day": day, "time": g.time, "player": [p.x, p.y, p.z], "facing": g.player.rotation.y,
+		"items": items.keys(), "installed": installed.keys(), "pages": pages, "lit": lit, "saw_night_lit": saw_night_lit,
+		"ship_ready": ship_ready, "taken": pickups.filter(func(x: Dictionary) -> bool: return x.taken).map(func(x: Dictionary) -> String: return x.id),
+		"wood": g.wood, "decoys": g.decoys, "flares": flares, "bandages": bandages, "glowsticks": glowsticks, "injured": injured,
+		"alert": threats.alert, "door_closed": door_closed, "door_broken": door_broken, "door_hp": door_hp, "collapsed": collapsed,
+		"today": weather.today, "tonight": weather.tonight, "storm_start": weather.storm_start, "storm_end": weather.storm_end,
+		"landslide": weather.landslide,
+	}
+	var file := FileAccess.open(save_path, FileAccess.WRITE)
+	if file != null:
+		file.store_string(JSON.stringify(data))
+
+func restore(data: Dictionary) -> void:
+	day = int(data.day)
+	g.time = float(data.time)
+	g.player.position = v3(data.player)+Vector3.UP*0.1
+	g.player.rotation.y = float(data.facing)
+	g.player.velocity = Vector3.ZERO
+	for item in data.items:
+		items[item] = true
+	for part in data.installed:
+		installed[part] = true
+	pages.clear()
+	for page in data.pages:
+		pages.append(int(page))
+	for x in pickups:
+		if data.taken.has(x.id):
+			x.taken = true
+			x.node.hide()
+	g.wood = int(data.wood)
+	g.decoys = int(data.decoys)
+	flares = int(data.flares)
+	bandages = int(data.bandages)
+	glowsticks = int(data.glowsticks)
+	injured = bool(data.injured)
+	threats.alert = float(data.alert)
+	door_hp = float(data.door_hp)
+	door_broken = bool(data.door_broken)
+	set_door(bool(data.door_closed) and not door_broken)
+	for i in data.collapsed:
+		collapse_rope(int(i), true)
+	weather.today = data.today
+	weather.tonight = data.tonight
+	weather.storm_start = float(data.storm_start)
+	weather.storm_end = float(data.storm_end)
+	weather.landslide = bool(data.landslide)
+	flashes_done = true
+	intro = 99.0
+	if bool(data.lit):
+		lit = true
+		lamp_light.show()
+		beam.show()
+		flare.show()
+	saw_night_lit = bool(data.saw_night_lit)
+	if bool(data.ship_ready):
+		ship_ready = true
+		build_ship()
+	last_player = g.player.position
+	g.show_message("Expedition resumed: day %d. Click to continue." % day, 0.0)
+
 # ---- per step -----------------------------------------------------------------------------------
 
-func heavy() -> bool:
-	return items.has("fuel") and not installed.has("fuel")
+func heavy() -> bool:  # no sprinting: carrying the fuel can, or injured
+	return (items.has("fuel") and not installed.has("fuel")) or injured
+
+func speed_factor() -> float:
+	return 0.7 if injured else 1.0
 
 func sheltered(p: Vector3) -> bool:
 	var rel := p-cabin
 	return absf(rel.dot(cabin_dir)) < 2.1 and absf(rel.dot(cabin_dir.cross(Vector3.UP))) < 2.5 and absf(rel.y) < 2.5
 
+func in_station(p: Vector3) -> bool:
+	return Vector2(p.x-station.x, p.z-station.z).length() < 2.0 and absf(p.y-station.y) < 2.5
+
 func indoor_at(p: Vector3) -> float:
 	var c := mine_cell_at(p)
 	if mine_floor.has(c) and p.y < mine_floor[c]+3.0:
 		return 0.8 if c == mine_cells.back() else 1.0
-	return 0.5 if sheltered(p) else 0.0
+	if inside_lighthouse(p):
+		return 0.7
+	return 0.5 if sheltered(p) or in_station(p) else 0.0
 
 func new_day() -> void:
 	day += 1
+	weather.roll(day)
 	g.show_message("DAY %d" % day, 3.0)
+	if not g.ended:
+		save_game()
 
 func step(delta: float) -> void:
 	var player: CharacterBody3D = g.player
+	player_speed = Vector2(player.position.x-last_player.x, player.position.z-last_player.z).length()/maxf(delta, 1e-4)
 	intro += delta
 	if not flashes_done:
 		# Far off, the lighthouse flashes three times and goes dark (the hook for the whole story).
@@ -1000,9 +1292,26 @@ func step(delta: float) -> void:
 			ship_ready = true
 			build_ship()
 			g.show_message("Dawn. A ship has come in to the lighthouse jetty!", 6.0)
+	# Falls: about 5 m injures, about 12 m (or any hard landing while injured) kills.
+	var on_floor := player.is_on_floor()
+	if on_floor and last_vy < HURT_FALL and g.climb_path.is_empty() and not g.test_invisible:
+		if last_vy < DEADLY_FALL:
+			g.finish(false, "The fall was too far.")
+			return
+		injure("You land hard.")
+		if g.ended:
+			return
+	last_vy = 0.0 if on_floor or not g.climb_path.is_empty() else player.velocity.y
 	update_breath(delta)
 	update_pry(delta)
 	update_sleepers(delta)
+	if g.ended:
+		return
+	threats.step(delta, player_speed)
+	if g.ended:
+		return
+	weather.step(delta)
+	sites.update(delta)
 	if items.has("binoculars") and Input.is_physical_key_pressed(KEY_Z) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		g.camera.fov = move_toward(g.camera.fov, 20.0, delta*220.0)
 	else:
@@ -1172,6 +1481,9 @@ func objective() -> String:
 		return "Find the keeper's cabin in the forest." + guide("Keeper's cabin", cabin)
 	if ship_ready:
 		return "The ship is here. Board it at the lighthouse jetty!" + guide("Jetty", jetty_end)
+	if lit and g.night_active():
+		var door_state := "broken" if door_broken else ("closed, %d / %d" % [roundi(door_hp), roundi(DOOR_MAX)] if door_closed else "OPEN")
+		return "Hold the lighthouse until dawn. Close the door and reinforce it with planks (door %s)." % door_state + guide("Lighthouse", lighthouse)
 	if lit:
 		return "Survive until dawn. The ship will come to the lighthouse jetty." + guide("Lighthouse", lighthouse)
 	if installed.size() == 3:
@@ -1199,8 +1511,12 @@ func hud_lines() -> String:
 	for item in ["mask", "grapple", "binoculars"]:
 		if items.has(item):
 			gear.append({"mask": "Mask", "grapple": "Rope", "binoculars": "Binoculars (Z)"}[item])
-	if not gear.is_empty():
-		text += "\nGear: " + ", ".join(PackedStringArray(gear))
+	var supplies := "Flares %d   Bandages %d   Glow sticks %d" % [flares, bandages, glowsticks]
+	gear.append(supplies)
+	text += "\nGear: " + ", ".join(PackedStringArray(gear))
+	if injured:
+		text += "\nINJURED: slow, no sprinting. H to bandage"
+	text += threats.hud_lines()+weather.hud_lines()
 	if heavy():
 		text += "\nThe fuel can is heavy: no sprinting"
 	if submerged or breath < 1.0:

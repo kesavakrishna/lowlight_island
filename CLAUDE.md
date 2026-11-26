@@ -11,6 +11,23 @@
 
 Check with `world/checks/test-expedition.gd`, and review the sites with `world/capture_expedition.gd`.
 
+Stages 3–5 (STORY.md) are split into three modules, each `setup(game, story)` and driven from expedition.gd:
+
+* `story/threats.gd`: island alert, hunters, lighthouse siege, flares, Mire Stalkers, Canopy Gliders, the Lowlight.
+* `story/weather.gd`: storms, lightning, flash flood, landslides, fog, blood moon, tides.
+* `story/sites.gd`: shipwreck, sunken plane, village, watchtower, sinkhole.
+
+Their island.gd hooks:
+
+* `weather_dim`, `fog_extra`, `moon_tint`, `flash` in `update_light`.
+* `sea_offset` in the sea fall-off check.
+* `story.speed_factor()` and `story.heavy()` in movement.
+* `alert_boost()`, which population.gd's `noticing()` multiplies by.
+* Keys 1, 2, H.
+* `static var resume` and C on the title screen.
+
+Saves and lore go to `user://`. Tests point `expedition.gd`'s static `save_path` and `lore_path` at test files so a real save is never touched. `world/checks/test-expedition-threats.gd` runs with the full population and covers stages 3–5. Co-op is not built.
+
 **v4 update.** Read README.md for the current playable version. The 64 new environment models are integrated. The v3 handoff below records earlier work.
 
 # Lowlight Island | Claude project handoff

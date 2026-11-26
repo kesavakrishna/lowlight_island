@@ -195,6 +195,13 @@ static var mode_read := false        # the "-- --expedition" launch flag is read
 const EXPEDITION_PACE := 0.5         # the expedition's day-night cycle runs at half speed (about 7 minutes)
 var story: Node                      # story/expedition.gd in Expedition mode, otherwise null
 var indoor := 0.0                    # 0 outside, 1 deep in the mine (eased): dims the ambient light
+static var resume := false           # C on the title screen: rebuild the saved expedition's island and restore it
+# Expedition weather (story/weather.gd) feeds these into update_light; all are neutral in the rescue.
+var weather_dim := 0.0               # storm darkness
+var fog_extra := 0.0                 # extra haze on fog days and nights
+var moon_tint := Color("9cbcf0")     # red on a blood moon
+var flash := 0.0                     # lightning
+var sea_offset := 0.0                # tide: the sea is this much above its usual level
 
 func generate_layout() -> void:
 	if world_seed < 0:
@@ -315,6 +322,12 @@ func _ready() -> void:
 	if expedition_mode:
 		story = preload("res://story/expedition.gd").new()
 		story.g = self
+		if resume:
+			resume = false
+			var saved: Dictionary = story.read_save()
+			if not saved.is_empty():
+				world_seed = int(saved.seed)
+				story.pending = saved
 	generate_layout()
 	map_forest()
 	build_world()
@@ -354,10 +367,15 @@ func _ready() -> void:
 	setup_build_preview()
 	update_light()
 	setup_hud()
+	var saved: Dictionary = preload("res://story/expedition.gd").read_save()
+	var resume_line := "\nC  continue the saved expedition (day %d)" % int(saved.day) if not saved.is_empty() else ""
 	if story != null:
-		show_message("LOWLIGHT ISLAND: EXPEDITION\nThe island is dark. Click to start.\nX  switch to the six-minute Rescue", 0.0)
+		show_message("LOWLIGHT ISLAND: EXPEDITION\nThe island is dark. Click to start.\nX  switch to the six-minute Rescue" + resume_line, 0.0)
+		if not story.pending.is_empty():
+			story.restore(story.pending)
+			story.pending = {}
 	else:
-		show_message("LOWLIGHT ISLAND\nThe island is dark. Click to start.\nX  switch to the Expedition", 0.0)
+		show_message("LOWLIGHT ISLAND\nThe island is dark. Click to start.\nX  switch to the Expedition" + resume_line, 0.0)
 
 func material(color: Color) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
@@ -2798,7 +2816,8 @@ func setup_hud() -> void:
 	controls.text = "WASD  Move     Shift  Sprint     Space  Jump     C  Crouch     F  Flashlight     G  Decoy     E  Use\nQ  Climb higher     V  Platform     B  Screen     T  Rotate     Esc  Pause     F11  Full screen     F9  Test: invisible"
 	if story != null:
 		controls.position.y = 626
-		controls.text += "\nJ  Journal     Z  Binoculars (hold, once found)"
+		controls.position.y = 602
+		controls.text += "\nJ  Journal     Z  Binoculars (hold)     1  Flare     2  Glow stick     H  Bandage"
 
 func show_message(message: String, seconds := 3.0) -> void:
 	notice.text = message
@@ -2834,6 +2853,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			expedition_mode = not expedition_mode
 			get_tree().reload_current_scene()
 			return
+		if event.keycode == KEY_C and not started:
+			if not preload("res://story/expedition.gd").read_save().is_empty():
+				expedition_mode = true
+				resume = true
+				get_tree().reload_current_scene()
+			return
 		if not started or ended or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			return
 		match event.keycode:
@@ -2851,6 +2876,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_J:
 				if story != null:
 					story.toggle_journal()
+			KEY_1:
+				if story != null:
+					story.threats.use_flare()
+			KEY_2:
+				if story != null:
+					story.drop_glowstick()
+			KEY_H:
+				if story != null:
+					story.use_bandage()
 
 func throw_decoy() -> void:
 	if decoys == 0 or not creature.visible:
@@ -3319,7 +3353,7 @@ func step_world(delta: float) -> void:
 		spore_time = 0.0  # water washes the spores off
 	spore_time = maxf(spore_time-delta,0.0)
 	snare_time = maxf(snare_time-delta,0.0)
-	var speed := (6.9 if sprinting else (2.25 if crouched else (3.05 if carrying else WALK)))*(0.5 if snare_time > 0.0 else 1.0)
+	var speed: float = (6.9 if sprinting else (2.25 if crouched else (3.05 if carrying else WALK)))*(0.5 if snare_time > 0.0 else 1.0)*(story.speed_factor() if story != null else 1.0)
 	if not climb_path.is_empty():
 		player.velocity = Vector3.ZERO
 		jump_requested = false  # no stored jump firing the moment a climb ends
@@ -3348,7 +3382,8 @@ func step_world(delta: float) -> void:
 			perch = now
 	if player.is_on_floor() and player.position.y > -.8:
 		last_dry_ground = player.position
-	if player.position.y < -1.35:
+	# Below the water: back to the last dry ground. The tide moves the line in the sea.
+	if player.position.y < -1.35+(sea_offset if coast_depth(player.position) < 0.0 else 0.0):
 		player.position = last_dry_ground + Vector3.UP*.18
 		player.velocity = Vector3.ZERO
 	if placing_screen:
@@ -3413,11 +3448,11 @@ func update_light(clock := -1.0) -> void:
 		lunar_phase = minf(1.04,0.61 + clock/FIRST_DAWN*0.39)
 	var sun_dir := orbital_direction(solar_phase,1.14,0.0)
 	var moon_dir := orbital_direction(lunar_phase,0.73,0.58)
-	var horizon := Color("c4dcec").lerp(Color("e8b488"),warm).lerp(Color("1c2a42"),darkness)
-	var upper := Color("3d7cc0").lerp(Color("5b6aa0"),warm).lerp(Color("070e1e"),darkness)
+	var horizon := Color("c4dcec").lerp(Color("e8b488"),warm).lerp(Color("1c2a42"),darkness).lerp(Color("4a5258").lerp(Color("141a22"),darkness),weather_dim*0.85)
+	var upper := Color("3d7cc0").lerp(Color("5b6aa0"),warm).lerp(Color("070e1e"),darkness).lerp(Color("39424a").lerp(Color("080c12"),darkness),weather_dim*0.85)
 	sky_material.set_shader_parameter("upper", upper)
 	sky_material.set_shader_parameter("horizon", horizon)
-	sky_material.set_shader_parameter("cloud_color",Color("fbfcff").lerp(Color("f4c49c"),warm).lerp(Color("1e2a3e"),darkness))
+	sky_material.set_shader_parameter("cloud_color",Color("fbfcff").lerp(Color("f4c49c"),warm).lerp(Color("1e2a3e"),darkness).lerp(Color("2c3238"),weather_dim*0.8))
 	sky_material.set_shader_parameter("night",darkness)
 	sky_material.set_shader_parameter("twilight",warm)
 	sky_material.set_shader_parameter("sun_direction",sun_dir)
@@ -3425,10 +3460,10 @@ func update_light(clock := -1.0) -> void:
 	# Under the jungle roof: dimmer, greener ambient, filtered sun and a thicker green-grey haze.
 	var shade := canopy_shade
 	atmosphere.ambient_light_color = Color("cfdde6").lerp(Color("7f9bcc"),darkness).lerp(Color("9fbfa4"),shade*0.5)
-	atmosphere.ambient_light_energy = lerpf(0.68-0.12*warm,0.22,darkness)*(1.0-0.40*shade)*(1.0-0.88*indoor)
+	atmosphere.ambient_light_energy = lerpf(0.68-0.12*warm,0.22,darkness)*(1.0-0.40*shade)*(1.0-0.88*indoor)*(1.0-0.45*weather_dim)+flash*1.6*(1.0-indoor)
 	atmosphere.fog_light_color = horizon.lerp(Color("3d5a48").lerp(Color("0f1a1c"),darkness),shade*0.6)
 	var marsh := swamp_weight(player.position)
-	atmosphere.fog_density = lerpf(0.0015,0.010,darkness)+marsh*lerpf(0.0022,0.012,darkness)+shade*lerpf(0.0048,0.0055,darkness)
+	atmosphere.fog_density = lerpf(0.0015,0.010,darkness)+marsh*lerpf(0.0022,0.012,darkness)+shade*lerpf(0.0048,0.0055,darkness)+weather_dim*0.008+fog_extra
 	atmosphere.fog_height_density = darkness*0.25 + marsh*lerpf(0.28,0.58,darkness)
 	for water in waters:
 		water.set_shader_parameter("sky_tint",horizon)
@@ -3473,11 +3508,11 @@ func update_light(clock := -1.0) -> void:
 				beam.basis=Basis(right,sun_dir,right.cross(sun_dir))
 	sun.look_at(-sun_dir)
 	sun.light_color = Color("fff3de").lerp(Color("f4a468"),warm)
-	sun.light_energy = sunlight*(1.16-warm*0.27)*(1.0-0.50*shade)
+	sun.light_energy = sunlight*(1.16-warm*0.27)*(1.0-0.50*shade)*(1.0-0.7*weather_dim)
 	sun.visible = sunlight > 0.012
 	moon.look_at(-moon_dir)
-	moon.light_color = Color("9cbcf0")
-	moon.light_energy = darkness*(0.20+0.52*maxf(moon_dir.y,0.0))*(1.0-0.68*shade)
+	moon.light_color = moon_tint
+	moon.light_energy = darkness*(0.20+0.52*maxf(moon_dir.y,0.0))*(1.0-0.68*shade)*(1.0-0.6*weather_dim)
 	moon.visible = darkness > 0.02
 	population.set_glow(darkness)
 
@@ -3722,6 +3757,10 @@ func update_hud() -> void:
 		prompt.text += "\nQ  Climb higher"
 	if perch != null and climb_path.is_empty() and not near_trunk():
 		prompt.text += "\nWalk back to the trunk to climb"
+
+# Expedition island alert: creatures notice you up to 80% faster as it climbs (0 in the rescue).
+func alert_boost() -> float:
+	return story.threats.alert*0.8 if story != null else 0.0
 
 func foliage_hidden() -> bool:
 	if story != null and story.sheltered(player.position):

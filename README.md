@@ -6,7 +6,29 @@ Double-click **Expedition.cmd** (or press **X** on the title screen) for **The L
 * the Lens from a flooded lab at the bottom of the lake (the diving mask is at the fisherman's hut)
 * the Fuel from the weather station on the summit (a rope and grapple at the gorge camp opens two cliff climbs)
 
-Fit the parts at the lighthouse and light the lamp. Survive the night it draws, then board the ship at dawn. Days repeat; there is no six-minute deadline. **J** opens the journal and **Z** zooms the binoculars. See [STORY.md](STORY.md) for the full story plan and what is built.
+Fit the parts at the lighthouse and light the lamp. The light wakes the whole island. Shut yourself in the lighthouse, nail planks across the door, stay quiet and hold out until the ship docks at dawn. Days repeat; there is no six-minute deadline.
+
+**Threats:**
+
+* The island alert rises with light, noise and chases, and sends hunters after you.
+* Mire Stalkers hunt anyone wading at night.
+* Canopy Gliders knock climbers out of jungle trees.
+* The Lowlight, a towering Hollow, wakes when the island is roused.
+* Falls injure or kill.
+
+**Weather and tides:**
+
+* Storms bring lightning on the heights, flash floods in the gorge and landslides.
+* Fog days and nights, and blood moons.
+* Tides decide when the shoals to the islets can be waded.
+
+**Optional sites:** a shipwreck, a sunken plane, an abandoned village, a watchtower and a sinkhole hold gear and the pages of a hidden ending.
+
+**Saving:** the game autosaves at each dawn, or rest at the cabin bunk. Press **C** on the title screen to continue.
+
+**Keys:** **J** journal, **Z** binoculars, **1** flare, **2** glow stick, **H** bandage.
+
+See [STORY.md](STORY.md) for the full rules and what is built.
 
 # Lowlight Island v5
 

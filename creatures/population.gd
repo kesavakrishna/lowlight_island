@@ -288,7 +288,7 @@ func can_chase(chasers: int) -> bool:
 	return chasers < MAX_CHASERS
 
 func noticing() -> float:
-	return 0.5 if calm > 0.0 else 1.0
+	return (0.5 if calm > 0.0 else 1.0)*(1.0+game.alert_boost())
 
 func catch_if_close(c: Creature, reach: float) -> bool:
 	if game.ended or game.test_invisible:

@@ -1,0 +1,658 @@
+extends RefCounted
+# Expedition stages 3 and 4 (STORY.md): the island alert, hunters, the lighthouse siege on the final night,
+# flares, and three new creatures.
+#   Island alert  0..1. Rises with the flashlight and sprinting at night, with chases and flares, and has a
+#                 floor that climbs each day (more on a blood moon). It sharpens every creature's senses
+#                 (population.noticing via island.alert_boost) and above 0.6 sends Hollow hunters after you.
+#                 The lit lamp holds it at 1.
+#   Siege         Lit lamp + night: Hollows converge on the lighthouse door and batter it; planks reinforce it.
+#   Mire Stalker  Rivers and marshes at night. Stalks anyone wading, lunges after a short wind-up. Leave the
+#                 water and it gives up; it never comes near the fords.
+#   Canopy Glider Jungle canopy at night. Circles anyone up a tree and swoops; unless you hold on (crouched
+#                 at the trunk, or hidden in the leaves) it knocks you off, and the fall can injure or kill.
+#   The Lowlight  A towering Hollow that wakes when the alert peaks or the lamp is lit. Slow, relentless, hears
+#                 movement and light from far; only hiding loses it, and a flare stuns it.
+# Everything here is built procedurally; the Lowlight reuses the Hollow rig at three times the size.
+
+var g   # island.gd
+var s   # story/expedition.gd
+var rng := RandomNumberGenerator.new()
+
+var alert := 0.0
+var hunters_tonight := 0
+var hunter_timer := 20.0
+var hunters_total := 0
+var siege_timer := 0.0
+var siege_tick := 0.0
+var progress := {}                   # siege Hollow -> [closest distance to the door, seconds without progress]
+var siege_spawned := 0
+var spent := {}                      # siege Hollows that have given up on the door
+var bouts := {}                      # siege Hollow -> seconds spent at the door
+var knock_warn := 0.0
+const SIEGE_WAVE_CAP := 6
+const HOLLOW_BATTER := 1.0           # door points per second, quiet (x NOISE_MULT when you are not)
+const LOWLIGHT_BATTER := 3.0
+const NOISE_MULT := 4.0
+const HOLLOW_BOUT := 20.0
+const LOWLIGHT_BOUT := 25.0
+var last_chasers := 0
+var was_night := false
+var flares_live: Array = []          # [light, seconds left]
+
+var stalkers: Array = []
+var stalker_warned := false
+var gliders: Array = []
+var glider_timer := 0.0
+var glider_cooldown := 0.0
+var glider_scared := 0.0
+var knockdowns := 0                  # gliders that knocked a climber out of a tree (and holds that resisted)
+var holds := 0
+var lowlight: Dictionary = {}
+var lowlight_day := 0
+
+const STALKER_SPEED := 3.9
+const LOWLIGHT_SPEED := 3.4
+
+func setup(game, story) -> void:
+	g = game
+	s = story
+	rng.seed = int(g.world_seed)*31337+3
+
+func build() -> void:
+	build_stalkers()
+
+# An AnimationPlayer with an empty "kill" clip, so catch_player() works for the procedural creatures.
+func kill_anim(parent: Node) -> AnimationPlayer:
+	var anim := AnimationPlayer.new()
+	parent.add_child(anim)
+	var lib := AnimationLibrary.new()
+	var clip := Animation.new()
+	clip.length = 1.0
+	lib.add_animation("kill", clip)
+	anim.add_animation_library("", lib)
+	return anim
+
+func glow(color: Color, energy := 2.0) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = energy
+	return mat
+
+func night() -> bool:
+	return g.night_active()
+
+func flat_distance(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x-b.x, a.z-b.z).length()
+
+# ---- the island alert ---------------------------------------------------------------------------
+
+func alert_floor() -> float:
+	var floor_level := minf(0.12*(s.day-1), 0.45)
+	if s.weather.blood_moon:
+		floor_level += 0.35
+	return minf(floor_level, 0.9)
+
+func chasers() -> int:
+	var n: int = 1 if g.chase else 0
+	for c in g.population.list:
+		if c.state in ["chase", "howl", "pounce", "warn", "charge"]:
+			n += 1
+	return n
+
+func update_alert(delta: float, speed: float) -> void:
+	var n := night()
+	if n and not was_night:
+		hunters_tonight = 0
+		hunter_timer = 25.0
+	was_night = n
+	if s.lit and n:
+		alert = 1.0
+		return
+	var rise := 0.0
+	if n:
+		if g.light.visible:
+			rise += 0.012
+		if speed > 5.5:
+			rise += 0.015
+	var now := chasers()
+	if now > last_chasers:
+		alert += 0.08
+	last_chasers = now
+	if rise > 0.0:
+		alert += rise*delta
+	else:
+		alert = move_toward(alert, alert_floor(), delta*(0.004 if n else 0.02))
+	alert = clampf(maxf(alert, alert_floor()), 0.0, 1.0)
+
+func raise(amount: float) -> void:
+	alert = clampf(alert+amount, 0.0, 1.0)
+
+# A Hollow sent to find someone: spawned out on dry open ground, already investigating the spot.
+func spawn_hunter(center: Vector3, near: float, far: float, goal: Vector3):
+	var pop = g.population
+	if not pop.enabled:
+		return null
+	for attempt in range(40):
+		var a := rng.randf()*TAU
+		var p := center+Vector3(cos(a), 0, sin(a))*rng.randf_range(near, far)
+		p.y = g.ground_surface_height(p)
+		if g.coast_depth(p) < 8.0 or g.swamp_weight(p) > 0.25 or p.y < -0.2 or s.indoor_at(p) > 0.0:
+			continue
+		var c = pop.add("Hollow", p, 1)
+		c.state = "investigate"
+		c.target = goal
+		c.timer = 0.0
+		hunters_total += 1
+		return c
+	return null
+
+func update_hunters(delta: float) -> void:
+	if not night() or s.lit or alert < 0.6:
+		return
+	hunter_timer -= delta
+	var cap := 6 if s.weather.blood_moon else 4
+	if hunter_timer <= 0.0 and hunters_tonight < cap and hunters_total < 24:
+		hunter_timer = 45.0
+		if spawn_hunter(g.player.position, 70.0, 100.0, g.player.position) != null:
+			hunters_tonight += 1
+			g.show_message("Something is coming to look for you.", 3.0)
+
+# ---- the lighthouse siege -----------------------------------------------------------------------
+
+func door_outside() -> Vector3:
+	return s.lighthouse-s.sea_dir*3.4
+
+func update_siege(delta: float) -> void:
+	if not (s.lit and night()):
+		return
+	siege_timer -= delta
+	if siege_timer <= 0.0 and siege_spawned < SIEGE_WAVE_CAP and hunters_total < 24:
+		siege_timer = 30.0
+		for k in range(2):
+			if spawn_hunter(s.lighthouse, 35.0, 60.0, door_outside()) != null:
+				siege_spawned += 1
+	var door := door_outside()
+	siege_tick -= delta
+	# Quiet (crouched, light off) inside, they only scratch at the door; noise makes them batter it.
+	var noise := 1.0 if g.crouched and not g.light.visible else NOISE_MULT
+	var batter := 0.0
+	for c in g.population.list:
+		if c.kind != "Hollow" or not g.population.night_out(c) or spent.has(c):
+			continue
+		var d := flat_distance(c.body.position, door)
+		if siege_tick <= 0.0 and d < 150.0 and c.state in ["rest", "patrol", "listen", "search", "investigate"]:
+			c.state = "investigate"
+			c.target = door
+		# The ordinary steering can wedge against roots and rock on the way in; a Hollow that has made no
+		# progress for 3 s pushes straight on, so the siege always arrives.
+		if c.state == "investigate" and c.target == door and d > 2.5:
+			var track: Array = progress.get(c, [d, 0.0])
+			track[1] = track[1]+delta if d > track[0]-0.05 else 0.0
+			track[0] = minf(track[0], d)
+			progress[c] = track
+			if track[1] > 3.0:
+				var dir := Vector3(door.x-c.body.position.x, 0, door.z-c.body.position.z).normalized()
+				var next: Vector3 = c.body.position+dir*2.6*delta
+				next.y = g.ground_surface_height(next)
+				c.body.position = next
+				c.heading = atan2(-dir.x, -dir.z)
+				c.body.rotation.y = c.heading
+				g.population.play(c, "walk")
+		if d < 2.8 and s.door_closed and not s.door_broken:
+			batter += HOLLOW_BATTER*noise
+			c.timer = 0.0
+			bouts[c] = float(bouts.get(c, 0.0))+delta
+			if bouts[c] > HOLLOW_BOUT:  # it gives up and wanders off for good
+				spent[c] = true
+				g.population.end_chase(c, "patrol")
+				c.home = s.ground(door-s.sea_dir*rng.randf_range(90.0, 140.0)+Vector3(rng.randf_range(-40, 40), 0, rng.randf_range(-40, 40)))
+	if siege_tick <= 0.0:
+		siege_tick = 1.0
+	if not lowlight.is_empty() and lowlight.away <= 0.0 and flat_distance(lowlight.body.position, door) < 4.5 and s.door_closed and not s.door_broken:
+		batter += LOWLIGHT_BATTER*noise
+		lowlight.bout += delta
+		if lowlight.bout > LOWLIGHT_BOUT:  # it stalks off for a while, then comes back
+			lowlight.bout = 0.0
+			lowlight.away = 35.0
+			lowlight.target = s.ground(door-s.sea_dir*80.0)
+	if batter > 0.0:
+		knock_warn -= delta
+		if knock_warn <= 0.0:
+			knock_warn = 12.0
+			g.show_message("Something is at the door." if noise == 1.0 else "They can hear you. Something is battering the door!", 3.0)
+		s.door_hp -= batter*delta
+		if s.inside_lighthouse(g.player.position):
+			g.shake = maxf(g.shake, 0.12 if noise == 1.0 else 0.3)
+		if s.door_hp <= 0.0:
+			s.break_door()
+
+# ---- flares -------------------------------------------------------------------------------------
+
+func use_flare() -> void:
+	if s.flares <= 0:
+		g.show_message("No flares left.", 2.0)
+		return
+	s.flares -= 1
+	var p: Vector3 = g.player.position
+	var light := OmniLight3D.new()
+	g.add_child(light)
+	light.position = p+Vector3.UP*6.0
+	light.light_color = Color("ff5a3c")
+	light.light_energy = 4.0
+	light.omni_range = 30.0
+	flares_live.append([light, 8.0])
+	raise(0.12)
+	var pop = g.population
+	for c in pop.list:
+		if c.body.position.distance_to(p) < 22.0 and c.state != "rest":
+			var away: Vector3 = (c.body.position-p)*Vector3(1, 0, 1)
+			pop.end_chase(c, "investigate")
+			c.target = c.body.position+away.normalized()*25.0
+	if g.creature.visible and g.creature.position.distance_to(p) < 22.0:
+		g.chase = false
+		g.detection = 0.0
+		g.target = g.creature.position+((g.creature.position-p)*Vector3(1, 0, 1)).normalized()*25.0
+		g.investigate = 6.0
+	for sl in s.sleepers:
+		if sl.state in ["wake", "chase"] and sl.body.position.distance_to(p) < 22.0:
+			sl.state = "return"
+			sl.anim.play("walk", 0.3)
+	for st in stalkers:
+		if st.body.position.distance_to(p) < 22.0:
+			st.state = "lurk"
+			st.cooldown = 12.0
+	if not gliders.is_empty():
+		glider_scared = 40.0
+	if not lowlight.is_empty() and lowlight.body.position.distance_to(p) < 30.0:
+		lowlight.stun = 7.0
+	g.show_message("The flare burns red. Everything nearby recoils.", 3.0)
+
+# ---- Mire Stalkers ------------------------------------------------------------------------------
+
+func water_at(p: Vector3) -> bool:
+	return g.swamp_weight(p) > 0.55 or g.freshwater_distance(p) < -0.5
+
+func surface_at(p: Vector3) -> float:
+	var level: float = s.water_level_at(p)
+	if level > -INF and g.swamp_weight(p) > 0.3:
+		return level
+	return g.river_level(p.dot(g.side))
+
+func fords() -> Array:
+	var out: Array = []
+	for i in range(2):
+		var sign_v := 1.0 if i == 0 else -1.0
+		var v: float = sign_v*lerpf(g.river_origin(sign_v), g.river_mouth[i], 0.52)
+		out.append(g.axis*g.river_center(v)+g.side*v)
+	return out
+
+func near_ford(p: Vector3) -> bool:
+	for f in fords():
+		if flat_distance(p, f) < 14.0:
+			return true
+	return false
+
+func build_stalkers() -> void:
+	var homes: Array = []
+	for i in range(g.swamps.size()):
+		homes.append(g.swamps[i])
+	for i in range(2):
+		var sign_v := 1.0 if i == 0 else -1.0
+		for t in [0.3, 0.75]:
+			var v: float = sign_v*lerpf(g.river_origin(sign_v), g.river_mouth[i], t)
+			homes.append(g.axis*g.river_center(v)+g.side*v)
+	for home in homes:
+		var p := Vector3(home.x, 0, home.z)
+		if not water_at(p) or near_ford(p):
+			continue
+		stalkers.append(make_stalker(p))
+
+func make_stalker(home: Vector3) -> Dictionary:
+	var root := Node3D.new()
+	g.add_child(root)
+	root.position = Vector3(home.x, surface_at(home)-0.1, home.z)
+	var hide := StandardMaterial3D.new()
+	hide.albedo_color = Color("1d2620")
+	hide.roughness = 0.6
+	var segments: Array = []
+	for i in range(6):
+		var seg := MeshInstance3D.new()
+		var shape := SphereMesh.new()
+		shape.radius = 0.42-i*0.05
+		shape.height = 0.5-i*0.05
+		seg.mesh = shape
+		seg.material_override = hide
+		seg.scale = Vector3(1.0, 0.7, 1.6)
+		root.add_child(seg)
+		seg.position = Vector3(0, -0.1, i*0.62)
+		segments.append(seg)
+	var jaw := MeshInstance3D.new()
+	var snout := BoxMesh.new()
+	snout.size = Vector3(0.5, 0.18, 0.9)
+	jaw.mesh = snout
+	jaw.material_override = hide
+	root.add_child(jaw)
+	jaw.position = Vector3(0, -0.02, -0.75)
+	var eyes: Array = []
+	for x in [-0.17, 0.17]:
+		var eye := MeshInstance3D.new()
+		var ball := SphereMesh.new()
+		ball.radius = 0.06
+		ball.height = 0.12
+		eye.mesh = ball
+		eye.material_override = glow(Color("e8d35a"), 3.0)
+		root.add_child(eye)
+		eye.position = Vector3(x, 0.12, -0.45)
+		eyes.append(eye)
+	root.hide()
+	return {"body": root, "segments": segments, "eyes": eyes, "home": home, "state": "sleep", "timer": 0.0,
+		"heading": rng.randf()*TAU, "cooldown": 0.0, "anim": kill_anim(root), "phase": rng.randf()*TAU}
+
+func player_in_water() -> bool:
+	var p: Vector3 = g.player.position
+	if p.y > surface_at(p)+0.15:
+		return false  # on boards or a bank above the water
+	return g.wading or g.freshwater_distance(p) < -0.3
+
+func steer_stalker(st: Dictionary, goal: Vector3, speed: float, delta: float) -> void:
+	var body: Node3D = st.body
+	var dir := Vector3(goal.x-body.position.x, 0, goal.z-body.position.z)
+	var dist := dir.length()
+	if dist < 0.1:
+		return
+	dir /= dist
+	for degrees in [0.0, 30.0, -30.0, 60.0, -60.0]:
+		var step: Vector3 = dir.rotated(Vector3.UP, deg_to_rad(degrees))*minf(speed*delta, dist)
+		var next: Vector3 = body.position+step
+		if water_at(next) and not near_ford(next):
+			body.position = Vector3(next.x, surface_at(next)-0.1, next.z)
+			st.heading = rotate_toward(st.heading, atan2(step.x, step.z), 5.0*delta)
+			body.rotation.y = st.heading
+			return
+
+func update_stalkers(delta: float) -> void:
+	var p: Vector3 = g.player.position
+	var in_water := player_in_water()
+	var any_stalking := false
+	for st in stalkers:
+		var body: Node3D = st.body
+		st.cooldown = maxf(st.cooldown-delta, 0.0)
+		var d := flat_distance(body.position, p)
+		if not night():
+			if st.state != "sleep":
+				st.state = "sleep"
+				body.hide()
+			continue
+		if d > 260.0:
+			body.hide()
+			continue
+		body.show()
+		st.phase += delta*(7.0 if st.state in ["stalk", "lunge"] else 2.5)
+		for i in range(st.segments.size()):
+			st.segments[i].position.x = sin(st.phase-i*0.8)*0.12*i
+		st.timer += delta
+		match st.state:
+			"sleep", "lurk":
+				st.state = "lurk"
+				var goal: Vector3 = st.home+Vector3(cos(st.timer*0.15), 0, sin(st.timer*0.15))*6.0
+				steer_stalker(st, goal, 0.8, delta)
+				if in_water and d < 28.0 and st.cooldown <= 0.0 and not g.test_invisible:
+					st.state = "stalk"
+					st.timer = 0.0
+			"stalk":
+				any_stalking = true
+				steer_stalker(st, p, STALKER_SPEED, delta)
+				if not in_water or g.test_invisible:
+					if st.timer > 3.0 or g.test_invisible:
+						st.state = "lurk"
+						st.cooldown = 6.0
+				else:
+					st.timer = 0.0
+				if d < 2.4 and in_water:
+					st.state = "lunge"
+					st.timer = 0.0
+			"lunge":
+				any_stalking = true
+				body.position.y = surface_at(body.position)+minf(st.timer, 0.9)*0.5
+				if st.timer > 0.9:
+					if d < 2.9 and player_in_water() and not g.test_invisible:
+						g.catch_player(body, st.anim, "Mire Stalker")
+						return
+					st.state = "lurk"
+					st.cooldown = 8.0
+	if any_stalking and not stalker_warned:
+		stalker_warned = true
+		g.show_message("Something is moving in the water towards you. GET OUT.", 3.0)
+	elif not any_stalking:
+		stalker_warned = false
+
+func stalking() -> bool:
+	return stalkers.any(func(st: Dictionary) -> bool: return st.state in ["stalk", "lunge"])
+
+# ---- Canopy Gliders -----------------------------------------------------------------------------
+
+func make_glider(at: Vector3) -> Dictionary:
+	var root := Node3D.new()
+	g.add_child(root)
+	root.position = at
+	var skin := StandardMaterial3D.new()
+	skin.albedo_color = Color("2a2a33")
+	var body := MeshInstance3D.new()
+	var torso := CapsuleMesh.new()
+	torso.radius = 0.12
+	torso.height = 0.6
+	body.mesh = torso
+	body.material_override = skin
+	body.rotation.x = PI*0.5
+	root.add_child(body)
+	var wings: Array = []
+	for side_sign in [-1.0, 1.0]:
+		var pivot := Node3D.new()
+		root.add_child(pivot)
+		var wing := MeshInstance3D.new()
+		var membrane := BoxMesh.new()
+		membrane.size = Vector3(0.75, 0.02, 0.45)
+		wing.mesh = membrane
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color("3c3448")
+		mat.emission_enabled = true
+		mat.emission = Color("5b3f8f")
+		mat.emission_energy_multiplier = 0.6
+		wing.material_override = mat
+		pivot.add_child(wing)
+		wing.position.x = side_sign*0.4
+		wings.append([pivot, side_sign])
+	return {"body": root, "wings": wings, "angle": rng.randf()*TAU, "radius": rng.randf_range(4.5, 7.5),
+		"height": rng.randf_range(2.5, 5.0), "state": "circle", "timer": 0.0, "flap": rng.randf()*TAU}
+
+func up_a_jungle_tree() -> bool:
+	return g.perch != null and g.canopy_cover(g.player.position) > 0.3
+
+func update_gliders(delta: float) -> void:
+	glider_cooldown = maxf(glider_cooldown-delta, 0.0)
+	glider_scared = maxf(glider_scared-delta, 0.0)
+	var p: Vector3 = g.camera.global_position
+	var wanted: bool = night() and up_a_jungle_tree() and glider_scared <= 0.0 and not g.test_invisible
+	if gliders.is_empty():
+		if wanted and glider_cooldown <= 0.0:
+			for k in range(rng.randi_range(2, 3)):
+				var a := rng.randf()*TAU
+				gliders.append(make_glider(p+Vector3(cos(a)*14.0, 9.0, sin(a)*14.0)))
+			glider_timer = 5.0
+			g.show_message("Wings in the canopy above you.", 3.0)
+		return
+	var leaving: bool = not night() or glider_scared > 0.0 or g.canopy_cover(g.player.position) < 0.15 or g.test_invisible
+	glider_timer -= delta
+	var swooper := -1
+	if glider_timer <= 0.0 and not leaving and g.perch != null:
+		glider_timer = rng.randf_range(6.0, 9.0)
+		swooper = rng.randi()%gliders.size()
+	for i in range(gliders.size()-1, -1, -1):
+		var gl: Dictionary = gliders[i]
+		var root: Node3D = gl.body
+		gl.flap += delta*(14.0 if gl.state == "swoop" else 8.0)
+		for w in gl.wings:
+			w[0].rotation.z = w[1]*sin(gl.flap)*0.7
+		gl.timer += delta
+		if leaving:
+			root.position += Vector3.UP*6.0*delta
+			if gl.timer > 6.0:
+				root.queue_free()
+				gliders.remove_at(i)
+			continue
+		if i == swooper:
+			gl.state = "swoop"
+			gl.timer = 0.0
+		match gl.state:
+			"circle":
+				gl.angle += delta*0.9
+				var goal: Vector3 = p+Vector3(cos(gl.angle)*gl.radius, gl.height, sin(gl.angle)*gl.radius)
+				root.position = root.position.move_toward(goal, delta*7.0)
+			"swoop":
+				root.position = root.position.move_toward(p, delta*14.0)
+				if root.position.distance_to(p) < 0.9:
+					glider_hit()
+					gl.state = "circle"
+					gl.timer = 0.0
+				elif gl.timer > 3.0:
+					gl.state = "circle"
+		var heading: Vector3 = (p-root.position)*Vector3(1, 0, 1)
+		if heading.length() > 0.1:
+			root.rotation.y = atan2(heading.x, heading.z)
+	if leaving and gliders.is_empty():
+		glider_cooldown = 30.0
+
+func glider_hit() -> void:
+	if g.perch != null:
+		var holding: bool = g.crouched and (g.near_trunk() or (g.perch_leafy() and not g.light.visible))
+		if holding:
+			holds += 1
+			g.show_message("Claws rake the bark beside you. You hold on.", 2.0)
+			g.shake = 0.3
+			return
+		knockdowns += 1
+		var out: Vector3 = g.away_from_trunk()
+		g.perch = null
+		g.climb_path.clear()
+		g.placing_screen = false
+		g.player.position += out*1.3+Vector3.UP*0.2
+		g.player.velocity = Vector3.ZERO
+		g.shake = 0.5
+		g.show_message("A glider slams into you. You fall!", 2.5)
+	else:
+		g.stamina = maxf(g.stamina-25.0, 0.0)
+		g.show_message("Claws rake your shoulder.", 2.0)
+
+# ---- the Lowlight -------------------------------------------------------------------------------
+
+func spawn_lowlight(center: Vector3) -> void:
+	for attempt in range(60):
+		var a := rng.randf()*TAU
+		var p := center+Vector3(cos(a), 0, sin(a))*rng.randf_range(110.0, 140.0)
+		p.y = g.ground_surface_height(p)
+		if g.coast_depth(p) < 10.0 or g.swamp_weight(p) > 0.3 or p.y < -0.2:
+			continue
+		var body: Node3D = preload("res://creatures/Hollow.scn").instantiate()
+		g.add_child(body)
+		body.position = p
+		body.scale = Vector3.ONE*3.2
+		var anim := AnimationPlayer.new()
+		body.add_child(anim)
+		anim.add_animation_library("", preload("res://creatures/Hollow_anims.res"))
+		anim.play("walk")
+		anim.speed_scale = 0.5
+		lowlight = {"body": body, "anim": anim, "target": center, "state": "hunt", "timer": 0.0, "stun": 0.0,
+			"howl": 6.0, "step": 0.0, "heading": 0.0, "bout": 0.0, "away": 0.0}
+		lowlight_day = s.day
+		g.show_message("The ground shudders. Something enormous has woken.", 4.0)
+		return
+
+func update_lowlight(delta: float) -> void:
+	if lowlight.is_empty():
+		if night() and lowlight_day != s.day and (alert >= 0.95 or s.lit):
+			spawn_lowlight(s.lighthouse if s.lit else g.player.position)
+		return
+	var body: Node3D = lowlight.body
+	if not night():
+		body.queue_free()
+		lowlight = {}
+		g.show_message("With the light, the enormous thing is gone.", 3.0)
+		return
+	var p: Vector3 = g.player.position
+	var d := flat_distance(body.position, p)
+	lowlight.timer += delta
+	lowlight.howl -= delta
+	if lowlight.howl <= 0.0:
+		lowlight.howl = 30.0
+		g.creature_howl(body.position)
+		g.howl.pitch_scale = 0.5
+	lowlight.step -= delta
+	if lowlight.step <= 0.0 and d < 45.0:
+		lowlight.step = 1.2
+		g.shake = maxf(g.shake, 0.35*(1.0-d/45.0))
+	if lowlight.stun > 0.0:
+		lowlight.stun -= delta
+		lowlight.anim.play("scan")
+		return
+	var hidden: bool = g.population.player_hidden() or g.test_invisible
+	var moving: bool = g.population.player_speed > 0.6
+	if not hidden and d < 170.0 and (g.light.visible or moving or d < 25.0):
+		lowlight.target = p
+	lowlight.away = maxf(lowlight.away-delta, 0.0)
+	if s.lit and s.inside_lighthouse(p) and s.door_closed and not s.door_broken and lowlight.away <= 0.0:
+		lowlight.target = door_outside()
+	var goal: Vector3 = lowlight.target
+	var dir := Vector3(goal.x-body.position.x, 0, goal.z-body.position.z)
+	if dir.length() > 1.5:
+		dir = dir.normalized()
+		var chest := body.position+Vector3.UP*2.5
+		for degrees in [0.0, 35.0, -35.0, 70.0, -70.0]:
+			var steer := dir.rotated(Vector3.UP, deg_to_rad(degrees))
+			if not g.blocked(chest, chest+steer*2.0):
+				var next: Vector3 = body.position+steer*LOWLIGHT_SPEED*delta
+				next.y = g.ground_surface_height(next)
+				body.position = next
+				lowlight.heading = rotate_toward(lowlight.heading, atan2(-steer.x, -steer.z), 2.0*delta)
+				body.rotation.y = lowlight.heading
+				break
+		if lowlight.anim.current_animation != "walk":
+			lowlight.anim.play("walk", 0.4)
+	else:
+		lowlight.anim.play("scan", 0.4)
+		if lowlight.timer > 8.0:
+			lowlight.timer = 0.0
+			lowlight.target = p if d < 80.0 else body.position+Vector3(rng.randf_range(-60, 60), 0, rng.randf_range(-60, 60))
+	if d < 3.4 and not g.test_invisible and not g.blocked(body.position+Vector3.UP*4.0, g.camera.global_position):
+		lowlight.anim.speed_scale = 1.0
+		g.catch_player(body, lowlight.anim, "Lowlight")
+
+# ---- per step and HUD ---------------------------------------------------------------------------
+
+func step(delta: float, speed: float) -> void:
+	update_alert(delta, speed)
+	update_hunters(delta)
+	update_siege(delta)
+	update_stalkers(delta)
+	update_gliders(delta)
+	update_lowlight(delta)
+	for i in range(flares_live.size()-1, -1, -1):
+		flares_live[i][1] -= delta
+		var light: OmniLight3D = flares_live[i][0]
+		light.light_energy = 4.0*clampf(flares_live[i][1]/3.0, 0.0, 1.0)
+		if flares_live[i][1] <= 0.0:
+			light.queue_free()
+			flares_live.remove_at(i)
+
+func hud_lines() -> String:
+	var text := "\nIsland alert %d%%" % roundi(alert*100.0)
+	if alert >= 0.6:
+		text += "  (hunters are out)" if night() else ""
+	if stalking():
+		text += "\nSomething is in the water with you!"
+	if not gliders.is_empty():
+		text += "\nGliders circling. Crouch at the trunk to hold on."
+	if not lowlight.is_empty():
+		text += "\nThe Lowlight is awake (%d m)" % roundi(flat_distance(lowlight.body.position, g.player.position))
+	return text

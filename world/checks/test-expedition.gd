@@ -17,6 +17,9 @@ func make(seed_value: int):
 	var script = load("res://island.gd")
 	script.mode_read = true
 	script.expedition_mode = true
+	var story_script = load("res://story/expedition.gd")
+	story_script.save_path = "user://test_expedition_save.json"  # never touch a player's real save or journal
+	story_script.lore_path = "user://test_expedition_lore.json"
 	var game = load("res://island.tscn").instantiate()
 	game.world_seed = seed_value
 	root.add_child(game)
@@ -58,7 +61,7 @@ func check() -> void:
 	for seed_value in [1057, 92745, 80313]:
 		var game = await make(seed_value)
 		var s = game.story
-		report(s != null and s.pickups.size() == 13, "seed %d expedition built, %d pickups, %d rope climbs" % [seed_value, s.pickups.size(), s.ropes.size()])
+		report(s != null and s.pickups.size() == 22, "seed %d expedition built, %d pickups, %d rope climbs" % [seed_value, s.pickups.size(), s.ropes.size()])
 		report(s.ropes.size() >= 1, "seed %d at least one rope climb" % seed_value)
 		var sites := {"cabin": s.cabin, "lighthouse": s.lighthouse, "station": s.station, "camp": s.camp, "hut": s.hut}
 		var bad: Array = []
@@ -101,7 +104,7 @@ func check() -> void:
 			var p := pickup(game, id)
 			place(game, p.pos)
 			game.interact()
-		report(s.pages.size() == 7 and s.items.has("grapple") and s.items.has("mask") and s.items.has("core") and s.items.has("fuel"),
+		report(s.pages.size() >= 7 and s.items.has("grapple") and s.items.has("mask") and s.items.has("core") and s.items.has("fuel"),
 			"seed %d pickups: %d pages, items %s" % [seed_value, s.pages.size(), s.items.keys()])
 		report(s.heavy(), "seed %d the fuel can stops sprinting" % seed_value)
 
