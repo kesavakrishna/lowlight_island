@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_disabled;
 
+#include "res://water_common.gdshaderinc"
+
 uniform vec4 base_color : source_color = vec4(0.4, 0.4, 0.4, 1.0);
 uniform vec3 grain = vec3(2.0);
 uniform float variation = 0.35;
@@ -63,5 +65,6 @@ void fragment() {
 	float area = dot(edge_x,cross(edge_y,NORMAL));
 	NORMAL = normalize(NORMAL - clamp(0.019*slope/(max(abs(area),0.0001)),vec3(-0.29),vec3(0.29))*sign(area));
 	ALBEDO = color;
+	EMISSION = underwater_light((INV_VIEW_MATRIX*vec4(VERTEX,1.0)).xyz, color);  // caustics under water
 	ROUGHNESS = 0.95;
 }

@@ -30,7 +30,16 @@ Fit the parts at the lighthouse and light the lamp. The light wakes the whole is
 
 **Settings:** **Esc** pauses and opens the settings: quality preset (Low, Medium, High or Ultra), mouse sensitivity, volume, full screen and a frame-rate display (**F3**). The game uses Godot's Forward+ renderer. Medium is aimed at 60 fps on a GTX 1650 at 1080p.
 
-**Water update:** in progress. See [WATER-PLAN.md](WATER-PLAN.md).
+**Water update:** in progress (see [WATER-PLAN.md](WATER-PLAN.md)). Done so far:
+
+* Real sea waves, and water coloured by its depth: crystal turquoise over sand, deep blue offshore.
+* Reflections, sun glitter, light dancing on the seabed, and glowing plankton at night.
+* A showcase lagoon near the crash, with a coral reef, a sand cay and a reef wall dropping into deep blue.
+* Rivers that flow and push you, and a better waterfall.
+* Ripples and wakes everywhere you move.
+* Swimming and diving: WASD where you look, **Space** up, **C** down, **Shift** fast stroke. Breath and stamina count.
+* Floating logs and crates, and a raft: 6 planks, built at the water's edge. **E** to board, W/S paddle, A/D turn.
+* Deep water is a refuge: land creatures won't follow you in, but the water has its own hunters.
 
 See [STORY.md](STORY.md) for the full rules and what is built.
 

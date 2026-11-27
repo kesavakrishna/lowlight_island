@@ -263,7 +263,7 @@ func move(c: Creature, goal: Vector3, speed: float, delta: float, avoid_water :=
 	next.y = game.ground_surface_height(next)
 	if avoid_water and (game.swamp_weight(next) > 0.35 or next.y < -0.3):
 		return false
-	if game.coast_depth(next) < 3.0:
+	if game.coast_depth(next) < 3.0 or game.water.too_deep(next):  # deep water is a refuge from land creatures
 		return false
 	c.body.position = next
 	face(c, next + chosen, 6.0, delta)

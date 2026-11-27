@@ -11,10 +11,14 @@ const PRESET_NAMES := ["Low", "Medium", "High", "Ultra"]
 # shadow_reach: how far the sun and moon cast shadows (m), lod: mesh LOD threshold (higher = coarser),
 # ssao / ssil: screen-space ambient occlusion and indirect light.
 const PRESETS := {
-	"Low": {"msaa": 0, "scale": 0.77, "shadow": 2048, "shadow_reach": 70.0, "soft": 0, "lod": 2.0, "ssao": false, "ssil": false},
-	"Medium": {"msaa": 1, "scale": 1.0, "shadow": 4096, "shadow_reach": 105.0, "soft": 1, "lod": 1.0, "ssao": false, "ssil": false},
-	"High": {"msaa": 2, "scale": 1.0, "shadow": 4096, "shadow_reach": 140.0, "soft": 2, "lod": 1.0, "ssao": true, "ssil": false},
-	"Ultra": {"msaa": 2, "scale": 1.0, "shadow": 8192, "shadow_reach": 180.0, "soft": 3, "lod": 0.75, "ssao": true, "ssil": true},
+	"Low": {"msaa": 0, "scale": 0.77, "shadow": 2048, "shadow_reach": 70.0, "soft": 0, "lod": 2.0, "ssao": false, "ssil": false,
+		"ssr": 0, "sea_grid": 110, "ripple_res": 128, "caustics": false, "shafts": false},
+	"Medium": {"msaa": 1, "scale": 1.0, "shadow": 4096, "shadow_reach": 105.0, "soft": 1, "lod": 1.0, "ssao": false, "ssil": false,
+		"ssr": 10, "sea_grid": 170, "ripple_res": 256, "caustics": true, "shafts": true},
+	"High": {"msaa": 2, "scale": 1.0, "shadow": 4096, "shadow_reach": 140.0, "soft": 2, "lod": 1.0, "ssao": true, "ssil": false,
+		"ssr": 20, "sea_grid": 220, "ripple_res": 256, "caustics": true, "shafts": true},
+	"Ultra": {"msaa": 2, "scale": 1.0, "shadow": 8192, "shadow_reach": 180.0, "soft": 3, "lod": 0.75, "ssao": true, "ssil": true,
+		"ssr": 32, "sea_grid": 256, "ripple_res": 512, "caustics": true, "shafts": true},
 }
 
 var g  # island.gd
@@ -76,6 +80,8 @@ func apply() -> void:
 	g.atmosphere.ssao_enabled = p.ssao
 	g.atmosphere.ssil_enabled = p.ssil
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.0001)))
+	if g.water != null:
+		g.water.apply_quality(p)
 	if DisplayServer.get_name() != "headless":
 		var mode := DisplayServer.window_get_mode()
 		var full := mode == DisplayServer.WINDOW_MODE_FULLSCREEN or mode == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN

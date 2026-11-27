@@ -1,5 +1,7 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
+
+#include "res://water_common.gdshaderinc"
 // Karst limestone: warm tan beds that follow world height, vertical joints, dark wet streaks
 // running down from ledges, a darker damp foot, and moss on everything that faces up.
 
@@ -49,6 +51,7 @@ void fragment() {
 	moss = max(moss, (1.0 - foot) * 0.55 * smoothstep(0.4, 0.7, noise2(side_uv * 0.8)));
 	vec3 moss_col = mix(moss_dark, moss_light, noise2(world.xz * 1.9 + world.y));
 	ALBEDO = mix(stone, moss_col, clamp(moss, 0.0, 1.0));
+	EMISSION = underwater_light((INV_VIEW_MATRIX*vec4(VERTEX,1.0)).xyz, ALBEDO);  // caustics under water
 	ROUGHNESS = mix(0.9, 0.75, streak) ;
 	SPECULAR = 0.25;
 }

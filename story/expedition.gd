@@ -1334,7 +1334,7 @@ func water_level_at(p: Vector3) -> float:
 
 func update_breath(delta: float) -> void:
 	var eye: Vector3 = g.camera.global_position
-	submerged = eye.y < water_level_at(eye)-0.05 and g.swamp_weight(eye) > 0.44
+	submerged = eye.y < g.water.surface_at(eye)-0.05  # any water: sea, lake, river, pool
 	var hold := BREATH_MASK if items.has("mask") else BREATH_HELD
 	if submerged:
 		breath -= delta/hold
@@ -1455,6 +1455,8 @@ func hunt(s: Dictionary, goal: Vector3, speed: float, delta: float) -> float:
 		var steer := dir.rotated(Vector3.UP, deg_to_rad(degrees))
 		if not g.blocked(chest, chest+steer*0.9):
 			var next: Vector3 = body.position+steer*minf(speed*delta, dist)
+			if g.water.too_deep(next):
+				continue  # deep water is a refuge
 			next.y = g.ground_surface_height(next)
 			var c := mine_cell_at(next)
 			if mine_floor.has(c):

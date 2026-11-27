@@ -35,6 +35,8 @@ func run() -> void:
 		"Lake": [eye(g, s.shore+s.lab_dir*4.0), Vector3(lake.x, 0.5, lake.z), 90.0],
 		"Summit": [eye(g, s.station+Vector3(6, 0, 4)), eye(g, Vector3.ZERO, 0.0), 90.0],
 		"Lighthouse night": [eye(g, s.lighthouse-s.sea_dir*30.0), s.lighthouse+Vector3.UP*10.0, 200.0],
+		"Lagoon": [eye(g, g.water.lagoon_center-g.water.lagoon_out*6.0, 1.7), g.water.lagoon_center+g.water.lagoon_out*70.0+Vector3.UP*-1.0, 88.0],
+		"Underwater": [g.water.lagoon_center+g.water.lagoon_out*(g.water.REEF_AT-6.0)+g.water.lagoon_along*g.water.channel_b+Vector3.UP*-3.4, g.water.lagoon_center+g.water.lagoon_out*(g.water.REEF_AT+30.0)+g.water.lagoon_along*g.water.channel_b+Vector3.UP*-5.0, 90.0],
 	}
 	var lines: Array[String] = ["GPU: %s" % RenderingServer.get_video_adapter_name(), "%-18s %-8s %8s %8s" % ["view", "preset", "avg fps", "1% low"]]
 	for preset in g.settings.PRESET_NAMES:

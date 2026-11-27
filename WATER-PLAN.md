@@ -66,6 +66,65 @@ Measured on the owner's RTX 2060 at 1080p (average fps, before the water work):
 
 A GTX 1650 is roughly 55% of an RTX 2060. That puts Medium at about 50 fps at the crash, and Low above 60 everywhere. Phase 7 must bring Medium up to the target. Some 1% lows are one-time shader compiles on the first view of each preset.
 
+**Phases 2 and 3: done (before phase 1, at the owner's request).**
+
+The owner's extra decisions:
+
+* Build on today's island, plus a showcase lagoon and reef.
+* Include ripples, splashes and wakes now (sounds stay in phase 4).
+* Clarity by water type: sea and lagoon about 30 m, lakes about 15 m, rivers and marshes about 5 m.
+* A raft.
+* Strong night glow.
+* Strong but survivable currents.
+* Look-to-steer swimming.
+* Underwater rewards wait for phase 6.
+
+The work, by system:
+
+| System | Where | What it does |
+|---|---|---|
+| Water system | `world/water.gd` | One query for every water body (sea, lake, marsh, river, pool): surface (with the sea's waves and the tide), depth and flow. Everything else asks here |
+| Seabed | `water.shape_seabed` (from `island.elevation`) | The open sea now shelves away to about 30 m; it was 1.7 m everywhere. Terrain tiles are built out to sea wherever the bed is shallower than the deep floor, which is a solid floor at -30 m beyond |
+| Showcase lagoon | `water.plan_lagoon`, `shape_seabed` | On a stretch of open coast 120–520 m from the crash, facing clear ocean. An irregular oval: white-sand beach, pale sand flats with seagrass meadows and coral heads, a sand cay with palms, a reef crest just awash in a ring round its seaward side, a deep channel through it, a reef wall dropping to about 24 m |
+| Water map | `water.bake_map` | A 384x384 texture over the island for the shaders: surface height, sea flag, wave exposure (and the lagoon's white sand on land), reef mask |
+| Water shader | `water.gdshader`, `water_common.gdshaderinc` | Moving sea waves, the same formula the game samples (`water.WAVES`). Colour from the water the light crosses, so white sand turns turquoise, then teal, then deep blue. Refraction, screen-space reflections, sun glitter and the moon's path. Shore foam, surf on breaking crests and the reef, river white water. Ripples. Plankton glow at night. The surface seen from below |
+| Caustics and seabed | `terrain.gdshader`, `surface.gdshader`, `world/limestone.gdshader`, `coral.gdshader` | Dancing light under water on the ground, rocks and coral. Pale sand bed, reef rubble, seagrass meadows. White sand round the lagoon |
+| Underwater | `underwater.gdshader` | Haze by colour channel (red fades first), light shafts, a gentle wobble |
+| Ripples | `ripple_sim.gdshader`, `water.update_ripples` | A wave-equation simulation round the player. Steps, strokes, splashes, rain, the raft and floating things disturb it |
+| Reef | `world/reef.gd` | Coral built in code (branching, brain, table, fans, sponges) and swaying seagrass. Some coral glows at night |
+| Swimming | `water.swim_step` (from `island.step_world`) | Float at the surface while you have stamina, sink slowly without. WASD swims where you look, Space up, C down, Shift for a fast stroke. Currents push. Climb out onto ledges. Falling into deep water doesn't hurt. Breath works in any water (5 s, 45 s with the mask) |
+| Currents | `water.river_flow`, `lagoon_current`, `wade_effects` | Rivers flow faster where they drop, the reef channel runs seaward, wading is pulled downstream |
+| Refuge | `population.move`, `island.creature_ground_step`, story movers | Land creatures (and the Lowlight) won't go into water deeper than 0.95 m |
+| Floating things and the raft | `world/floaters.gd` | Logs, crates and barrels with point buoyancy and drag. A raft (6 planks) you build at the water's edge, board, paddle where you look and step off |
+| Glow | `water.build` | Bloom on for HDR above 1.25 only: plankton, glowing plants, the sun. Ordinary leaves never bloom (the old flicker) |
+| Presets | `ui/settings.gd` | Reflections 0/10/20/32 steps, sea grid 110–256, ripple grid 128–512, caustics and light shafts off on Low |
+
+Also: rivers end where they reach the sea, and their channels only ever cut down. The island's grass stays off the lagoon's sand and the seabed.
+
+**Checks:**
+
+* `world/checks/test-water.gd`: 23 checks covering the seabed, the lagoon's depths, body types and flow, moving waves, floating, diving with C, drowning without the mask, sinking with no stamina, river currents, the refuge, a floating crate, building, boarding, paddling and leaving the raft, and a 10 m fall into deep water.
+* `world/capture_water.gd`: pictures of the lagoon (day, sunset, night, from above), the reef underwater, the channel, swimming, the open sea, a river, the waterfall, the lake and the raft.
+
+Frame rate after the water work (RTX 2060, 1080p, average fps):
+
+| View | Low | Medium | High | Ultra |
+|---|---|---|---|---|
+| Crash | 138 | 100 | 80 | 63 |
+| Jungle | 143 | 101 | 80 | 63 |
+| Lake | 152 | 107 | 85 | 66 |
+| Summit | 140 | 118 | 94 | 68 |
+| Lighthouse at night | 286 | 210 | 159 | 124 |
+| Lagoon | 291 | 204 | 156 | 120 |
+| Underwater | 292 | 117 | 101 | 87 |
+
+**Known limits:**
+
+* Thin dotted lines show along terrain triangle edges up close under water (from the terrain's relief shading).
+* The coral shapes are simple, and there are no fish yet (phase 5).
+* Rivers stay about 0.3 m deep, so you wade them rather than swim.
+* The lagoon is one showcase. Phase 1 rebuilds every coast.
+
 ## Notes
 
 * "Real physics" means the techniques games use: wave functions the game can sample, flow maps, a local ripple simulation, buoyancy, particles. There is no full fluid simulation.

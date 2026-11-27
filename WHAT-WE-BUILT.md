@@ -34,6 +34,8 @@ The launchers look for Godot at `engine/Godot.exe`. That file is not on GitHub b
 | **2** | Drop a glow stick (Expedition) |
 | **H** | Bandage an injury (Expedition) |
 | Esc | Pause and settings (quality, mouse sensitivity, volume) |
+| In water | WASD swim where you look, Space up, C dive, Shift fast stroke |
+| On the raft | E board or step off, W/S paddle where you look, A/D turn |
 | F11, F3, R | Full screen, frame-rate display, new island after a run ends |
 | F9 | Test cheat: creatures can't see you (remove before sharing the game) |
 
@@ -118,6 +120,7 @@ The game saves automatically at each dawn, and when you rest at the cabin bunk. 
 | 3 | Stages 1–2: keeper's cabin, lighthouse, mine with the Hollow nest, flooded lab with diving, summit station, rope climbs, journal, looping days. Second push |
 | 4 | Stages 3–5: alert meter and lighthouse siege, Mire Stalker, Canopy Gliders, the Lowlight, falls and bandages, flares, storms, floods, landslides, fog, blood moons, tides, five optional sites, saving, lore across runs, the hidden ending. Third push |
 | 5 | Water update phase 0 ([WATER-PLAN.md](WATER-PLAN.md)): Forward+ renderer, six-minute Rescue removed, settings menu with quality presets, frame-rate measurement |
+| 6 | Water update phases 2 and 3: real sea waves, depth-based water colour, reflections, caustics, glowing plankton, a showcase lagoon and coral reef, rivers with currents, ripples, swimming and diving, floating objects, the raft, deep water as a refuge from land creatures |
 
 ---
 

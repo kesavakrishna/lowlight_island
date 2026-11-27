@@ -14,6 +14,17 @@ Phase 0 is done:
 * The rescue's radio, dock and battery are gone. Their positions (`field`, `radio`, `dock`, `tree`, `cave`) remain generator anchors until phase 1 rebuilds the island.
 * The fuel can sets `carrying` (slower, hop only, no sprinting or tree climbing).
 
+Phases 2 and 3 are done (see WATER-PLAN.md).
+
+* `world/water.gd` is the single source for water: `body_at`, `surface_at`, `depth_at`, `too_deep` and flow. Swimming, currents, the refuge and the breath meter all go through it.
+* Its wave constants must match `water_common.gdshaderinc`.
+* `island.elevation` calls `water.shape_seabed`: the deep shelf and the showcase lagoon.
+* Global shader parameters are declared in project.godot `[shader_globals]` and set from `update_light` and `water._process`.
+* `world/floaters.gd` holds the buoyant bodies and the raft. Its `action`, `label` and `interact` run ahead of the story's.
+* `world/reef.gd` builds the coral.
+* Check with `world/checks/test-water.gd`. Review with `world/capture_water.gd`.
+* In capture scripts that use the player's camera, move the player first and then the camera; the camera rides on the player.
+
 **Expedition mode (27 November 2026).** `story/expedition.gd` adds "The Last Signal" (story stages 1 and 2 in STORY.md) as a separate mode: Expedition.cmd passes `-- --expedition`, and X on the title screen toggles it. The mode is a static var on island.gd, so R keeps it. island.gd only hooks in when `story != null`, so the six-minute rescue and its checks are unchanged. The hooks:
 
 * `story.plan()` runs after `place_karst()` and reserves sites through `karst.reserve`/`tree_sites`.

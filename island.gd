@@ -192,6 +192,9 @@ var story_enabled := true
 const EXPEDITION_PACE := 0.5         # the day-night cycle runs at half speed (about 7 minutes)
 var story: Node                      # story/expedition.gd, or null when story_enabled is off
 var settings := preload("res://ui/settings.gd").new()  # pause menu, quality presets, sensitivity, volume
+var water := preload("res://world/water.gd").new()        # every water body: surface, waves, depth, flow, swimming
+var floaters := preload("res://world/floaters.gd").new()  # floating logs and crates, and the raft
+var reef := preload("res://world/reef.gd").new()          # the showcase lagoon's coral and sea grass
 var indoor := 0.0                    # 0 outside, 1 deep in the mine (eased): dims the ambient light
 static var resume := false           # C on the title screen: rebuild the saved expedition's island and restore it
 # Expedition weather (story/weather.gd) feeds these into update_light; all are neutral in the rescue.
@@ -312,8 +315,11 @@ func generate_layout() -> void:
 			var q := centre if k == 8 else centre+(axis*cos(k*TAU/8.0)+side*sin(k*TAU/8.0))*r*0.7
 			if elevation(q) > 24.0 or swamp_weight(q) > 0.0: flat = false
 		if flat: plains.append(c)
+	water.plan_lagoon()  # the showcase lagoon, before any terrain is built
 
 func _ready() -> void:
+	water.setup(self)
+	add_child(water)
 	if story_enabled:
 		story = preload("res://story/expedition.gd").new()
 		story.g = self
@@ -503,6 +509,7 @@ func build_world() -> void:
 	night_basin = lake_outlet + axis*basin_sizes.back().x*1.14
 	night_grove_enabled = rng.randf()<.82
 	build_terrain()
+	water.build()  # water map, the sea, the underwater view, ripples, glow
 	rock_noise.seed = rng.randi()
 	rock_noise.frequency = 2.1
 	var rock := rock_mesh()
@@ -630,6 +637,11 @@ func build_world() -> void:
 	karst.flush_cobbles()
 	refit_blocked_forks()
 	build_motes()
+	reef.setup(self,water)
+	reef.build()
+	floaters.setup(self,water)
+	add_child(floaters)
+	floaters.build()
 	build_creature()
 	if story != null:
 		story.build()
@@ -1473,6 +1485,7 @@ func elevation(pos: Vector3) -> float:
 	var coast := 1.0-smoothstep(-6,12,depth)
 	coast *= smoothstep(3.1,10.0,flat.distance_to(Vector2(dock.x,dock.z)))
 	h = lerpf(h,-2.9,coast)-0.65*swamp_weight(pos)
+	h = water.shape_seabed(pos,h,depth)  # the sea shelves away offshore; the showcase lagoon (world/water.gd)
 	var v := pos.dot(side)
 	var distance_down := absf(v)-river_origin(v)
 	if distance_down > 0.0 and absf(v)<=river_mouth[0 if v>=0 else 1]:
@@ -1482,7 +1495,7 @@ func elevation(pos: Vector3) -> float:
 		if fall_height>0 and v<0:
 			# Cut the lip slightly upstream so interpolated terrain cannot poke through falling water.
 			bed=minf(bed,river_level(v-3.0)-.4)
-		h = lerpf(h,bed,channel)
+		h = minf(h,lerpf(h,bed,channel))  # a river only ever cuts down; it never fills in the seabed it runs into
 		if fall_height>0 and v<0:
 			# Plunge pool at the foot of the fall.
 			var pool := 1.0-smoothstep(8.0,13.0,flat.distance_to(Vector2(plunge_pool.x,plunge_pool.z)))
@@ -1550,18 +1563,25 @@ func build_stream(sign_v: float) -> void:
 	for i in range(95):
 		var v := sign_v*lerpf(river_origin(sign_v)+4.0,river_mouth[0 if sign_v>0 else 1],float(i)/94.0)
 		var mid := axis*river_center(v)+side*v+Vector3.UP*river_level(v)
+		if i > 8 and ground_surface_height(mid) < water.SEA_BASE-0.15:
+			water.river_end[0 if sign_v > 0 else 1] = absf(v)  # the river meets the sea here: no ribbon beyond
+			break
 		var row := PackedVector3Array([mid-axis*9.0,mid+axis*9.0])
 		if not last.is_empty():
 			var points := [last[0],row[1],last[1],last[0],row[0],row[1]]
 			if sign_v > 0:
 				points.reverse()
+			# Flow speed (red) and white water (green) for the shader, from how steeply the bed drops here.
+			var speed: float = water.river_speed(v,sign_v)
+			var flow_color := Color((speed-0.9)/3.3,smoothstep(1.8,3.6,speed),0.0)
 			for point in points:
+				mesh_builder.set_color(flow_color)
 				mesh_builder.set_normal(Vector3.UP)
 				mesh_builder.add_vertex(point)
 		last = row
 	var stream := mesh(self,mesh_builder.commit(),Vector3.ZERO,Color.WHITE)
-	var mat := waters[0].duplicate() as ShaderMaterial
-	mat.set_shader_parameter("current",Vector2(side.x,side.z)*sign_v*0.74)
+	var mat: ShaderMaterial = water.make_material(water.RIVER)
+	mat.set_shader_parameter("current",Vector2(side.x,side.z)*sign_v*0.9)
 	stream.material_override = mat
 	stream.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	waters.append(mat)
@@ -1598,7 +1618,9 @@ func build_terrain() -> void:
 	for cz in range(-10,10):
 		for cx in range(-10,10):
 			var corner := Vector3(cx*128,0,cz*128)
-			if coast_depth(corner+Vector3(64,0,64)) < -115: continue
+			# Open-sea tiles far out are skipped (world/water.gd lays a deep floor under them), but the
+			# seabed shelf and the showcase lagoon need real terrain: the water is clear enough to see it.
+			if coast_depth(corner+Vector3(64,0,64)) < -60 and water.deep_tile(corner): continue
 			var heights := PackedFloat32Array()
 			var vertices := PackedVector3Array()
 			var normals := PackedVector3Array()
@@ -1644,11 +1666,12 @@ func build_terrain() -> void:
 			hit.position=corner
 			hit.shape=tile.create_trimesh_shape()
 			terrain_body.add_child(hit)
-	add_water(Vector3(0,-1.22,0),Vector2(3400,3400),false)
+	# The sea is built by world/water.gd (a moving wave grid); lakes, marshes and the pool here.
 	for i in range(swamps.size()):
-		add_water(swamps[i]+Vector3.UP*((fall_height if i==1 else 0.0)-.23),basin_sizes[i]*2.0,true,shore_phase(i))
+		var kind: int = water.LAKE if basin_sizes[i].x > 25.0 or i == swamps.size()-1 else water.MARSH
+		add_water(swamps[i]+Vector3.UP*((fall_height if i==1 else 0.0)-.23),basin_sizes[i]*2.0,kind,shore_phase(i))
 	if fall_height>0:
-		add_water(plunge_pool,Vector2(26,26),true,Vector3.ZERO,0.0)
+		add_water(plunge_pool,Vector2(26,26),water.POOL,Vector3.ZERO,0.0)
 
 	build_stream(1.0)
 	build_stream(-1.0)
@@ -1677,29 +1700,29 @@ func build_lake_outlet() -> void:
 		var row := PackedVector3Array([center+outlet_side*9,center-outlet_side*9])
 		if i>0:
 			for point in [last[0],row[1],row[0],last[0],last[1],row[1]]:
+				ribbon.set_color(Color(0.1,0.0,0.0))  # a steady flow, no white water
 				ribbon.set_normal(Vector3.UP)
 				ribbon.add_vertex(point)
 		last = row
 	var surface_mesh := mesh(self,ribbon.commit(),Vector3.ZERO,Color.WHITE)
-	var water := waters[0].duplicate() as ShaderMaterial
-	water.set_shader_parameter("current",Vector2(outlet_direction.x,outlet_direction.z)*.74)
-	surface_mesh.material_override = water
+	var outlet_water: ShaderMaterial = water.make_material(water.RIVER)
+	outlet_water.set_shader_parameter("current",Vector2(outlet_direction.x,outlet_direction.z)*1.1)
+	surface_mesh.material_override = outlet_water
 	surface_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	waters.append(water)
+	waters.append(outlet_water)
 
-func add_water(pos: Vector3, size: Vector2, marsh: bool, phase := Vector3.ZERO, wander := 1.0) -> void:
+# A lake, marsh or pool surface (body: water.LAKE, water.MARSH or water.POOL), trimmed to its shore.
+func add_water(pos: Vector3, size: Vector2, body: int, phase := Vector3.ZERO, wander := 1.0) -> void:
 	var plane := PlaneMesh.new()
-	plane.size = size*(1.25 if marsh else 1.0)  # room for the shore to wander outward
-	var water := mesh(self,plane,pos,Color.WHITE)
-	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://water.gdshader")
-	mat.set_shader_parameter("marsh",marsh)
+	plane.size = size*1.25  # room for the shore to wander outward
+	var surface_view := mesh(self,plane,pos,Color.WHITE)
+	var mat: ShaderMaterial = water.make_material(body)
+	mat.set_shader_parameter("shaped",true)
 	mat.set_shader_parameter("basin_radius",size*.5)
 	mat.set_shader_parameter("shore_phase",phase)
-	mat.set_shader_parameter("shore_wander",wander if marsh else 0.0)
-	mat.set_shader_parameter("ripple_map",preload("res://weather_noise.res"))
-	water.material_override = mat
-	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mat.set_shader_parameter("shore_wander",wander)
+	surface_view.material_override = mat
+	surface_view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	waters.append(mat)
 
 func rock_mesh() -> ArrayMesh:
@@ -2629,6 +2652,10 @@ func add_grass() -> void:
 		var width := rng.randf_range(0.65,1.25)
 		var basis := Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3(width,scale_y,width))
 		basis=rooted_grass_basis(basis,spot)
+		# Water update: no land grass under the sea or on the lagoon's white sand (after the draws, so the
+		# rest of the island is generated exactly as before).
+		if spot.y < water.SEA_BASE+0.25 or (spot.y < 2.2 and Vector2(spot.x-water.lagoon_center.x,spot.z-water.lagoon_center.z).length() < 260.0 and water.lagoon_beach(spot) > 0.3):
+			continue
 		if bank:
 			var reeds := cattail_chunks if i % 9 == 0 else reed_chunks
 			add_vegetation(reeds,Transform3D(basis,spot),Color("44523c").lerp(Color("807c52"),rng.randf()))
@@ -2886,6 +2913,9 @@ func action() -> String:
 		return "place_screen"
 	if perch != null:
 		return "descend" if near_trunk() else ""
+	var raft_key: String = floaters.action()
+	if raft_key != "" and (floaters.rafting or story == null or story.action() == ""):
+		return raft_key
 	if story != null:
 		var story_key: String = story.action()
 		if story_key != "":
@@ -2976,7 +3006,7 @@ func interact() -> void:
 			if absf(player.position.z - door.position.z) > 0.55:
 				set_door_closed(true)
 		_:
-			if story != null and key != "":
+			if key != "" and not floaters.interact(key) and story != null:
 				story.interact(key)
 
 func climb_top(site: TreePerch) -> Vector3:
@@ -3301,12 +3331,10 @@ func step_world(delta: float) -> void:
 		move.x = float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 		move.z = float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
 	var sprinting: bool = not carrying and not (story != null and story.heavy()) and not crouched and move.length() > 0 and stamina > 4 and Input.is_physical_key_pressed(KEY_SHIFT)
-	stamina = clampf(stamina + (-29.0 if sprinting else (0.0 if spore_time > 0.0 else 17.0))*delta,0,100)
-	var waterline := -.23
-	if fall_height>0 and (Vector2(player.position.x-swamps[1].x,player.position.z-swamps[1].z)/basin_sizes[1]).length()<1:
-		waterline += fall_height
-	wading = player.position.y < waterline and swamp_weight(player.position) > 0.44
-	if wading:
+	# Swimming has its own stamina costs (world/water.gd); you only get your breath back out of deep water.
+	stamina = clampf(stamina + (-29.0 if sprinting else (0.0 if spore_time > 0.0 or water.swimming else 17.0))*delta,0,100)
+	wading = water.wading()
+	if wading or water.swimming:
 		spore_time = 0.0  # water washes the spores off
 	spore_time = maxf(spore_time-delta,0.0)
 	snare_time = maxf(snare_time-delta,0.0)
@@ -3315,8 +3343,13 @@ func step_world(delta: float) -> void:
 		player.velocity = Vector3.ZERO
 		jump_requested = false  # no stored jump firing the moment a climb ends
 		advance_climb(delta)
+	elif floaters.raft_step(delta,move):
+		pass  # riding the raft
+	elif water.swim_step(delta,move):
+		pass  # swimming
 	else:
 		var horizontal := player.transform.basis * move.normalized() * speed * (0.58 if wading else 1.0)
+		horizontal += water.wade_effects(delta,horizontal)  # the current pulls at your legs
 		player.velocity.x = horizontal.x
 		player.velocity.z = horizontal.z
 		player.velocity.y -= 18.0 * delta
@@ -3337,17 +3370,17 @@ func step_world(delta: float) -> void:
 			if now == null and perch != null:
 				placing_screen = false
 			perch = now
-	if player.is_on_floor() and player.position.y > -.8:
+	if player.is_on_floor() and not water.swimming and water.feet_in_water().is_empty():
 		last_dry_ground = player.position
-	# Below the water: back to the last dry ground. The tide moves the line in the sea.
-	if player.position.y < -1.35+(sea_offset if coast_depth(player.position) < 0.0 else 0.0):
+	# Deep water is swimmable now; only falling through the ground (or out of the world) sends you back.
+	if player.position.y < ground_surface_height(player.position)-3.0 or player.position.y < -60.0:
 		player.position = last_dry_ground + Vector3.UP*.18
 		player.velocity = Vector3.ZERO
 	if placing_screen:
 		update_screen_preview()
 	else:
 		preview.hide()
-	camera.position.y = move_toward(camera.position.y,0.82 if crouched else 1.65,delta*5)
+	camera.position.y = move_toward(camera.position.y,1.42 if water.swimming else (0.82 if crouched else 1.65),delta*5)
 	if time < FIRST_DAWN or (time >= DAY and time < NIGHT):
 		creature.show()
 		update_creature(delta,sprinting or (wading and move.length_squared() > 0.0))
@@ -3396,7 +3429,9 @@ func update_light(clock := -1.0) -> void:
 	var darkness := 1.0-smoothstep(-0.14,0.15,solar_height)
 	var warm := (1.0-smoothstep(0.08,0.56,absf(solar_height)))*(1.0-darkness*0.78)
 	var glow := 1.0-smoothstep(FIRST_DAWN-12.0,FIRST_DAWN,clock) if clock < FIRST_DAWN else smoothstep(DAY,DAY+18.0,clock)*(1.0-smoothstep(NIGHT-14.0,NIGHT,clock))
-	for material in glow_materials: material.emission_energy_multiplier=glow*.6  # stays coloured, below the bloom threshold
+	# Night-glowing plants: bright enough at full dark to bloom (the glow threshold is 1.0, so ordinary
+	# leaves never bloom; that was the old flicker).
+	for material in glow_materials: material.emission_energy_multiplier=glow*2.2
 	ecology.light_nearby(player.position,glow)
 	motes.visible = glow > 0.0
 	mote_material.set_shader_parameter("intensity",glow)
@@ -3422,12 +3457,12 @@ func update_light(clock := -1.0) -> void:
 	var marsh := swamp_weight(player.position)
 	atmosphere.fog_density = lerpf(0.0015,0.010,darkness)+marsh*lerpf(0.0022,0.012,darkness)+shade*lerpf(0.0048,0.0055,darkness)+weather_dim*0.008+fog_extra
 	atmosphere.fog_height_density = darkness*0.25 + marsh*lerpf(0.28,0.58,darkness)
-	for water in waters:
-		water.set_shader_parameter("sky_tint",horizon)
-		water.set_shader_parameter("zenith",upper)
-		water.set_shader_parameter("sun_direction",sun_dir)
-		water.set_shader_parameter("moon_direction",moon_dir)
-		water.set_shader_parameter("night",darkness)
+	# Every water, terrain, rock and coral shader reads the sky and light from these globals.
+	RenderingServer.global_shader_parameter_set("sky_tint",horizon)
+	RenderingServer.global_shader_parameter_set("sky_zenith",upper)
+	RenderingServer.global_shader_parameter_set("sun_dir",sun_dir)
+	RenderingServer.global_shader_parameter_set("moon_dir",moon_dir)
+	RenderingServer.global_shader_parameter_set("night_amount",darkness)
 	# A soft, tapered strip of scattered sunlight at each canopy opening.
 	if not shafts.is_inside_tree():
 		add_child(shafts)
@@ -3472,6 +3507,7 @@ func update_light(clock := -1.0) -> void:
 	moon.light_energy = darkness*(0.20+0.52*maxf(moon_dir.y,0.0))*(1.0-0.68*shade)*(1.0-0.6*weather_dim)
 	moon.visible = darkness > 0.02
 	population.set_glow(darkness)
+	RenderingServer.global_shader_parameter_set("sun_light",sun.light_color*sun.light_energy if sun.visible else Color.BLACK)
 
 func orbital_direction(progress: float, lift: float, alignment: float) -> Vector3:
 	var heading := -2.28 + progress*2.62 + alignment
@@ -3661,7 +3697,7 @@ func creature_ground_step(goal: Vector3, step_size: float) -> Vector3:
 		if blocked(chest,chest + steer * minf(0.74,direction.length())):
 			continue
 		var next := creature.position + steer*minf(step_size,direction.length())
-		if Vector2(next.x,next.z).length() >= ISLAND_RADIUS-1.0:
+		if Vector2(next.x,next.z).length() >= ISLAND_RADIUS-1.0 or water.too_deep(next):
 			continue
 		next.y = ground_surface_height(next)
 		if absf(next.y-ground_surface_height(creature.position)) > step_size*1.35:
@@ -3681,6 +3717,10 @@ func update_hud() -> void:
 	hud.text = "%s  %ds     WOOD %d     DECOYS %d     STAMINA %d\n%s" % [phase,ceili((limit-time)/EXPEDITION_PACE),wood,decoys,roundi(stamina),objective]
 	if story != null:
 		hud.text += story.hud_lines()
+	if water.swimming:
+		hud.text += "\nSwimming: WASD where you look   Space up   C down   Shift fast stroke"
+	if floaters.rafting:
+		hud.text += "\nOn the raft: W/S paddle where you look   A/D turn   E step off"
 	if test_invisible:
 		hud.text += "\nINVISIBLE (TEST)  F9 to turn off"
 	if spore_time > 0.0:
@@ -3695,7 +3735,7 @@ func update_hud() -> void:
 		hud.text += "\nHidden in the leaves"
 	var actions := {"wood":"Collect wood","climb":"Climb tree","descend":"Climb down","place_screen":"Place screen   •   T Rotate   •   B Cancel","build_door":"Build cave door","open_door":"Open cave door","close_door":"Close cave door"}
 	var key := action()
-	var label: String = str(actions[key]) if actions.has(key) else (story.label(key) if story != null else key)
+	var label: String = str(actions[key]) if actions.has(key) else (floaters.label(key) if floaters.label(key) != "" else (story.label(key) if story != null else key))
 	prompt.text = "+" if key.is_empty() else "+\nE  " + label
 	if platform_spot() != null:
 		prompt.text += "\nV  Build platform (2 planks)"

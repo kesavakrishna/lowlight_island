@@ -14,3 +14,66 @@ window/stretch/mode="canvas_items"
 renderer/rendering_method="forward_plus"
 renderer/rendering_method.mobile="mobile"
 anti_aliasing/quality/msaa_3d=2
+
+[shader_globals]
+
+water_time={
+"type": "float",
+"value": 0.0
+}
+sea_level={
+"type": "float",
+"value": -1.22
+}
+sea_state={
+"type": "float",
+"value": 1.0
+}
+sky_tint={
+"type": "color",
+"value": Color(0.77, 0.86, 0.93, 1)
+}
+sky_zenith={
+"type": "color",
+"value": Color(0.24, 0.49, 0.75, 1)
+}
+sun_dir={
+"type": "vec3",
+"value": Vector3(0, 1, 0)
+}
+moon_dir={
+"type": "vec3",
+"value": Vector3(0, 1, 0)
+}
+night_amount={
+"type": "float",
+"value": 0.0
+}
+sun_light={
+"type": "color",
+"value": Color(1, 1, 1, 1)
+}
+water_map={
+"type": "sampler2D",
+"value": ""
+}
+water_map_rect={
+"type": "vec4",
+"value": Vector4(-1300, -1300, 2600, 2600)
+}
+ripple_tex={
+"type": "sampler2D",
+"value": ""
+}
+ripple_rect={
+"type": "vec4",
+"value": Vector4(0, 0, 32, 32)
+}
+plankton_glow={
+"type": "float",
+"value": 1.0
+}
+caustics_strength={
+"type": "float",
+"value": 1.0
+}

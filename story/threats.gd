@@ -612,6 +612,8 @@ func update_lowlight(delta: float) -> void:
 			var steer := dir.rotated(Vector3.UP, deg_to_rad(degrees))
 			if not g.blocked(chest, chest+steer*2.0):
 				var next: Vector3 = body.position+steer*LOWLIGHT_SPEED*delta
+				if g.water.too_deep(next):
+					continue  # deep water is a refuge, even from the Lowlight
 				next.y = g.ground_surface_height(next)
 				body.position = next
 				lowlight.heading = rotate_toward(lowlight.heading, atan2(-steer.x, -steer.z), 2.0*delta)

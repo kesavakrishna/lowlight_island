@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_disabled;
 
+#include "res://water_common.gdshaderinc"
+
 uniform vec2 island_axis;
 uniform vec4 basins[8];
 
@@ -82,7 +84,24 @@ void fragment() {
 	float area=dot(dx,cross(dy,NORMAL));
 	vec3 shading=cross(dy,NORMAL)*dFdx(relief)+cross(NORMAL,dx)*dFdy(relief);
 	NORMAL=normalize(NORMAL-clamp(shading*(0.064*sign(area)/max(abs(area),0.0001)),vec3(-0.24),vec3(0.24)));
+	// Water update: white sand round the lagoon; under the water a pale sand bed with reef rubble, and
+	// caustics dancing over everything submerged (water_common.gdshaderinc).
+	vec4 info=water_info(p);
+	if(info.b>1.5){
+		vec3 white=mix(vec3(0.78,0.73,0.6),vec3(0.86,0.81,0.68),grain);
+		land=mix(land,white,clamp(info.b-2.0,0.0,1.0)*(1.0-smoothstep(0.6,2.2,ground.y))*(1.0-cliff));
+	}
+	float under=max(info.r+info.g*(sea_level-SEA_BASE)-ground.y,0.0);
+	if(under>0.0&&info.g>0.5){
+		vec3 sand=mix(vec3(0.62,0.6,0.5),vec3(0.74,0.71,0.6),grain);
+		sand=mix(sand,vec3(0.3,0.29,0.25),info.a*smoothstep(0.35,0.7,broad)*0.85);
+		vec2 turned=mat2(vec2(0.8,0.6),vec2(-0.6,0.8))*p;  // rotated so the meadows never line up with the world grid
+		float meadow=noise2(turned*0.07+21.0)*0.65+noise2(turned*0.19+3.0)*0.35;
+		sand=mix(sand,vec3(0.24,0.33,0.2),smoothstep(0.6,0.78,meadow)*0.6);
+		land=mix(land,sand,smoothstep(0.0,0.5,under));
+	}
 	ALBEDO=land*(0.91+grain*0.18);
+	EMISSION=underwater_light(ground,ALBEDO);
 	ROUGHNESS=0.92;
 }
 

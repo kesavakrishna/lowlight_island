@@ -49,6 +49,8 @@ func build() -> void:
 			elif Vector2(child.position.x-g.plunge_pool.x, child.position.z-g.plunge_pool.z).length() < 0.5:
 				pool = child
 				pool_y = child.position.y
+	if sea == null:
+		sea = g.water.sea_near  # the moving sea (world/water.gd); the tide reaches it through sea_level
 	rain = CPUParticles3D.new()
 	g.add_child(rain)
 	rain.amount = 1400
@@ -168,8 +170,6 @@ func step(delta: float) -> void:
 	# Tides: two a day, half a metre either way.
 	tide = sin(t*TAU/((g.NIGHT-2.0-g.FIRST_DAWN)*0.5))
 	g.sea_offset = 0.5*tide
-	if sea != null:
-		sea.position.y = SEA_LEVEL+g.sea_offset
 
 func swept_away() -> void:
 	var down: Vector3 = -g.side
