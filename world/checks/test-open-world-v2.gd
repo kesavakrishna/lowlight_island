@@ -11,7 +11,7 @@ func report(ok: bool, detail: String) -> void:
 
 func walk(game, target: Vector3, tolerance: float) -> float:
 	var player: CharacterBody3D = game.player
-	var speed: float = 3.05 if game.carrying else game.WALK
+	var speed: float = game.WALK
 	for step in range(5400):
 		await physics_frame
 		var delta := (target-player.position)*Vector3(1,0,1)
@@ -89,20 +89,12 @@ func check() -> void:
 		for step in 80:
 			low = minf(low,game.ground_surface_height(coast_start.lerp(coast_end,step/79.0)))
 		report(low> -1.3 and low< -1.21,"shoal route stays above deep water (lowest %.2f m)" % low)
+		# The six-minute rescue is gone; its route (clearing, radio site, coast) stays a checked walk
+		# until the water update replaces the island layout.
 		var seconds := 0.0
-		seconds += await walk(game,game.battery.position,1.8)
-		game.interact()
-		report(game.carrying,"walk from crash to battery")
-		seconds += await walk(game,game.radio,2.25)
-		game.interact()
-		report(game.powered,"carry battery to radio")
-		seconds += await walk(game,game.axis*18,1.1)
-		seconds += await walk(game,-game.axis*14-game.side*3,1.1)
-		seconds += await walk(game,game.dock,3.3)
-		report(seconds<game.NIGHT,"physical rescue route takes %.1f s before the boarding window" % seconds)
-		game.time = game.NIGHT+.1
-		game.interact()
-		report(game.ended,"board at dawn")
+		for stop in [[game.field,1.8],[game.radio,2.25],[game.axis*18,1.1],[-game.axis*14-game.side*3,1.1],[game.dock,3.3]]:
+			seconds += await walk(game,stop[0],stop[1])
+		report(seconds < INF,"walk the central route from the crash to the coast (%.1f s)" % seconds)
 		game.free()
 		await process_frame
 	quit(1 if failures else 0)

@@ -1,3 +1,19 @@
+**Water update (from 28 November 2026). Read WATER-PLAN.md first.** The owner's decisions there override older notes below:
+
+* The six-minute rescue is **removed**. The Expedition is the game: Play.cmd, no mode switch.
+* The renderer is **Forward+**.
+* Water is a refuge from land creatures.
+* World sounds are allowed (CC0).
+* The target is 60 fps on a GTX 1650 at the Medium preset.
+
+Phase 0 is done:
+
+* `ui/settings.gd` is the pause menu, with presets, sensitivity, volume and FPS display (F3).
+* `world/profile_expedition.gd` measures the presets in a window.
+* `island.story_enabled` (off in the forest walk) replaces the old mode flags.
+* The rescue's radio, dock and battery are gone. Their positions (`field`, `radio`, `dock`, `tree`, `cave`) remain generator anchors until phase 1 rebuilds the island.
+* The fuel can sets `carrying` (slower, hop only, no sprinting or tree climbing).
+
 **Expedition mode (27 November 2026).** `story/expedition.gd` adds "The Last Signal" (story stages 1 and 2 in STORY.md) as a separate mode: Expedition.cmd passes `-- --expedition`, and X on the title screen toggles it. The mode is a static var on island.gd, so R keeps it. island.gd only hooks in when `story != null`, so the six-minute rescue and its checks are unchanged. The hooks:
 
 * `story.plan()` runs after `place_karst()` and reserves sites through `karst.reserve`/`tree_sites`.

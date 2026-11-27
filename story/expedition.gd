@@ -390,7 +390,6 @@ func find_cliff(centre: Vector3, radius: float, rise: float) -> Array:
 # ---- building ------------------------------------------------------------------------------------
 
 func build() -> void:
-	g.battery.hide()   # the six-minute rescue's battery has no part in the expedition
 	build_wreck_page()
 	build_cabin()
 	build_lighthouse()
@@ -466,7 +465,7 @@ func item_node(pos: Vector3, size: Vector3, color: Color, glow := false) -> Node
 	return n
 
 func build_wreck_page() -> void:
-	var p := ground(-g.axis*4.4+g.side*0.6)
+	var p := ground(-g.axis*5.6-g.side*1.2)  # by the wreck, clear of the plank cache at the crash
 	add_pickup("page_wreck", p, "Read the page", "", 0, page_node(p), "LOG PAGE")
 
 func build_cabin() -> void:
@@ -1070,6 +1069,7 @@ func interact(key: String) -> void:
 		"install":
 			for part in held_parts():
 				installed[part] = true
+			update_load()
 			g.show_message("Fitted. " + ("The lamp is ready to light." if installed.size() == 3 else "%d of 3 parts in place." % installed.size()), 4.0)
 		"light":
 			lit = true
@@ -1114,6 +1114,7 @@ func take(p: Dictionary) -> void:
 			"planks": g.wood += 6
 			"glowsticks": glowsticks += 6
 		items[p.item] = true
+		update_load()
 		g.show_message("You take %s." % named[p.item], 3.5)
 		if p.item == "core":
 			for s in sleepers:   # lifting it off the crate makes a noise
@@ -1230,13 +1231,19 @@ func restore(data: Dictionary) -> void:
 	if bool(data.ship_ready):
 		ship_ready = true
 		build_ship()
+	update_load()
 	last_player = g.player.position
 	g.show_message("Expedition resumed: day %d. Click to continue." % day, 0.0)
 
 # ---- per step -----------------------------------------------------------------------------------
 
-func heavy() -> bool:  # no sprinting: carrying the fuel can, or injured
-	return (items.has("fuel") and not installed.has("fuel")) or injured
+# The fuel can is a heavy load (island.carrying: slower, a hop instead of a jump, no sprinting or tree
+# climbing). An injury also stops sprinting.
+func update_load() -> void:
+	g.carrying = items.has("fuel") and not installed.has("fuel")
+
+func heavy() -> bool:  # no sprinting: injured (the heavy load is island.carrying)
+	return injured
 
 func speed_factor() -> float:
 	return 0.7 if injured else 1.0

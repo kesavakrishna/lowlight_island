@@ -97,11 +97,6 @@ func check_run() -> void:
 		game.interact()
 		check(game.door.visible, "build and close the cave door")
 		game.interact()
-		game.player.position = game.battery.position
-		game.interact()
-		game.player.position = game.radio + Vector3(0,0,1.6)
-		game.interact()
-		check(game.powered and not game.carrying, "recover the battery and power the radio")
 		tree = game.landmark_perch
 		game.player.position = tree.base
 		game.time = 180.0
@@ -138,13 +133,6 @@ func check_run() -> void:
 			if game.ended:
 				break
 		check(game.ended and game.creature.position.y > 18, "creature catches exposed player at upper canopy")
-		game.ended = false
-		game.time = 260.0
-		game.perch = null
-		game.climb_path.clear()
-		game.player.position = game.dock
-		game.interact()
-		check(game.ended and game.notice.text.begins_with("ESCAPED"), "escape at dawn")
 		check(game.howl.stream != null and game.find_children("*","AudioStreamPlayer3D",true,false).size() == 1
 				and game.find_children("*","AudioStreamPlayer",true,false).is_empty(), "only creature howls have an audio source")
 		game.queue_free()

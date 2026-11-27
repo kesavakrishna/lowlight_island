@@ -14,9 +14,6 @@ func eye(g, p: Vector3, lift := 1.65) -> Vector3:
 
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
-	var script = load("res://island.gd")
-	script.mode_read = true
-	script.expedition_mode = true
 	var g = load("res://island.tscn").instantiate()
 	g.world_seed = int(args[0]) if args.size() > 0 else 1057
 	root.add_child(g)

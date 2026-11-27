@@ -4,6 +4,7 @@ var review_clock := 82.0
 
 func _ready() -> void:
 	population.enabled=false
+	story_enabled = false  # a daytime viewer: no expedition story
 	world_seed = 1057
 	super()
 	creature.hide()

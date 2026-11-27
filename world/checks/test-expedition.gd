@@ -14,9 +14,6 @@ func report(ok: bool, detail: String) -> void:
 		failures += 1
 
 func make(seed_value: int):
-	var script = load("res://island.gd")
-	script.mode_read = true
-	script.expedition_mode = true
 	var story_script = load("res://story/expedition.gd")
 	story_script.save_path = "user://test_expedition_save.json"  # never touch a player's real save or journal
 	story_script.lore_path = "user://test_expedition_lore.json"
@@ -106,7 +103,7 @@ func check() -> void:
 			game.interact()
 		report(s.pages.size() >= 7 and s.items.has("grapple") and s.items.has("mask") and s.items.has("core") and s.items.has("fuel"),
 			"seed %d pickups: %d pages, items %s" % [seed_value, s.pages.size(), s.items.keys()])
-		report(s.heavy(), "seed %d the fuel can stops sprinting" % seed_value)
+		report(game.carrying, "seed %d the fuel can is a heavy load (no sprinting)" % seed_value)
 
 		# The lens: crouched under water at the locker for six seconds, with the mask.
 		place(game, Vector3(pickup(game, "lens").pos.x, s.lab_floor, pickup(game, "lens").pos.z))

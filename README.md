@@ -1,6 +1,6 @@
-# Lowlight Island: Expedition
+# Lowlight Island
 
-Double-click **Expedition.cmd** (or press **X** on the title screen) for **The Last Signal**, a long expedition across the whole island. Find the keeper's page by the wreck and the journal in the keeper's cabin. Then recover three lighthouse parts:
+Double-click **Play.cmd** for **The Last Signal**, a long expedition across the whole island. (The original six-minute rescue was removed in the water update; see [WATER-PLAN.md](WATER-PLAN.md).) Find the keeper's page by the wreck and the journal in the keeper's cabin. Then recover three lighthouse parts:
 
 * the Power Core from the old mine, past a nest of sleeping Hollows
 * the Lens from a flooded lab at the bottom of the lake (the diving mask is at the fisherman's hut)
@@ -28,15 +28,19 @@ Fit the parts at the lighthouse and light the lamp. The light wakes the whole is
 
 **Keys:** **J** journal, **Z** binoculars, **1** flare, **2** glow stick, **H** bandage.
 
+**Settings:** **Esc** pauses and opens the settings: quality preset (Low, Medium, High or Ultra), mouse sensitivity, volume, full screen and a frame-rate display (**F3**). The game uses Godot's Forward+ renderer. Medium is aimed at 60 fps on a GTX 1650 at 1080p.
+
+**Water update:** in progress. See [WATER-PLAN.md](WATER-PLAN.md).
+
 See [STORY.md](STORY.md) for the full rules and what is built.
 
 # Lowlight Island v5
 
-Run Play.cmd for rescue or Forest-Walk.cmd for exploration. The v5 island distributes fireflies and small luminous colonies across walkable regions, lights the ground near emissive plants, mixes adjacent tree families, and keeps winding routes open on the rear shoulders of ridges.
+Forest-Walk.cmd opens exploration. The v5 island distributes fireflies and small luminous colonies across walkable regions, lights the ground near emissive plants, mixes adjacent tree families, and keeps winding routes open on the rear shoulders of ridges.
 
 # Lowlight Island v4
 
-Double-click **Play.cmd** for the solo rescue game. Click to begin, find the battery, carry it to the radio and reach the dock at pickup. **Forest-Walk.cmd** opens daytime exploration on seed 1057. Use **1** for the forest interior, **2** for the river, **3** for the glow grove and **N** for day or night. Both launchers look for a portable Godot 4.5.1 at `engine/Godot.exe` (not stored in the repository because it exceeds GitHub's file size limit; download it from godotengine.org) or use the `GODOT_EXE` environment variable. The project also opens in Godot 4.5.1 through project.godot.
+**Forest-Walk.cmd** opens daytime exploration on seed 1057. Use **1** for the forest interior, **2** for the river, **3** for the glow grove and **N** for day or night. Both launchers look for a portable Godot 4.5.1 at `engine/Godot.exe` (not stored in the repository because it exceeds GitHub's file size limit; download it from godotengine.org) or use the `GODOT_EXE` environment variable. The project also opens in Godot 4.5.1 through project.godot.
 
 ## Ecosystem rules
 

@@ -3,7 +3,6 @@ extends Node3D
 const DAY := 145.0
 const FIRST_DAWN := 32.0
 const NIGHT := 245.0
-const DEADLINE := 365.0
 const ISLAND_RADIUS := 1250.0
 const COAST_TREES := ["Stilt-root Mangrove","Windswept Coastal Tree","Forked Rainforest Giant","Salt Palm"]
 const HABITAT_TREES := ["Fluted Ironwood","Gatewood","Stormbreak Laurel","Copper Coppice","Whorl Cedar","Ravine Sailwood"]
@@ -114,7 +113,7 @@ var canopy_shade := 0.0                 # 0 in the open, 1 deep under a joined j
 var branch_platforms: Array[StaticBody3D] = []   # player-built plank platforms up in trees
 var jump_requested := false             # Space pressed; applied on the next physics step if standing
 const JUMP := 5.4                       # about 0.8 m high with the game's 18 m/s² gravity
-const JUMP_CARRYING := 3.4              # the battery's weight keeps it to a hop (about 0.3 m)
+const JUMP_CARRYING := 3.4              # a heavy load (the fuel can) keeps it to a hop (about 0.3 m)
 var perch: TreePerch
 var pursuing_perch: TreePerch
 var creature_up := false
@@ -155,7 +154,6 @@ var supply_caches: Array[Node3D] = []
 var howl := AudioStreamPlayer3D.new()
 var howl_timer := 7.0
 var warned_climb := false
-var battery := Node3D.new()
 var hud := Label.new()
 var prompt := Label.new()
 var notice := Label.new()
@@ -175,7 +173,6 @@ var last_light_time := -1.0
 var started := false
 var ended := false
 var carrying := false
-var powered := false
 var crouched := false
 var wood := 0
 var decoys := 2
@@ -189,11 +186,12 @@ var patrol := 0.0
 var door_pressure := 0.0
 var axis := Vector3.RIGHT
 var side := Vector3.BACK
-# Expedition mode ("The Last Signal", story/expedition.gd) replaces the six-minute rescue objective.
-static var expedition_mode := false  # survives reload_current_scene, so R and X keep or switch the mode
-static var mode_read := false        # the "-- --expedition" launch flag is read once
-const EXPEDITION_PACE := 0.5         # the expedition's day-night cycle runs at half speed (about 7 minutes)
-var story: Node                      # story/expedition.gd in Expedition mode, otherwise null
+# The game is the Expedition, "The Last Signal" (story/expedition.gd). The six-minute rescue was removed
+# in the water update (WATER-PLAN.md). Viewers such as the forest walk turn the story off.
+var story_enabled := true
+const EXPEDITION_PACE := 0.5         # the day-night cycle runs at half speed (about 7 minutes)
+var story: Node                      # story/expedition.gd, or null when story_enabled is off
+var settings := preload("res://ui/settings.gd").new()  # pause menu, quality presets, sensitivity, volume
 var indoor := 0.0                    # 0 outside, 1 deep in the mine (eased): dims the ambient light
 static var resume := false           # C on the title screen: rebuild the saved expedition's island and restore it
 # Expedition weather (story/weather.gd) feeds these into update_light; all are neutral in the rescue.
@@ -316,10 +314,7 @@ func generate_layout() -> void:
 		if flat: plains.append(c)
 
 func _ready() -> void:
-	if not mode_read:
-		mode_read = true
-		expedition_mode = OS.get_cmdline_user_args().has("--expedition")
-	if expedition_mode:
+	if story_enabled:
 		story = preload("res://story/expedition.gd").new()
 		story.g = self
 		if resume:
@@ -369,13 +364,10 @@ func _ready() -> void:
 	setup_hud()
 	var saved: Dictionary = preload("res://story/expedition.gd").read_save()
 	var resume_line := "\nC  continue the saved expedition (day %d)" % int(saved.day) if not saved.is_empty() else ""
-	if story != null:
-		show_message("LOWLIGHT ISLAND: EXPEDITION\nThe island is dark. Click to start.\nX  switch to the six-minute Rescue" + resume_line, 0.0)
-		if not story.pending.is_empty():
-			story.restore(story.pending)
-			story.pending = {}
-	else:
-		show_message("LOWLIGHT ISLAND\nThe island is dark. Click to start.\nX  switch to the Expedition" + resume_line, 0.0)
+	show_message("LOWLIGHT ISLAND\nThe island is dark. Click to start." + resume_line, 0.0)
+	if story != null and not story.pending.is_empty():
+		story.restore(story.pending)
+		story.pending = {}
 
 func material(color: Color) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
@@ -586,11 +578,8 @@ func build_world() -> void:
 	for level in [-0.52,0.55]:
 		timber(door,Vector3(0,level,-0.13),Vector3(4.05,0.15,0.1),Color("513822"))
 	set_door_closed(false)
-	box(radio + Vector3(0,0.8,0), Vector3(1.9,1.6,1.3), Color("474b43"))
-	box(radio + Vector3(0,3.5,0), Vector3(0.14,6,0.14), Color("b3a688"), false)
-	box(radio + Vector3(0,5.5,0), Vector3(2.7,0.1,0.1), Color("b3a688"), false)
-	box(dock - axis * 1.8, Vector3(5,0.22,5), Color("7d634c"))
-	box(dock - axis * 3.0 + Vector3.UP * 0.3, Vector3(2.6,0.5,1.4), Color("8eaaa3"), false)
+	# The radio mast and dock pier belonged to the removed six-minute rescue; the positions stay as
+	# generator anchors until the water update replaces the island layout.
 	var wreck_pos := -axis*5.5+side*2.5
 	wreck_pos.y=ground_surface_height(wreck_pos)-.06
 	box(wreck_pos + Vector3.UP * 0.5, Vector3(4,1,1.8), Color("a3aba0"))
@@ -606,15 +595,7 @@ func build_world() -> void:
 			timber(cache,Vector3(0,0.08+i*0.11,0),Vector3(1.1,0.1,0.58),Color("93714c"))
 		marker(cache,"PLANKS",0.85)
 		supply_caches.append(cache)
-	add_child(battery)
-	battery.position = field + side * rng.randf_range(-6,6)
-	battery.position.y=ground_surface_height(battery.position)
-	var casing := BoxMesh.new()
-	casing.size = Vector3(0.7,0.46,0.43)
-	mesh(battery,casing,Vector3.UP * 0.24,Color("d79543"))
-	marker(battery,"BATTERY",0.95)
-	marker_at(radio,"RADIO",2.2)
-	marker_at(dock,"DOCK",1.6)
+	rng.randf_range(-6,6)  # the old battery's draw: keeps every island identical until the water update
 	marker_at(tree,"TREEHOUSE",2.2)
 	marker_at(cave,"CAVE",3.75)
 	for basin in range(swamps.size()):
@@ -2787,6 +2768,8 @@ func update_howl(delta: float) -> void:
 func setup_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	add_child(settings)
+	settings.setup(self)
 	for label in [hud,prompt,notice]:
 		layer.add_child(label)
 		label.add_theme_color_override("font_outline_color",Color("192021"))
@@ -2830,12 +2813,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			started = true
 			show_message("Stay low until first light. C to crouch.", 4.0)
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		player.rotate_y(-event.relative.x * 0.0023)
-		camera.rotation.x = clampf(camera.rotation.x - event.relative.y * 0.0023,-1.45,1.45)
+		player.rotate_y(-event.relative.x * settings.turn_rate())
+		camera.rotation.x = clampf(camera.rotation.x - event.relative.y * settings.turn_rate(),-1.45,1.45)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_F11:
-			var mode := DisplayServer.window_get_mode()
-			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if mode == DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
+			settings.toggle_fullscreen()
+			return
+		if event.keycode == KEY_F3:
+			settings.toggle_fps()
 			return
 		if event.keycode == KEY_F9:
 			test_invisible = not test_invisible
@@ -2849,13 +2834,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		if event.keycode == KEY_R and ended:
 			get_tree().reload_current_scene()
-		if event.keycode == KEY_X and not started:
-			expedition_mode = not expedition_mode
-			get_tree().reload_current_scene()
-			return
 		if event.keycode == KEY_C and not started:
 			if not preload("res://story/expedition.gd").read_save().is_empty():
-				expedition_mode = true
 				resume = true
 				get_tree().reload_current_scene()
 			return
@@ -2910,12 +2890,6 @@ func action() -> String:
 		var story_key: String = story.action()
 		if story_key != "":
 			return story_key
-	if player.position.distance_to(dock) < 4 and powered and time >= NIGHT:
-		return "escape"
-	if player.position.distance_to(radio) < 3 and carrying:
-		return "power"
-	if battery.visible and player.position.distance_to(battery.position) < 2.5:
-		return "pickup"
 	if player.position.distance_to(door.position) < 3.1:
 		if door_built and not door_broken:
 			return "open_door" if door.visible else "close_door"
@@ -2925,7 +2899,7 @@ func action() -> String:
 		return "wood"
 	if not carrying and nearby_tree() != null:
 		return "climb"
-	return "drop" if carrying else ""
+	return ""
 
 var supply_spot := Vector3.ZERO
 
@@ -2956,17 +2930,6 @@ func interact() -> void:
 			nearby_wood().hide()
 			wood += 4
 			show_message("Picked up four planks")
-		"pickup":
-			battery.hide()
-			carrying = true
-		"drop":
-			battery.position = player.position
-			battery.show()
-			carrying = false
-		"power":
-			powered = true
-			carrying = false
-			show_message("Rescue confirmed. Board at the dock after dawn.",5.0)
 		"climb":
 			var site := nearby_tree()
 			if blocked(player.position+Vector3.UP*0.48,site.base+Vector3.UP*0.48):
@@ -3012,7 +2975,6 @@ func interact() -> void:
 		"close_door":
 			if absf(player.position.z - door.position.z) > 0.55:
 				set_door_closed(true)
-		"escape": finish(true,"You reached the rescue boat.")
 		_:
 			if story != null and key != "":
 				story.interact(key)
@@ -3319,7 +3281,7 @@ func _physics_process(delta: float) -> void:
 	if not started or ended:
 		return
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-		show_message("Paused\nClick to resume")
+		notice.text = ""  # the settings panel (ui/settings.gd) is the pause screen
 		return
 	step_world(delta)
 
@@ -3328,17 +3290,12 @@ func step_world(delta: float) -> void:
 	display_time -= delta
 	if display_time <= 0:
 		notice.text = ""
-	if story != null:
-		# Days repeat: just before the second dawn the clock wraps to the first dawn (same sun, moon and glow).
-		time += delta*EXPEDITION_PACE
-		if time >= NIGHT-2.0:
-			time = FIRST_DAWN+time-(NIGHT-2.0)
+	# Days repeat: just before the second dawn the clock wraps to the first dawn (same sun, moon and glow).
+	time += delta*EXPEDITION_PACE
+	if time >= NIGHT-2.0:
+		time = FIRST_DAWN+time-(NIGHT-2.0)
+		if story != null:
 			story.new_day()
-	else:
-		time += delta
-		if time >= DEADLINE:
-			finish(false,"The pickup window closed.")
-			return
 	var move := Vector3.ZERO
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		move.x = float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
@@ -3713,26 +3670,15 @@ func creature_ground_step(goal: Vector3, step_size: float) -> Vector3:
 	return creature.position
 
 func update_hud() -> void:
-	var objective := "Find the battery in the clearing"
-	if carrying:
-		objective = "Carry the battery to the radio mast"
-	if powered:
-		objective = "Reach the dock. Board after the second dawn." if time < NIGHT else "Board the rescue boat at the dock."
-	var phase := ("DAY" if time < DAY-28.0 else "DUSK") if time < DAY else ("NIGHT" if time < NIGHT else "DAWN")
-	var limit := DAY if time < DAY else (NIGHT if time < NIGHT else DEADLINE)
+	var objective: String = "Explore the island." if story == null else story.objective()
+	var phase := ("DAY" if time < DAY-28.0 else "DUSK") if time < DAY else "NIGHT"
+	var limit := DAY if time < DAY else NIGHT-2.0  # the clock wraps to the next dawn at NIGHT-2
 	if time < FIRST_DAWN:
 		phase = "NIGHT"
 		limit = FIRST_DAWN
-		if not carrying and not powered:
-			objective = "Stay low. Find the battery in the clearing."
-	var pace := 1.0
 	if story != null:
-		objective = story.objective()
 		phase = "DAY %d  %s" % [story.day, phase]
-		pace = EXPEDITION_PACE
-		if time >= DAY:
-			limit = NIGHT-2.0  # where the expedition clock wraps to the next dawn
-	hud.text = "%s  %ds     WOOD %d     DECOYS %d     STAMINA %d\n%s" % [phase,ceili((limit-time)/pace),wood,decoys,roundi(stamina),objective]
+	hud.text = "%s  %ds     WOOD %d     DECOYS %d     STAMINA %d\n%s" % [phase,ceili((limit-time)/EXPEDITION_PACE),wood,decoys,roundi(stamina),objective]
 	if story != null:
 		hud.text += story.hud_lines()
 	if test_invisible:
@@ -3747,7 +3693,7 @@ func update_hud() -> void:
 		hud.text += "\nConcealed in foliage"
 	if crouched and perch_leafy() and not light.visible and climb_path.is_empty():
 		hud.text += "\nHidden in the leaves"
-	var actions := {"wood":"Collect wood","pickup":"Pick up battery","power":"Power radio and call rescue","drop":"Set down battery","climb":"Climb tree","descend":"Climb down","place_screen":"Place screen   •   T Rotate   •   B Cancel","build_door":"Build cave door","open_door":"Open cave door","close_door":"Close cave door","escape":"Board rescue boat"}
+	var actions := {"wood":"Collect wood","climb":"Climb tree","descend":"Climb down","place_screen":"Place screen   •   T Rotate   •   B Cancel","build_door":"Build cave door","open_door":"Open cave door","close_door":"Close cave door"}
 	var key := action()
 	var label: String = str(actions[key]) if actions.has(key) else (story.label(key) if story != null else key)
 	prompt.text = "+" if key.is_empty() else "+\nE  " + label

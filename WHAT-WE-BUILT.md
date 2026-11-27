@@ -1,6 +1,6 @@
 # Lowlight Island: what we have built
 
-A first-person survival game in Godot 4.5.1. You crash on a randomly generated island and have to escape while creatures hunt you after dark. There are two ways to play. The original **six-minute Rescue** is a short, tense run. The **Expedition** ("The Last Signal") is a long story campaign across the whole island.
+A first-person survival game in Godot 4.5.1. You crash on a randomly generated island and have to escape while creatures hunt you after dark. The game is the **Expedition** ("The Last Signal"), a long story campaign across the whole island. The original six-minute Rescue was removed at the start of the water update ([WATER-PLAN.md](WATER-PLAN.md)).
 
 This file covers everything built so far, how to play it, and what is still missing. The detailed rules are in [STORY.md](STORY.md).
 
@@ -10,8 +10,7 @@ This file covers everything built so far, how to play it, and what is still miss
 
 | To play | Do this |
 |---|---|
-| The Expedition | Double-click **Expedition.cmd**, or press **X** on the title screen |
-| The six-minute Rescue | Double-click **Play.cmd** |
+| The game | Double-click **Play.cmd** |
 | Continue a saved Expedition | Press **C** on the title screen |
 | Explore by day without a story | Double-click **Forest-Walk.cmd** |
 
@@ -34,19 +33,9 @@ The launchers look for Godot at `engine/Godot.exe`. That file is not on GitHub b
 | **1** | Fire a flare (Expedition) |
 | **2** | Drop a glow stick (Expedition) |
 | **H** | Bandage an injury (Expedition) |
-| Esc, F11, R | Pause, full screen, new island after a run ends |
+| Esc | Pause and settings (quality, mouse sensitivity, volume) |
+| F11, F3, R | Full screen, frame-rate display, new island after a run ends |
 | F9 | Test cheat: creatures can't see you (remove before sharing the game) |
-
----
-
-## The six-minute Rescue (the original game)
-
-This was already in the project and still works unchanged:
-
-* Find the battery at the crash, carry it to the radio mast and power it.
-* Reach the dock when the pickup window opens at the second dawn.
-* You get one night, a day and a second night.
-* There are three kinds of creature: Hollows, Veilcaps and Thornbacks.
 
 ---
 
@@ -128,6 +117,7 @@ The game saves automatically at each dawn, and when you rest at the cabin bunk. 
 | 2 | Wrote the story plan: "The Last Signal" |
 | 3 | Stages 1–2: keeper's cabin, lighthouse, mine with the Hollow nest, flooded lab with diving, summit station, rope climbs, journal, looping days. Second push |
 | 4 | Stages 3–5: alert meter and lighthouse siege, Mire Stalker, Canopy Gliders, the Lowlight, falls and bandages, flares, storms, floods, landslides, fog, blood moons, tides, five optional sites, saving, lore across runs, the hidden ending. Third push |
+| 5 | Water update phase 0 ([WATER-PLAN.md](WATER-PLAN.md)): Forward+ renderer, six-minute Rescue removed, settings menu with quality presets, frame-rate measurement |
 
 ---
 
@@ -135,7 +125,7 @@ The game saves automatically at each dawn, and when you rest at the cabin bunk. 
 
 | Test | Covers | Result |
 |---|---|---|
-| Original game tests (creatures, smoke, open world, climbing, jungle, stealth, ecosystem…) | The six-minute Rescue and the island | Pass, except two checks that each failed once on a random island (below) |
+| Original game tests (creatures, smoke, open world, climbing, jungle, stealth, ecosystem…) | The island, climbing, creatures | Pass, except two checks that each failed once on a random island (below) |
 | `world/checks/test-expedition.gd` | Stages 1–2 on three islands: sites, walking into each place, every pickup, the underwater locker, ropes, lighting, the ship. Also the nest killing you, and drowning without the mask | 57 of 57 |
 | `world/checks/test-expedition-threats.gd` | Stages 3–5: alert, falls, flares, a whole night under siege at the lighthouse (survived), every new creature, lightning, flood, landslide, tides, optional sites, sinkhole, watchtower, save and resume, hidden ending | 31 of 31 |
 
