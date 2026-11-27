@@ -1696,14 +1696,17 @@ func elevation(pos: Vector3) -> float:
 		var ramp := 1.0-smoothstep(0.0,73.0,v)
 		var ends := 1.0-smoothstep(16.0,42.0,absf(u))
 		h += ridge.y*face*ramp*ends
+	var pad_keep := 1.0   # 0 on a landmark's flattened pad, 1 away from every pad
 	for pad in landmark_pads:
 		var t := smoothstep(pad.y,pad.y+12.0,flat.distance_to(Vector2(pad.x,pad.z)))
 		h *= t
+		pad_keep *= t
 	if fall_height > 0.0:
 		# The upland the waterfall drops from: a broad shelf around the second marsh, walkable up its
-		# sides and toward the crash, ending downstream in a cliff at the fall.
+		# sides and toward the crash, ending downstream in a cliff at the fall. It doesn't lift a landmark's
+		# pad: on some islands its fringe reached the cave and raised the floor a metre inside it.
 		var shelf := fall_height+1.0+0.7*terrain_noise.get_noise_2d(pos.x*.6+41,pos.z*.6)
-		h = lerpf(h,maxf(h,shelf),plateau_weight(pos))
+		h = lerpf(h,maxf(h,shelf),plateau_weight(pos)*pad_keep)
 	for i in range(swamps.size()):
 		var marsh:=swamps[i]
 		var delta := (flat-Vector2(marsh.x,marsh.z))/basin_sizes[i]

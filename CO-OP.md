@@ -147,7 +147,7 @@ file for file.
 | Phase | What comes over | Status |
 |---|---|---|
 | 1 | Online co-op for the Rescue: lobby, shared island, host-run creatures that hunt the nearest player, shared battery, radio, door and caches, downs and revives, boarding, results, rematch, the network smoke test | **Done** |
-| 2 | A Windows build friends can run without installing Godot: `Build-Windows.ps1` makes `build/LowlightIsland-windows.zip` (the game, PLAYING.txt, this file). F9 works only in test builds. The two flaky checks are not looked at yet | **Done**, except the flaky checks |
+| 2 | A Windows build friends can run without installing Godot: `Build-Windows.ps1` makes `build/LowlightIsland-windows.zip` (the game, PLAYING.txt, this file). F9 works only in test builds. The flaky cave check is found and fixed | **Done** |
 | 3 | Co-op Expedition: shared pickups, pages, fitted parts, lamp, lighthouse door, days, weather and landslides; personal gear, breath and injuries. Every story threat hunts the nearest player. Crew saves and Continue | **Done** |
 | 4 | Reconnecting to your place after a dropped connection (token, 2-minute wait, catch-up replay), silent pings, a shove, the island map | **Done** |
 | 5 | Teaching and settings: first-time hints, How to play, Options (mouse, field of view, brightness, captions for howls with direction, hints), key rebinding | **Done** |
@@ -165,7 +165,7 @@ file for file.
 
 From README, STORY.md, WHAT-WE-BUILT.md, CLAUDE.md and MODEL-LIST.md:
 
-- **Flaky checks:** the smoke test's cave check and one jungle bridge test each failed once on a random island.
+- **Flaky checks:** the cave check is fixed. On some islands the waterfall's upland shelf lifted the cave floor; it no longer lifts landmark pads. The jungle crossing check passed on 30 fixed islands and wasn't reproduced. `world/checks/scan-flaky.gd` re-checks both.
 - **Expedition rough edges:**
   - grass grows on the mine floor and through the sinkhole floor
   - the lighthouse's opening flashes are hidden by forest from the crash

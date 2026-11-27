@@ -144,7 +144,7 @@ The game saves automatically at each dawn, and when you rest at the cabin bunk. 
 
 Run everything with `world/run_checks.ps1`. `world/capture_expedition.gd` saves screenshots of every site, each creature and the weather, for review.
 
-**About the two failures.** The cave check in the smoke test and one jungle bridge test each failed once, on a random island. A similar stealth failure was checked on 8 fixed islands and turned out to depend only on the island, not on our changes. These two were not checked the same way: testing stopped there.
+**About the two failures (since fixed or cleared).** The cave check failed on 3 of 30 fixed islands (seeds 2, 3 and 22): the edge of the waterfall's upland shelf reached the cave and lifted its floor about 1.2 m, so the inside was partly buried. The shelf no longer lifts any landmark's flattened pad (`pad_keep` in `elevation()`), and all three caves are open. The jungle crossing check passed on all 30 islands, so that failure was not reproduced. `world/checks/scan-flaky.gd -- FIRST COUNT` repeats both checks over fixed islands.
 
 ---
 
