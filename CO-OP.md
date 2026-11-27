@@ -41,6 +41,26 @@ In the Expedition:
   player's gear. **Continue crew expedition** in the lobby picks it up again. A player is matched to their
   gear by name, so join with the same name.
 
+Anywhere (solo or with friends):
+
+- **M** opens the island map, with your crew, pings and the places that matter.
+- **X** pings where you're looking, or the creature you're looking at, for 12 seconds. Pings are silent.
+- **Right mouse** shoves whatever is right in front of you back (30 stamina): a creature on a teammate,
+  or one that's about to reach you.
+- **Ctrl** lies flat: slow, but hidden from farther away. **3** and **4** (held) peek left and right
+  round cover. **Space** at a ledge between knee and chest height climbs onto it.
+- **Nerve** (on the HUD) drains alone in the dark and near creatures, and recovers by day, near your
+  crew, or lying still in cover. Low nerve darkens the edges of your screen; very low nerve shows you
+  shadows at the edge of your view. They're only on your screen, never close, and never make a sound or a warning.
+- **H** shows How to play and **O** opens Options (from the title, or when the mouse is free): mouse,
+  field of view, brightness, captions for howls with their direction, first-time hints, and key bindings.
+- **F8** saves a quick note for the developers, with the time, seed and position (`feedback.log`).
+- When a run ends, your game writes a report (`runs\*.json`) and asks what you'd do differently next time.
+
+**Dropped connection:** your place in the crew waits two minutes. Your game reconnects by itself,
+rebuilds the island and catches up. The run doesn't end while it waits. After two minutes, any lighthouse
+parts you carried go back where they were found.
+
 Solo play is unchanged: click to start, and a catch ends the run.
 
 ## How it works
@@ -77,20 +97,44 @@ Solo play is unchanged: click to start, and a catch ends the run.
 4.5.1 export templates (Godot editor: Editor > Manage Export Templates). Exported builds leave out tests,
 review pictures, model sources and notes. In a release build, F9 does nothing and isn't listed.
 
+## Creature memory (phase 7)
+
+Every island creature has a personality, fixed by the seed:
+
+- **bold:** sees 15% farther and gives up a search sooner
+- **wary:** sees 10% less and searches longer
+- **patient:** searches longest
+
+Within a run, creatures learn:
+
+- **Cover:** a Hollow that loses you in cover checks bushes and grass up close next time. It sees through cover within 3 m, plus 3 m per lesson. Thornbacks learn the same way.
+- **Decoys:** a creature that has followed a decoy may ignore the next one (45% per lesson). The thrower is told.
+- **Flares:** each flare a creature has seen makes it back off less.
+- **Scars:** a shove, or a flare at close range, leaves a pale scar on its hide, up to three. Every game in a co-op run shows the same scars, so you can recognise a creature that has met you before.
+
+The run report lists every creature's personality, lessons and scars.
+
 ## Testing
 
-- `world\checks\coop_smoke.ps1` runs two games on this PC as bots over the network, in three scenarios:
+- `world\checks\coop_smoke.ps1` runs two games on this PC as bots over the network, in four scenarios:
   - **Rescue:** battery, a forced down and a revive, the radio, a jump to the pickup dawn, both board.
   - **Expedition:** the parts and a page, a down and a revive, fitting, the lamp, a crew save, the ship, both board.
   - **Continue:** resuming that crew save, on to the ship.
+  - **Reconnect:** the client drops its connection, rejoins and catches up; both bots ping and shove; both board.
 
   It checks the shared island, that snapshots and player states flow, that every event reached both games,
-  and that nothing went over the packet size. It takes 8–12 minutes, and the results go to
+  and that nothing went over the packet size. It takes about 12 minutes, and the results go to
   `world\coop_smoke.log`. Tests save to their own files (`--test-saves`), never over a real save.
+- `world\checks\soak.ps1` runs three chaos bots together, pressing random keys and jumping around the
+  island, first in the Rescue and then in the Expedition. It fails on any script or engine error, and checks
+  the host's run report. It takes about 8 minutes, and the results go to `world\soak.log`.
+- `world\checks\scan-flaky.gd -- FIRST COUNT` builds fixed islands and checks the cave interior and
+  every jungle crossing, printing the seed and the blocker for any failure.
 - `world\run_checks.ps1` still covers solo play. All the original checks pass with the co-op changes.
 - Launch options for testing (after `--`):
   - `--host`, `--join=ADDRESS`, `--name=NAME`, `--autostart=N`, `--mode=rescue|expedition|continue`, `--seed=N`, `--test-saves`
-  - `--bot`, `--bot=idle`, `--invisible`
+  - `--bot`, `--bot=idle`, `--bot=chaos`, `--invisible`, `--reports` (headless runs write reports only with this)
+  - `--drop-after=S` (client: drop the connection on purpose), `--open=map|help|options`
   - `--test-down=T`, `--test-skip-night`, `--start-time=T`
   - `--look-at-crew`, `--screenshot=PATH`, `--shot-delay=S`, `--quit-after=S`
 
@@ -105,10 +149,10 @@ file for file.
 | 1 | Online co-op for the Rescue: lobby, shared island, host-run creatures that hunt the nearest player, shared battery, radio, door and caches, downs and revives, boarding, results, rematch, the network smoke test | **Done** |
 | 2 | A Windows build friends can run without installing Godot: `Build-Windows.ps1` makes `build/LowlightIsland-windows.zip` (the game, PLAYING.txt, this file). F9 works only in test builds. The two flaky checks are not looked at yet | **Done**, except the flaky checks |
 | 3 | Co-op Expedition: shared pickups, pages, fitted parts, lamp, lighthouse door, days, weather and landslides; personal gear, breath and injuries. Every story threat hunts the nearest player. Crew saves and Continue | **Done** |
-| 4 | Reconnecting to your slot after a dropped connection, silent pings, a shove to knock a creature off a teammate, an island map | Planned |
-| 5 | Teaching and settings: first-time hints, a How to play card, mouse sensitivity, key rebinding, brightness, on-screen captions for howls with their direction | Planned |
-| 6 | Playtest tools: a report of each run (seed, timeline, downs, revives, who escaped), a "What would you do differently?" question after the run, F8 quick notes, a soak test with bots pressing every key | Planned |
-| 7 | Deeper creatures and moves: creatures that remember players across nights (scars, learned counters, personality), Nerve with private hallucinations, peeking round cover, mantling, lying prone, resting | Planned |
+| 4 | Reconnecting to your place after a dropped connection (token, 2-minute wait, catch-up replay), silent pings, a shove, the island map | **Done** |
+| 5 | Teaching and settings: first-time hints, How to play, Options (mouse, field of view, brightness, captions for howls with direction, hints), key rebinding | **Done** |
+| 6 | Playtest tools: run reports (seed, timeline, stats, creature memory), the post-run question, F8 notes, a chaos-bot soak test | **Done** |
+| 7 | Deeper creatures and moves: personalities, lessons (checking cover up close, decoys, flares), scars you can recognise; Nerve with private hallucinations; peeking, mantling, lying flat, resting in cover | **Done** |
 
 **Not coming over, because this project decided differently:**
 

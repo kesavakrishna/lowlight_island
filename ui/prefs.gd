@@ -12,7 +12,8 @@ const ACTIONS := [
 	["use", "Use", KEY_E], ["climb", "Climb higher", KEY_Q], ["platform", "Build platform", KEY_V], ["screen", "Place screen", KEY_B],
 	["rotate", "Rotate screen", KEY_T], ["decoy", "Throw decoy", KEY_G], ["map", "Map", KEY_M], ["ping", "Ping", KEY_X],
 	["journal", "Journal (Expedition)", KEY_J], ["binoculars", "Binoculars (hold)", KEY_Z], ["flare", "Flare", KEY_1],
-	["glowstick", "Glow stick", KEY_2], ["bandage", "Bandage", KEY_H],
+	["glowstick", "Glow stick", KEY_2], ["bandage", "Bandage", KEY_H], ["prone", "Lie flat", KEY_CTRL],
+	["lean_left", "Peek left (hold)", KEY_3], ["lean_right", "Peek right (hold)", KEY_4],
 ]
 
 static var loaded := false

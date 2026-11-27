@@ -273,7 +273,11 @@ func flare_effect(p: Vector3) -> void:
 		if c.body.position.distance_to(p) < 22.0 and c.state != "rest":
 			var away: Vector3 = (c.body.position-p)*Vector3(1, 0, 1)
 			pop.end_chase(c, "investigate")
-			c.target = c.body.position+away.normalized()*25.0
+			c.target = c.body.position+away.normalized()*25.0/(1.0+float(c.lessons.get("flare", 0)))   # used to flares, it backs off less
+			if c.body.position.distance_to(p) < 10.0:
+				pop.scar(c, "flare")
+			else:
+				pop.learn(c, "flare")
 	if g.creature.visible and g.creature.position.distance_to(p) < 22.0:
 		g.chase = false
 		g.detection = 0.0

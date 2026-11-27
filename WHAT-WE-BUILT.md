@@ -35,6 +35,9 @@ The launchers look for Godot at `engine/Godot.exe`. That file is not on GitHub b
 | **2** | Drop a glow stick (Expedition) |
 | **H** | Bandage an injury (Expedition) |
 | Esc, F11, R | Pause, full screen, new island after a run ends |
+| M / X / Right mouse | Map / ping / shove |
+| Ctrl, 3 / 4 (hold) | Lie flat, peek left / right |
+| H / O / F8 | How to play / Options (title or mouse free) / quick note |
 | F9 | Test cheat: creatures can't see you (debug runs only; not in builds made with Build-Windows.ps1) |
 
 ---
@@ -147,7 +150,7 @@ Run everything with `world/run_checks.ps1`. `world/capture_expedition.gd` saves 
 
 ## Not built yet
 
-* **Co-op extras.** Co-op for 2–4 players now works in both the Rescue and the Expedition (see [CO-OP.md](CO-OP.md)). Still to come from that plan: reconnecting, pings, a shove, a map, hints and settings, playtest tools and deeper creatures.
+* **Co-op and the dev branch's systems are in** (see [CO-OP.md](CO-OP.md)): co-op for 2–4 players in both modes, reconnecting, pings, the shove, the map, hints, How to play, Options with key rebinding, run reports, notes, creature memory, Nerve, peeking, mantling and lying flat. What's left there needs people: playtests on separate PCs, and tuning from what they show.
 * **Smaller items from the story plan:** machete, lantern, smoke pots, scent herbs, a repairable zipline across the gorge.
 * **Rough edges:**
   * From the crash, the forest hides the lighthouse's opening flashes.

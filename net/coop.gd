@@ -69,6 +69,7 @@ func setup(game) -> void:
 	g.survivors = everyone
 	Net.peer_left.connect(_on_peer_left)
 	Net.peer_rejoined.connect(_on_peer_rejoined)
+	Net.peer_built.connect(_built)
 	Net.status.connect(_on_status)
 	Net.left_session.connect(_on_left_session)
 
@@ -86,19 +87,15 @@ func place_crew() -> void:
 			s.avatar.position = s.position
 	built_fingerprint = g.world_fingerprint()
 	print("[coop] built the island; crew %s" % [by_peer.keys()])
-	if is_host:
-		_built(1)
-	else:
+	if not is_host:
 		# The host runs every creature; until its snapshots say otherwise, none are in sight here.
 		for c in g.population.list:
 			c.body.visible = false
-		_rpc_built.rpc_id(1)
+	else:
+		for peer in Net.built_peers:   # clients that finished building before this host did
+			_built(int(peer))
+	Net.report_built()
 	g.show_message("Waiting for the crew to reach the island...", 0.0)
-
-@rpc("any_peer", "reliable")
-func _rpc_built() -> void:
-	if is_host:
-		_built(multiplayer.get_remote_sender_id())
 
 func _built(peer: int) -> void:
 	if built.has(peer):
@@ -260,9 +257,9 @@ func _physics_process(delta: float) -> void:
 		if not is_host:
 			# Keep telling the host we're ready until the run starts (it may still be building its island).
 			build_wait += delta
-			if build_wait > 2.0 and multiplayer.get_peers().has(1):
+			if build_wait > 2.0:
 				build_wait = 0.0
-				_rpc_built.rpc_id(1)
+				Net.report_built()
 		return
 	if Net.reconnecting:
 		return
@@ -354,7 +351,7 @@ var built_fingerprint := 0         # the island as built, before anything moves 
 static func clip_id(clip: String) -> int:
 	return maxi(CLIPS.find(clip), 0)
 
-const FLAGS := ["crouched", "light", "spores", "wading", "noisy", "climbing", "leafy", "foliage", "carrying", "invisible"]
+const FLAGS := ["crouched", "light", "spores", "wading", "noisy", "climbing", "leafy", "foliage", "carrying", "invisible", "prone"]
 
 func pack_state() -> Array:
 	var me = g.me
@@ -591,7 +588,8 @@ func handle_request(peer: int, kind: String, args: Array) -> void:
 				g.pursue_tree(g.perches[i])
 		"decoy":
 			var landing: Vector3 = args[0]
-			g.population.decoy(landing)
+			if g.population.decoy(landing) > 0:
+				tell(s, "Something out there didn't fall for the decoy this time.", 3.0)
 			if not g.chase:
 				g.target = Vector3(landing.x, 0, landing.z)
 				g.investigate = 7.0
@@ -662,6 +660,8 @@ func _rpc_event(kind: String, args: Array) -> void:
 func apply_event(kind: String, args: Array) -> void:
 	var local: int = g.me.peer
 	g.quiet = replaying
+	if not replaying:
+		log_moment(kind, args)
 	if kind in ["battery", "power", "down", "revive", "escaped", "left", "end", "take", "install", "light", "ship", "day", "ping", "back", "rejoined"]:
 		print("[coop] %s %s" % [kind, args])
 	match kind:
@@ -701,11 +701,14 @@ func apply_event(kind: String, args: Array) -> void:
 			if s.local:
 				g.carrying = false
 				g.crouched = true
+				g.prone = false
+				g.shake_nerve(0.25)
 				g.climb_path.clear()
 				g.light.visible = false
 				g.show_message("%s You're down.\nStay still. A teammate can help you up." % str(args[1]), 6.0)
 			else:
-				g.show_message("%s is down! Hold E beside them to help them up." % s.name, 5.0)
+				g.shake_nerve(0.15)
+				g.show_message("%s is down! Hold %s beside them to help them up." % [s.name, g.Prefs.key_name("use")], 5.0)
 		"revive":
 			var s = by_peer.get(int(args[0]))
 			if s == null:
@@ -785,12 +788,44 @@ func apply_event(kind: String, args: Array) -> void:
 					g.show_message("%s is back." % s.name, 3.0)
 		"rejoined":
 			_remap(int(args[0]), int(args[1]))
+		"scar":
+			var i: int = args[0]
+			if i >= 0 and i < g.population.list.size():
+				g.population.add_scar(g.population.list[i])
 		"ping":
 			g.add_ping(args[0], str(args[1]), survivor_name(int(args[2])))
 		"end":
 			results = str(args[2])
 			Net.end_match()
 			g.finish(bool(args[0]), str(args[1]))
+
+# The run report's timeline, in words.
+func log_moment(kind: String, args: Array) -> void:
+	var who := func(i: int) -> String: return "You" if args.size() > i and int(args[i]) == g.me.peer else survivor_name(int(args[i])) if args.size() > i else "?"
+	match kind:
+		"battery": g.moment(("%s picked up the battery" % who.call(2)) if not bool(args[0]) else "The battery was set down")
+		"power": g.moment("%s powered the radio" % who.call(0))
+		"down":
+			g.moment("%s went down: %s" % [who.call(0), str(args[1])])
+			if int(args[0]) == g.me.peer:
+				g.playtest.stats.downs += 1
+		"revive":
+			g.moment("%s helped %s up" % [who.call(1), who.call(0)])
+			if int(args[1]) == g.me.peer:
+				g.playtest.stats.revives_given += 1
+		"escaped": g.moment("%s boarded" % who.call(0))
+		"left": g.moment("%s lost their connection" % who.call(0))
+		"back": g.moment("%s reconnected" % who.call(0))
+		"take":
+			var pick: Dictionary = g.story.pickups[int(args[0])]
+			g.moment("%s took %s" % [who.call(1), pick.id])
+		"install": g.moment("%s fitted %s" % [who.call(1), ", ".join(PackedStringArray(args[0]))])
+		"light": g.moment("The lighthouse lamp was lit")
+		"ship": g.moment("The ship arrived")
+		"day": g.moment("Day %d began" % int(args[0]))
+		"lh_door":
+			if bool(args[1]):
+				g.moment("The lighthouse door broke")
 
 # ------------------------------------------------------------------ downs, revives, the end
 

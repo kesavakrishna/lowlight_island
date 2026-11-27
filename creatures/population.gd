@@ -38,6 +38,11 @@ class Creature:
 	var clip := ""
 	var flag := false         # one-shot effect inside a timed action (spores, snare, ram impact)
 	var focus                 # the survivor it is dealing with (island.gd nearest_survivor)
+	var personality := "wary" # bold: sees farther, gives up sooner; wary: sees less, searches longer; patient: searches longest
+	var lessons := {}         # what it learned this run: "foliage" (checks cover up close), "decoy", "flare", "shove"
+	var scars := 0            # marks from shoves and flares, so a returning creature can be recognised
+	var lost_in_cover := false
+	var ignoring := false     # ignoring the current decoy (it has learned them)
 
 var game
 var list: Array[Creature] = []
@@ -80,6 +85,56 @@ func clear_of(p: Vector3, avoid: Array[Vector3], radius: float) -> bool:
 func on_dry_land(p: Vector3, margin: float) -> bool:
 	return game.coast_depth(p) > margin and game.swamp_weight(p) < 0.25 and p.y > -0.2
 
+const PERSONALITIES := ["bold", "wary", "patient"]
+
+func sight_scale(c: Creature) -> float:
+	return {"bold": 1.15, "wary": 0.9, "patient": 1.0}.get(c.personality, 1.0)
+
+func search_scale(c: Creature) -> float:
+	return {"bold": 0.7, "wary": 1.3, "patient": 1.8}.get(c.personality, 1.0)
+
+# Hidden from this creature: cover only works past the distance at which it has learned to check it.
+func hidden_from(c: Creature) -> bool:
+	if not player_hidden():
+		return false
+	return c.body.position.distance_to(game.focus.position) > 3.0 + 3.0 * float(c.lessons.get("foliage", 0))
+
+func learn(c: Creature, lesson: String) -> void:
+	c.lessons[lesson] = mini(int(c.lessons.get(lesson, 0)) + 1, 3)
+
+# A mark on the creature's hide (shove or flare burn); every game in a co-op run draws the same scars.
+func scar(c: Creature, how: String) -> void:
+	learn(c, how)
+	if c.scars >= 3:
+		return
+	if game.coop != null and game.coop.is_host:
+		game.coop.world_event("scar", [list.find(c)])
+	else:
+		add_scar(c)
+
+func add_scar(c: Creature) -> void:
+	c.scars += 1
+	var mark := MeshInstance3D.new()
+	var strip := BoxMesh.new()
+	strip.size = Vector3(0.05, 0.42, 0.05)
+	mark.mesh = strip
+	var pale := StandardMaterial3D.new()
+	pale.albedo_color = Color("d9c9b0")
+	pale.emission_enabled = true
+	pale.emission = Color("6b5a48")
+	mark.material_override = pale
+	c.body.add_child(mark)
+	mark.position = Vector3(-0.12 + 0.12 * c.scars, 1.35 + 0.08 * c.scars, 0.18)
+	mark.rotation.z = 0.5 - 0.35 * c.scars
+
+# For the run report: what each creature learned.
+func memory_report() -> Array:
+	var out: Array = []
+	for c in list:
+		if not c.lessons.is_empty() or c.scars > 0:
+			out.append({"kind": c.kind, "personality": c.personality, "lessons": c.lessons, "scars": c.scars})
+	return out
+
 func add(kind: String, at: Vector3, night: int) -> Creature:
 	var c := Creature.new()
 	c.kind = kind
@@ -96,6 +151,7 @@ func add(kind: String, at: Vector3, night: int) -> Creature:
 	c.anim.add_animation_library("", LIBRARIES[kind])
 	c.body.hide()
 	list.append(c)
+	c.personality = PERSONALITIES[absi(hash(Vector2i(list.size(), int(game.world_seed) % 100000))) % PERSONALITIES.size()]
 	return c
 
 func spawn_thornbacks(avoid: Array[Vector3]) -> void:
@@ -323,9 +379,11 @@ func end_chase(c: Creature, next_state: String) -> void:
 	c.detection = 0.0
 
 # Creatures within reach of a howl or decoy go and look; they never howl back (no chains).
-func alert(at: Vector3, reach: float, except: Creature = null) -> void:
+func alert(at: Vector3, reach: float, except: Creature = null, from_decoy := false) -> void:
 	for c in list:
 		if c == except or not night_out(c) or c.state in ["chase", "warn", "charge", "siege", "howl", "kill"]:
+			continue
+		if from_decoy and c.ignoring:
 			continue
 		if c.body.position.distance_to(at) > reach:
 			continue
@@ -338,8 +396,20 @@ func alert(at: Vector3, reach: float, except: Creature = null) -> void:
 		c.target = at
 		c.timer = 0.0
 
-func decoy(at: Vector3) -> void:
-	alert(at, 45.0)
+# Creatures near a decoy go to look, unless they've learned decoys; returns how many ignored it.
+func decoy(at: Vector3) -> int:
+	var ignored := 0
+	for c in list:
+		if c.body.position.distance_to(at) < 45.0 and night_out(c) and c.lessons.get("decoy", 0) > 0 and rng.randf() < 0.45 * float(c.lessons.decoy):
+			c.ignoring = true   # skipped by alert() below
+			ignored += 1
+	for c in list:
+		if c.body.position.distance_to(at) < 45.0 and night_out(c) and not c.ignoring:
+			learn(c, "decoy")
+	alert(at, 45.0, null, true)
+	for c in list:
+		c.ignoring = false
+	return ignored
 
 # ---- HOLLOW -------------------------------------------------------------------------------------
 
@@ -356,13 +426,13 @@ func update_hollow(c: Creature, delta: float, chasers: int) -> void:
 	# Senses: movement inside the gaze cone, light from far, glowing spores from farther.
 	var sees := false
 	if c.tier == 0 and not game.focus.invisible:
-		var sight: float = 45.0 * (1.0 - 0.6 * game.canopy_cover(p)) * (1.8 if game.focus.spores else 1.0)
+		var sight: float = 45.0 * (1.0 - 0.6 * game.canopy_cover(p)) * (1.8 if game.focus.spores else 1.0) * sight_scale(c) * (0.6 if game.focus.prone else 1.0)
 		var lit: bool = game.focus.light
 		if lit:
 			sight = 70.0
 		if dist < sight and in_cone(c, 65.0) and line_of_sight(c, 2.1):
 			var moving: bool = player_speed > 0.35 or game.focus.climbing
-			if lit or game.focus.spores or dist < 3.0 or (moving and not player_hidden()):
+			if lit or game.focus.spores or dist < 3.0 or (moving and not hidden_from(c)):
 				sees = true
 				var rate := 3.5 if (lit or player_speed > 5.5) else (0.9 if player_speed > 2.6 else 0.4)
 				rate *= clampf(1.6 - dist / sight, 0.35, 1.6) * noticing()
@@ -427,6 +497,7 @@ func update_hollow(c: Creature, delta: float, chasers: int) -> void:
 					return
 				# Lost: reached the last place it saw movement without seeing more.
 				if not sees and c.body.position.distance_to(c.target) < 1.0:
+					c.lost_in_cover = player_hidden() and dist < 15.0
 					end_chase(c, "search")
 		"pounce":
 			play(c, "pounce", 0.1)
@@ -466,7 +537,10 @@ func update_hollow(c: Creature, delta: float, chasers: int) -> void:
 				c.body.rotation.y = c.heading
 				if c.detection >= 1.0 and can_chase(chasers):
 					c.state = "chase"
-				elif c.timer > 6.0:
+				elif c.timer > 6.0 * search_scale(c):
+					if c.lost_in_cover:
+						learn(c, "foliage")   # next time it checks the bushes up close
+						c.lost_in_cover = false
 					end_chase(c, "patrol")
 
 # ---- VEILCAP ------------------------------------------------------------------------------------
@@ -576,7 +650,7 @@ func update_thornback(c: Creature, delta: float, chasers: int) -> void:
 	if c.tier == 0 and not game.focus.invisible and from_home < TERRITORY * 1.45:
 		var awake := night or c.state not in ["rest", "sleep"]
 		var sight: float = (24.0 if awake else 3.5) * (1.6 if game.focus.spores else 1.0)
-		var noticed: bool = not player_hidden() and (awake or (player_speed > 1.0 and not game.focus.crouched))
+		var noticed: bool = not hidden_from(c) and (awake or (player_speed > 1.0 and not game.focus.crouched))
 		if dist < sight and (in_cone(c, 60.0) or not awake or dist < 2.0) and noticed and line_of_sight(c, 1.9):
 			sees = true
 			var rate: float = 3.0 if game.focus.light else (0.6 if game.focus.crouched else 1.3)

@@ -15,6 +15,7 @@ var started_at := 0
 var report_path := ""
 var last_pos := Vector3.ZERO
 var question := VBoxContainer.new()
+var ask := Label.new()
 var answer := LineEdit.new()
 var note_box := LineEdit.new()
 var enabled := true
@@ -30,7 +31,6 @@ func _ready() -> void:
 	question.offset_right = 330
 	question.offset_top = -210
 	question.offset_bottom = -90
-	var ask := Label.new()
 	ask.text = "What would you do differently next time?"
 	ask.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ask.add_theme_font_size_override("font_size", 18)
@@ -91,7 +91,8 @@ func save_note(text: String) -> void:
 		if file != null:
 			file.seek_end()
 			file.store_line(line)
-	game.show_message("Note saved. Thank you.", 2.0)
+	if not game.ended:
+		game.show_message("Note saved. Thank you.", 2.0)
 
 func _input(event: InputEvent) -> void:
 	if note_box.visible and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
@@ -103,7 +104,9 @@ func finished(won: bool, reason: String) -> void:
 	moment(("Escaped: " if won else "Run ended: ") + reason.get_slice("\n", 0))
 	write_report(won, reason)
 	question.show()
+	ask.text = "What would you do differently next time?"
 	answer.text = ""
+	answer.show()
 
 func write_report(won: bool, reason: String) -> void:
 	if not enabled:
@@ -137,7 +140,8 @@ func save_answer() -> void:
 	if text == "":
 		return
 	answer.release_focus()
-	question.hide()
+	answer.hide()
+	ask.text = "Saved with this run's report. Thank you."
 	if enabled and report_path != "" and FileAccess.file_exists(report_path):
 		var data = JSON.parse_string(FileAccess.get_file_as_string(report_path))
 		if data is Dictionary:
@@ -145,4 +149,3 @@ func save_answer() -> void:
 			var file := FileAccess.open(report_path, FileAccess.WRITE)
 			if file != null:
 				file.store_string(JSON.stringify(data, "  "))
-	game.show_message("Saved. Thank you.", 2.0)

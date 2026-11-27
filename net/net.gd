@@ -12,8 +12,9 @@ signal match_begin(params: Dictionary)
 signal left_session(reason: String)
 signal peer_left(peer_id: int)
 signal peer_rejoined(old_id: int, new_id: int)
+signal peer_built(peer_id: int)
 
-const PROTOCOL_VERSION := 2
+const PROTOCOL_VERSION := 3
 const RECONNECT_GRACE := 120.0  # seconds a dropped player's slot waits for them
 const DEFAULT_PORT := 24680
 const MAX_PLAYERS := 4
@@ -30,6 +31,7 @@ var player_name := ""
 var last_mode := "rescue"       # the host's R rematch plays the same mode
 var _pending_name := ""
 var reconnecting := false        # client: trying to get back into a run
+var built_peers := {}            # host: games that have finished building this run's island
 var _tokens := {}                # host: reconnect token -> current peer id (this run only)
 var _token := ""                 # client: our token for this run
 var _last_port := DEFAULT_PORT
@@ -294,11 +296,29 @@ func _sync_roster(r: Dictionary) -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _begin_match(params: Dictionary) -> void:
+	built_peers.clear()
 	in_match = true
 	reconnecting = false
 	match_params = params
 	roster = params["roster"]
 	match_begin.emit(params)
+
+# "My island is built." Sent through this autoload, which always exists, so it can't arrive at a game whose
+# co-op node isn't there yet (the host may still be building when a client finishes).
+func report_built() -> void:
+	if is_host:
+		_note_built(1)
+	elif multiplayer.get_peers().has(1):
+		_rpc_island_built.rpc_id(1)
+
+@rpc("any_peer", "reliable")
+func _rpc_island_built() -> void:
+	if multiplayer.is_server():
+		_note_built(multiplayer.get_remote_sender_id())
+
+func _note_built(id: int) -> void:
+	built_peers[id] = true
+	peer_built.emit(id)
 
 # The run ended: everyone goes back to the lobby state (the session stays open for a rematch).
 func end_match() -> void:

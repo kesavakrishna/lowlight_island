@@ -709,7 +709,8 @@ func injure(message: String) -> void:
 		g.lose(message+" Already hurt, you can't go on.")
 		return
 	injured = true
-	g.show_message(message+"\nYou're injured. H to bandage.", 4.0)
+	g.moment("Injured: " + message)
+	g.show_message(message+"\nYou're injured. %s to bandage." % g.Prefs.key_name("bandage"), 4.0)
 
 func use_bandage() -> void:
 	if not injured:
@@ -1149,6 +1150,8 @@ func apply_install(parts: Array, by: int) -> void:
 	g.show_message(who + "Fitted. " + ("The lamp is ready to light." if installed.size() == 3 else "%d of 3 parts in place." % installed.size()), 4.0)
 
 func apply_light() -> void:
+	if not coop():
+		g.moment("Lit the lighthouse lamp")
 	lit = true
 	saw_night_lit = g.night_active()
 	lamp_light.show()
@@ -1177,6 +1180,8 @@ func apply_take(p: Dictionary, mine: bool, by := 0) -> void:
 		if p.item == "core":
 			for s in sleepers:
 				s.stir = maxf(s.stir, 0.45)
+	if mine and not coop():
+		g.moment("Took " + p.id)
 	if p.item != "" and mine:
 		var named := {"core": "the Power Core", "lens": "the Lens", "fuel": "the fuel can", "mask": "the diving mask",
 			"grapple": "the rope and grapple", "binoculars": "the binoculars (hold Z)", "flaregun": "the flare gun and 3 flares (1 to fire)",
@@ -1426,6 +1431,8 @@ func indoor_at(p: Vector3) -> float:
 
 func new_day() -> void:
 	day += 1
+	if not coop():
+		g.moment("Day %d began" % day)
 	weather.roll(day)
 	g.show_message("DAY %d" % day, 3.0)
 	if coop():

@@ -14,6 +14,7 @@ var yaw := 0.0
 var pitch := 0.0
 var speed := 0.0                 # horizontal metres per second
 var crouched := false
+var prone := false               # lying flat: lower than a crouch, hidden from farther
 var light := false
 var spores := false
 var wading := false
