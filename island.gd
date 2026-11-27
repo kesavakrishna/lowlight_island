@@ -382,7 +382,7 @@ func _ready() -> void:
 	light.shadow_enabled = true
 	light.light_color = Color("ffddae")
 	light.hide()
-	howl.stream = AudioStreamWAV.load_from_file(ProjectSettings.globalize_path("res://audio/howl.wav"))
+	howl.stream = load("res://audio/howl.wav")   # an imported resource, so it also works in an exported build
 	howl.volume_db = -8.0
 	howl.unit_size = 8.0
 	howl.max_distance = 90.0
@@ -3015,7 +3015,7 @@ func setup_hud() -> void:
 	layer.add_child(controls)
 	controls.position = Vector2(24,650)
 	controls.add_theme_constant_override("outline_size", 6)
-	controls.text = "WASD  Move     Shift  Sprint     Space  Jump     C  Crouch     F  Flashlight     G  Decoy     E  Use\nQ  Climb higher     V  Platform     B  Screen     T  Rotate     Esc  Pause     F11  Full screen     F9  Test: invisible"
+	controls.text = "WASD  Move     Shift  Sprint     Space  Jump     C  Crouch     F  Flashlight     G  Decoy     E  Use\nQ  Climb higher     V  Platform     B  Screen     T  Rotate     Esc  Pause     F11  Full screen" + ("     F9  Test: invisible" if OS.is_debug_build() else "")
 	if story != null:
 		controls.position.y = 626
 		controls.position.y = 602
@@ -3041,7 +3041,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			var mode := DisplayServer.window_get_mode()
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if mode == DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
 			return
-		if event.keycode == KEY_F9:
+		if event.keycode == KEY_F9 and OS.is_debug_build():   # testing only: not in exported release builds
 			test_invisible = not test_invisible
 			if test_invisible:
 				chase = false

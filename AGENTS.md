@@ -34,5 +34,5 @@ Read these before changing anything, in this order:
   - No bloom and no glowing stand-in plants.
   - The earlier ground colours, with dense grass.
 - **After a change, run** `world\run_checks.ps1` (results in `world\checks.log`). For visual changes, render pictures with `world/capture_world.gd`; the command is in CLAUDE.md.
-- **F9** (test invisibility) is for testing only. It is listed for removal before release.
+- **F9** (test invisibility) is for testing only. It works only in debug runs (the editor or engine\Godot.exe), not in builds made with Build-Windows.ps1.
 

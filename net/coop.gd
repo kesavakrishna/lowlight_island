@@ -75,6 +75,9 @@ func place_crew() -> void:
 	if is_host:
 		_built(1)
 	else:
+		# The host runs every creature; until its snapshots say otherwise, none are in sight here.
+		for c in g.population.list:
+			c.body.visible = false
 		_rpc_built.rpc_id(1)
 	g.show_message("Waiting for the crew to reach the island...", 0.0)
 

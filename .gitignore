@@ -10,3 +10,6 @@
 # Local test-run output
 *-results.txt
 capture-v5.txt
+
+# Windows builds (Build-Windows.ps1)
+/build/

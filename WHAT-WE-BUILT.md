@@ -35,7 +35,7 @@ The launchers look for Godot at `engine/Godot.exe`. That file is not on GitHub b
 | **2** | Drop a glow stick (Expedition) |
 | **H** | Bandage an injury (Expedition) |
 | Esc, F11, R | Pause, full screen, new island after a run ends |
-| F9 | Test cheat: creatures can't see you (remove before sharing the game) |
+| F9 | Test cheat: creatures can't see you (debug runs only; not in builds made with Build-Windows.ps1) |
 
 ---
 

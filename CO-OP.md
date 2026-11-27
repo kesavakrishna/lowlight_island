@@ -49,6 +49,14 @@ Solo play is unchanged: click to start, and a catch ends the run.
 - **The connection survives the long island build.** `keep_alive()` polls the network between build
   stages, and the connection allows a 90 s timeout.
 
+## Building for friends
+
+`powershell -ExecutionPolicy Bypass -File Build-Windows.ps1` exports `build/windows/LowlightIsland.exe`
+(the whole game in one file, about 200 MB) and zips it with PLAYING.txt and this file into
+`build/LowlightIsland-windows.zip`. Friends unzip it and run the exe; they don't need Godot. It needs the Godot
+4.5.1 export templates (Godot editor: Editor > Manage Export Templates). Exported builds leave out tests,
+review pictures, model sources and notes. In a release build, F9 does nothing and isn't listed.
+
 ## Testing
 
 - `world\checks\coop_smoke.ps1` runs two games on this PC as bots over the network. They play a scripted
@@ -71,7 +79,7 @@ file for file.
 | Phase | What comes over | Status |
 |---|---|---|
 | 1 | Online co-op for the Rescue: lobby, shared island, host-run creatures that hunt the nearest player, shared battery, radio, door and caches, downs and revives, boarding, results, rematch, the network smoke test | **Done** |
-| 2 | A Windows build friends can run without installing Godot (export preset, build script, a zip with a how-to-host note). F9 only in test builds. Look at the two flaky checks | Next |
+| 2 | A Windows build friends can run without installing Godot: `Build-Windows.ps1` makes `build/LowlightIsland-windows.zip` (the game, PLAYING.txt, this file). F9 works only in test builds. The two flaky checks are not looked at yet | **Done**, except the flaky checks |
 | 3 | Co-op Expedition: shared parts, pages, gear, lighthouse, alert meter, siege, weather and sites. Every story threat hunts the nearest player. The host saves and resumes the crew | Planned |
 | 4 | Reconnecting to your slot after a dropped connection, silent pings, a shove to knock a creature off a teammate, an island map | Planned |
 | 5 | Teaching and settings: first-time hints, a How to play card, mouse sensitivity, key rebinding, brightness, on-screen captions for howls with their direction | Planned |
@@ -89,7 +97,6 @@ file for file.
 
 From README, STORY.md, WHAT-WE-BUILT.md, CLAUDE.md and MODEL-LIST.md:
 
-- **Before sharing a build:** remove the F9 invisibility cheat from player builds (phase 2).
 - **Flaky checks:** the smoke test's cave check and one jungle bridge test each failed once on a random island.
 - **Expedition rough edges:**
   - grass grows on the mine floor and through the sinkhole floor
