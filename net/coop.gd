@@ -36,6 +36,11 @@ var creature_goal := Vector3.ZERO  # client: where the host last put the crash-s
 var creature_yaw := 0.0
 var pop_goal := {}                 # client: creature index -> [position, heading]
 var results := ""
+var crew_inv := {}                 # host: peer -> that player's expedition gear (for the crew save)
+var inv_clock := 5.0
+var sleeper_goal := {}             # client: nest Hollow index -> [position, heading]
+var glider_puppets: Array = []     # client: bodies drawn where the host's gliders are
+var door_seen := -1.0              # client: last door strength the host reported (shake when it drops)
 var test_down_at := -1.0           # --test-down=T (host): knock the first teammate down at time T
 var test_start_time := 0.0        # --start-time=T (host): start the clock at T (e.g. 40 for daylight)
 var test_skip_night := false       # --test-skip-night (host): jump to the pickup dawn once the radio is powered
@@ -71,6 +76,7 @@ func place_crew() -> void:
 			s.position = g.side * (2.4 * s.slot)
 			s.position.y = g.ground_surface_height(s.position)
 			s.avatar.position = s.position
+	built_fingerprint = g.world_fingerprint()
 	print("[coop] built the island; crew %s" % [by_peer.keys()])
 	if is_host:
 		_built(1)
@@ -102,7 +108,8 @@ func _try_go() -> void:
 func _rpc_go() -> void:
 	print("[coop] go")
 	g.started = true
-	g.time = test_start_time
+	if not Net.match_params.has("save"):
+		g.time = test_start_time
 	g.show_message("Stay low until first light. C to crouch.\nClick to take the mouse. Esc gives it back; the island doesn't pause.", 6.0)
 
 func survivor_name(peer: int) -> String:
@@ -228,11 +235,27 @@ func _physics_process(delta: float) -> void:
 				break
 	if is_host and test_skip_night and g.powered and g.time < g.NIGHT:
 		g.time = g.NIGHT + 1.0
+	if is_host and test_skip_night and g.story != null and g.story.lit and not g.story.ship_ready:
+		# Expedition test: jump into the night the lamp draws, then on to the dawn that brings the ship.
+		if not g.story.saw_night_lit and not g.night_active():
+			g.time = g.DAY + 1.0
+		elif g.story.saw_night_lit and g.night_active():
+			g.time = g.FIRST_DAWN + 1.0
+	if g.story != null:
+		inv_clock -= delta
+		if inv_clock <= 0.0:
+			inv_clock = 5.0
+			send_inventory()
 	if is_host and not g.ended:
 		snap_clock -= delta
 		if snap_clock <= 0.0:
 			snap_clock = SNAP_RATE
 			_rpc_snap.rpc(snapshot())
+		if g.story != null:
+			story_clock -= delta
+			if story_clock <= 0.0:
+				story_clock = STORY_RATE
+				_rpc_story.rpc(story_snapshot())
 	step_revive(delta)
 
 func _process(delta: float) -> void:
@@ -249,6 +272,26 @@ func _process(delta: float) -> void:
 			var goal: Array = pop_goal[i]
 			c.body.position = c.body.position.lerp(goal[0], k)
 			c.body.rotation.y = lerp_angle(c.body.rotation.y, goal[1], k)
+		if g.story != null:
+			for i in sleeper_goal:
+				var body: Node3D = g.story.sleepers[i].body
+				body.position = body.position.lerp(sleeper_goal[i][0], k)
+				body.rotation.y = lerp_angle(body.rotation.y, sleeper_goal[i][1], k)
+			for gl in glider_puppets:
+				gl.flap += delta * 9.0
+				for w in gl.wings:
+					w[0].rotation.z = w[1] * sin(gl.flap) * 0.7
+
+# Animation clips by number, so snapshots stay inside one network packet.
+const CLIPS := ["", "idle", "walk", "run", "scan", "listen", "pounce", "howl", "climb", "break_door", "kill", "dormant", "wake",
+	"flinch", "spore_burst", "root_snare", "look_around", "sleep", "charge", "ram_warning", "ram", "stun", "swipe", "smash"]
+const KINDS := ["Hollow", "Veilcap", "Thornback"]
+const STORY_RATE := 0.2
+var story_clock := 0.0
+var built_fingerprint := 0         # the island as built, before anything moves (smoke test)
+
+static func clip_id(clip: String) -> int:
+	return maxi(CLIPS.find(clip), 0)
 
 const FLAGS := ["crouched", "light", "spores", "wading", "noisy", "climbing", "leafy", "foliage", "carrying", "invisible"]
 
@@ -282,14 +325,95 @@ func _rpc_state(data: Array) -> void:
 
 # Host -> clients: the clock and every creature a survivor could see.
 func snapshot() -> Array:
-	var pop: Array = []
+	var pop := PackedFloat32Array()      # index, x, y, z, heading per creature in sight
+	var looks := PackedByteArray()       # clip id, kind id per creature
 	for i in g.population.list.size():
 		var c = g.population.list[i]
 		if c.body.visible:
-			pop.append([i, c.body.position, c.body.rotation.y, c.clip])
-	var crash: Array = [g.creature.visible, g.creature.position, g.creature.rotation.y, g.creature_anim.current_animation]
+			pop.append_array([i, c.body.position.x, c.body.position.y, c.body.position.z, c.body.rotation.y])
+			looks.append(clip_id(c.clip))
+			looks.append(maxi(KINDS.find(c.kind), 0))
+	var crash: Array = [g.creature.visible, g.creature.position, g.creature.rotation.y, clip_id(g.creature_anim.current_animation)]
 	var hunted: int = g.hunted.peer if g.hunted != null else 0
-	return [g.time, crash, pop, hunted, g.detection, g.chase]
+	return [g.time, crash, pop, looks, hunted, g.detection, g.chase]
+
+func story_snapshot() -> Array:
+	var st = g.story
+	if st == null:
+		return []
+	var nest: Array = []
+	for sl in st.sleepers:
+		nest.append([sl.body.position, sl.body.rotation.y, clip_id(sl.anim.current_animation)])
+	var water: Array = []
+	for sk in st.threats.stalkers:
+		water.append([sk.body.visible, sk.body.position, sk.body.rotation.y, sk.state])
+	var wings: Array = []
+	for gl in st.threats.gliders:
+		wings.append([gl.body.position, gl.body.rotation.y])
+	var giant: Array = []
+	if not st.threats.lowlight.is_empty():
+		giant = [st.threats.lowlight.body.position, st.threats.lowlight.body.rotation.y, clip_id(st.threats.lowlight.anim.current_animation)]
+	return [st.threats.alert, st.door_hp, st.stir, nest, water, wings, giant]
+
+func apply_story_snapshot(data: Array) -> void:
+	var st = g.story
+	if st == null or data.size() < 7:
+		return
+	st.threats.alert = data[0]
+	var hp: float = data[1]
+	if door_seen >= 0.0 and hp < door_seen - 0.01 and st.inside_lighthouse(g.player.position):
+		g.shake = maxf(g.shake, 0.2)
+	door_seen = hp
+	st.door_hp = hp
+	st.stir = data[2]
+	var nest: Array = data[3]
+	for i in mini(nest.size(), st.sleepers.size()):
+		var sl = st.sleepers[i]
+		sleeper_goal[i] = [nest[i][0], nest[i][1]]
+		var clip: String = CLIPS[int(nest[i][2])]
+		if clip != "" and sl.anim.current_animation != clip and sl.anim.has_animation(clip):
+			sl.anim.play(clip, 0.25)
+	var water: Array = data[4]
+	for i in mini(water.size(), st.threats.stalkers.size()):
+		var sk = st.threats.stalkers[i]
+		sk.body.visible = water[i][0]
+		sk.body.position = sk.body.position.lerp(water[i][1], 0.5)
+		sk.body.rotation.y = water[i][2]
+		sk.state = water[i][3]
+	var wings: Array = data[5]
+	while glider_puppets.size() < wings.size():
+		glider_puppets.append(st.threats.make_glider(wings[glider_puppets.size()][0]))
+	while glider_puppets.size() > wings.size():
+		glider_puppets.pop_back().body.queue_free()
+	for i in wings.size():
+		glider_puppets[i].body.position = glider_puppets[i].body.position.lerp(wings[i][0], 0.6)
+		glider_puppets[i].body.rotation.y = wings[i][1]
+	st.threats.gliders = glider_puppets
+	var giant: Array = data[6]
+	if giant.is_empty():
+		if not st.threats.lowlight.is_empty():
+			st.threats.lowlight.body.queue_free()
+			st.threats.lowlight = {}
+	else:
+		if st.threats.lowlight.is_empty():
+			var body: Node3D = preload("res://creatures/Hollow.scn").instantiate()
+			g.add_child(body)
+			body.scale = Vector3.ONE * 3.2
+			body.position = giant[0]
+			var anim := AnimationPlayer.new()
+			body.add_child(anim)
+			anim.add_animation_library("", preload("res://creatures/Hollow_anims.res"))
+			st.threats.lowlight = {"body": body, "anim": anim}
+		var lb: Node3D = st.threats.lowlight.body
+		lb.position = lb.position.lerp(giant[0], 0.5)
+		lb.rotation.y = giant[1]
+		var lclip: String = CLIPS[int(giant[2])]
+		var lanim: AnimationPlayer = st.threats.lowlight.anim
+		if lclip != "" and lanim.current_animation != lclip and lanim.has_animation(lclip):
+			lanim.play(lclip, 0.3)
+		var d: float = lb.position.distance_to(g.player.position)
+		if d < 45.0:
+			g.shake = maxf(g.shake, 0.2 * (1.0 - d / 45.0))
 
 @rpc("authority", "unreliable_ordered")
 func _rpc_snap(data: Array) -> void:
@@ -306,21 +430,27 @@ func _rpc_snap(data: Array) -> void:
 	creature_yaw = crash[2]
 	if not was_visible:
 		g.creature.position = creature_goal
-	var clip: String = crash[3]
+	var clip: String = CLIPS[int(crash[3])]
 	if clip != "" and g.creature_anim.current_animation != clip and g.creature_anim.has_animation(clip):
 		g.creature_anim.play(clip, 0.25)
 	var seen := {}
-	for entry in data[2]:
-		var i: int = entry[0]
-		if i < 0 or i >= g.population.list.size():
+	var pop: PackedFloat32Array = data[2]
+	var looks: PackedByteArray = data[3]
+	for n in pop.size() / 5:
+		var i := int(pop[n * 5])
+		if i < 0 or i > 400:
 			continue
+		var at := Vector3(pop[n * 5 + 1], pop[n * 5 + 2], pop[n * 5 + 3])
+		while i >= g.population.list.size():   # a hunter the host spawned mid-run
+			var spawned = g.population.add(KINDS[looks[n * 2 + 1]] if g.population.list.size() == i else "Hollow", at, 1)
+			spawned.body.visible = false
 		seen[i] = true
 		var c = g.population.list[i]
 		if not c.body.visible:
 			c.body.visible = true
-			c.body.position = entry[1]
-		pop_goal[i] = [entry[1], entry[2]]
-		var pclip: String = entry[3]
+			c.body.position = at
+		pop_goal[i] = [at, pop[n * 5 + 4]]
+		var pclip: String = CLIPS[looks[n * 2]]
 		if pclip != "" and (c.clip != pclip or not c.anim.is_playing()) and c.anim.has_animation(pclip):
 			c.clip = pclip
 			c.anim.play(pclip, 0.25)
@@ -328,10 +458,14 @@ func _rpc_snap(data: Array) -> void:
 		if not seen.has(i):
 			pop_goal.erase(i)
 			g.population.list[i].body.visible = false
-	hunted_peer = data[3]
+	hunted_peer = data[4]
 	var mine: bool = hunted_peer == g.me.peer
-	g.detection = data[4] if mine else 0.0
-	g.chase = data[5] if mine else false
+	g.detection = data[5] if mine else 0.0
+	g.chase = data[6] if mine else false
+
+@rpc("authority", "unreliable_ordered")
+func _rpc_story(data: Array) -> void:
+	apply_story_snapshot(data)
 
 # ------------------------------------------------------------------ requests and world events
 
@@ -388,6 +522,43 @@ func handle_request(peer: int, kind: String, args: Array) -> void:
 				world_event("revive", [t.peer, peer])
 		"screen", "platform":
 			world_event(kind, args + [peer])
+		"lose":
+			if not s.down:
+				down(s, null, null, "", str(args[0]))
+		"take":
+			var i: int = args[0]
+			if g.story != null and i >= 0 and i < g.story.pickups.size() and not g.story.pickups[i].taken and not s.down:
+				world_event("take", [i, peer])
+		"install":
+			if g.story != null and not args[0].is_empty():
+				world_event("install", [args[0], peer])
+		"light":
+			if g.story != null and g.story.installed.size() == 3 and not g.story.lit:
+				world_event("light", [])
+		"lh_door":
+			if g.story != null:
+				world_event("lh_door", [bool(args[0]), g.story.door_broken, g.story.door_hp])
+		"lh_reinforce":
+			if g.story != null and not g.story.door_broken:
+				world_event("lh_door", [g.story.door_closed, false, minf(g.story.door_hp + 40.0, g.story.DOOR_MAX), peer])
+		"rest":
+			if g.story != null:
+				g.story.save_game()
+				tell(s, "You rest a moment. The host saved the crew's expedition (day %d)." % g.story.day, 3.0)
+				if s.local:
+					g.show_message("You rest a moment. The crew's expedition is saved (day %d)." % g.story.day, 3.0)
+		"board":
+			if g.story != null and g.story.ship_ready and not s.escaped and not s.down:
+				world_event("escaped", [peer])
+				check_end()
+		"flare":
+			if g.story != null:
+				g.story.threats.flare_effect(args[0])
+				world_event("flare", [args[0]])
+		"glowstick":
+			world_event("glowstick", [args[0]])
+		"inv":
+			crew_inv[peer] = args[0]
 
 func world_event(kind: String, args: Array) -> void:
 	if is_host:
@@ -399,7 +570,7 @@ func _rpc_event(kind: String, args: Array) -> void:
 
 func apply_event(kind: String, args: Array) -> void:
 	var local: int = g.me.peer
-	if kind in ["battery", "power", "down", "revive", "escaped", "left", "end"]:
+	if kind in ["battery", "power", "down", "revive", "escaped", "left", "end", "take", "install", "light", "ship", "day"]:
 		print("[coop] %s %s" % [kind, args])
 	match kind:
 		"wood":
@@ -440,7 +611,7 @@ func apply_event(kind: String, args: Array) -> void:
 				g.crouched = true
 				g.climb_path.clear()
 				g.light.visible = false
-				g.show_message("A %s caught you. You're down.\nStay still. A teammate can help you up." % str(args[1]), 6.0)
+				g.show_message("%s You're down.\nStay still. A teammate can help you up." % str(args[1]), 6.0)
 			else:
 				g.show_message("%s is down! Hold E beside them to help them up." % s.name, 5.0)
 		"revive":
@@ -474,6 +645,44 @@ func apply_event(kind: String, args: Array) -> void:
 		"platform":
 			if int(args[2]) != local:
 				g.make_platform(args[0], int(args[1]))
+		"msg":
+			g.show_message(str(args[0]), float(args[1]))
+		"take":
+			var pick: Dictionary = g.story.pickups[int(args[0])]
+			g.story.apply_take(pick, int(args[1]) == local, int(args[1]))
+			if int(args[1]) == local:
+				send_inventory()
+		"install":
+			if int(args[1]) == local:
+				for part in args[0]:
+					g.story.items.erase(part)   # fitted: no longer carried (apply_install marks it found)
+			g.story.apply_install(args[0], int(args[1]))
+		"light":
+			g.story.apply_light()
+		"lh_door":
+			g.story.door_broken = bool(args[1])
+			g.story.door_hp = float(args[2])
+			g.story.set_door(bool(args[0]) and not g.story.door_broken)
+			if args.size() > 3 and int(args[3]) == local:
+				g.show_message("You nail a plank across the door (%d / %d)." % [roundi(g.story.door_hp), roundi(g.story.DOOR_MAX)], 2.0)
+			elif g.story.door_broken:
+				g.show_message("The door splinters inward!", 3.0)
+		"ship":
+			g.story.arrive_ship()
+		"day":
+			g.story.apply_day(args)
+		"rope":
+			if not is_host:
+				g.story.collapse_rope(int(args[0]))
+		"flare":
+			g.story.threats.flare_light(args[0])
+		"glowstick":
+			g.story.place_glowstick(args[0])
+		"untake":
+			var back: Dictionary = g.story.pickups[int(args[0])]
+			back.taken = false
+			back.node.show()
+			g.story.held_by.erase(back.item)
 		"end":
 			results = str(args[2])
 			Net.end_match()
@@ -482,11 +691,12 @@ func apply_event(kind: String, args: Array) -> void:
 # ------------------------------------------------------------------ downs, revives, the end
 
 # Host: a creature reached survivor s.
-func down(s, body: Node3D, anim: AnimationPlayer, kind: String) -> void:
+func down(s, body: Node3D, anim: AnimationPlayer, kind: String, reason := "") -> void:
 	if s.down or g.ended:
 		return
-	anim.speed_scale = 1.0
-	anim.play("kill", 0.1)
+	if anim != null and anim.has_animation("kill"):
+		anim.speed_scale = 1.0
+		anim.play("kill", 0.1)
 	if body == g.creature:
 		g.chase = false
 		g.detection = 0.0
@@ -500,8 +710,24 @@ func down(s, body: Node3D, anim: AnimationPlayer, kind: String) -> void:
 				g.population.end_chase(c, "patrol")
 	if battery_carrier == s.peer:
 		world_event("battery", [true, s.position, 0])
-	world_event("down", [s.peer, kind])
+	world_event("down", [s.peer, reason if reason != "" else "A %s caught you." % kind])
 	check_end()
+
+func send_inventory() -> void:
+	if g.story == null:
+		return
+	if is_host:
+		crew_inv[1] = g.story.inventory()
+	else:
+		request("inv", [g.story.inventory()])
+
+func crew_inventories() -> Dictionary:
+	crew_inv[g.me.peer] = g.story.inventory()
+	var out := {}
+	for peer in crew_inv:
+		if by_peer.has(peer):
+			out[by_peer[peer].name] = crew_inv[peer]
+	return out
 
 func tell(s, message: String, seconds: float) -> void:
 	if is_host and not s.local:
@@ -561,17 +787,18 @@ func check_end() -> void:
 	for s in g.survivors:
 		if s.escaped:
 			aboard += 1
+	var boat := "the ship" if g.story != null else "the rescue boat"
 	if aboard == 0:
-		end_run(false, "Nobody made it to the boat.")
+		end_run(false, "Nobody made it to %s." % boat)
 	elif aboard == g.survivors.size():
-		end_run(true, "The whole crew reached the rescue boat.")
+		end_run(true, ("The whole crew reached %s." % boat) + ("\n" + g.story.ending_text() if g.story != null else ""))
 	else:
-		end_run(true, "%d of %d reached the rescue boat." % [aboard, g.survivors.size()])
+		end_run(true, "%d of %d reached %s." % [aboard, g.survivors.size(), boat] + ("\n" + g.story.ending_text() if g.story != null else ""))
 
 func end_run(won: bool, reason: String) -> void:
 	var lines: Array = []
 	for s in g.survivors:
-		var fate := "aboard the boat" if s.escaped else ("down" if s.down else ("lost connection" if s.away else "left behind"))
+		var fate := ("aboard the ship" if g.story != null else "aboard the boat") if s.escaped else ("down" if s.down else ("lost connection" if s.away else "left behind"))
 		lines.append("%s: %s" % [s.name, fate])
 	world_event("end", [won, reason, "\n".join(lines)])
 
@@ -580,6 +807,11 @@ func _on_peer_left(peer: int) -> void:
 		return
 	if battery_carrier == peer:
 		world_event("battery", [true, by_peer[peer].position, 0])
+	if g.story != null:
+		for i in g.story.pickups.size():
+			var pick: Dictionary = g.story.pickups[i]
+			if pick.taken and pick.item in g.story.PARTS and g.story.held_by.get(pick.item, -1) == peer and not g.story.installed.has(pick.item):
+				world_event("untake", [i])
 	world_event("left", [peer])
 	if g.started:
 		check_end()

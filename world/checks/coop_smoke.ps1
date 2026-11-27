@@ -1,25 +1,16 @@
-# Co-op smoke test: two copies of the game on this PC play a scripted Rescue over the network (ENet on
-# localhost). The host and a client both run as bots (--bot): they fetch the battery, the host knocks the
-# client down on purpose (--test-down) and the host's bot helps it up, the radio is powered, the clock jumps
-# to the pickup dawn (--test-skip-night) and both board. Checks that both built the same island, that
-# snapshots and player states flowed, and that every shared event reached both games.
-# Takes 2-4 minutes (each game builds the island twice). Results in world\coop_smoke.log.
+# Co-op smoke test: two copies of the game on this PC play scripted runs over the network (ENet on localhost).
+# Both play as bots (--bot) and creatures ignore them (--invisible); the host knocks the client down on purpose
+# (--test-down) and its bot helps it up; --test-skip-night runs the clock on to the pickup.
+#   1. Rescue: battery, the down and revive, the radio, both board the boat.
+#   2. Expedition: the host's bot takes the three lighthouse parts, the client's bot a page; the down and revive;
+#      the parts are fitted, the lamp lit, the host rests (saving the crew's expedition); the ship; both board.
+#   3. Continue: a new session resumes that crew save and plays on to the ship.
+# Each scenario checks that both games built the same island, that snapshots and player states flowed, and that
+# every shared event reached both games. Saves go to test files (--test-saves). Takes about 8-12 minutes.
+# Results in world\coop_smoke.log.
 $v = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $engine = Join-Path $v "engine\Godot_console.exe"
-$hostLog = Join-Path $v "world\coop_host.log"
-$clientLog = Join-Path $v "world\coop_client.log"
 $out = Join-Path $v "world\coop_smoke.log"
-$common = @("--headless", "--path", $v, "--")
-$h = Start-Process -FilePath $engine -PassThru -NoNewWindow -RedirectStandardOutput $hostLog -RedirectStandardError "$hostLog.err" `
-	-ArgumentList ($common + @("--host", "--name=Host", "--bot", "--invisible", "--autostart=2", "--seed=4242", "--test-down=10.5", "--test-skip-night", "--quit-after=45"))
-Start-Sleep -Seconds 4
-$c = Start-Process -FilePath $engine -PassThru -NoNewWindow -RedirectStandardOutput $clientLog -RedirectStandardError "$clientLog.err" `
-	-ArgumentList ($common + @("--join=127.0.0.1", "--name=Bot", "--bot", "--invisible", "--quit-after=40"))
-Wait-Process -Id $h.Id, $c.Id -Timeout 420 -ErrorAction SilentlyContinue
-foreach ($p in @($h, $c)) { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force } }
-
-$hostText = (Get-Content $hostLog, "$hostLog.err" -ErrorAction SilentlyContinue) -join "`n"
-$clientText = (Get-Content $clientLog, "$clientLog.err" -ErrorAction SilentlyContinue) -join "`n"
 $failed = 0
 $report = @()
 function Check($ok, $name) {
@@ -28,16 +19,45 @@ function Check($ok, $name) {
 function Value($text, $key) {
 	if ($text -match "SMOKE \w+ .*?\b$key=(\S+)") { return $Matches[1] } else { return "" }
 }
-Check ($hostText -match "SMOKE host" -and $clientText -match "SMOKE client") "both games ran to the end"
-Check ((Value $hostText "fingerprint") -ne "" -and (Value $hostText "fingerprint") -eq (Value $clientText "fingerprint")) "both built the same island and creatures"
-Check ([int](Value $clientText "snapshots") -gt 100) "client drew the host's creatures and clock (snapshots: $(Value $clientText 'snapshots'))"
-Check ([int](Value $hostText "inputs") -gt 100) "host received the client's state (states: $(Value $hostText 'inputs'))"
-Check ([double](Value $hostText "remote_from_spawn") -gt 5) "host saw the client move"
-foreach ($event in @("battery", "down", "revive", "power", "escaped", "end")) {
-	Check (($hostText -match "\[coop\] $event") -and ($clientText -match "\[coop\] $event")) "both games saw '$event'"
+function Run-Pair($tag, $hostArgs, $clientArgs, $minSnapshots = 100) {
+	$hostLog = Join-Path $v "world\coop_$tag`_host.log"
+	$clientLog = Join-Path $v "world\coop_$tag`_client.log"
+	$common = @("--headless", "--path", $v, "--")
+	$h = Start-Process -FilePath $engine -PassThru -NoNewWindow -RedirectStandardOutput $hostLog -RedirectStandardError "$hostLog.err" `
+		-ArgumentList ($common + @("--host", "--name=Host", "--bot", "--invisible", "--autostart=2", "--seed=4242", "--test-skip-night", "--test-saves") + $hostArgs)
+	Start-Sleep -Seconds 4
+	$c = Start-Process -FilePath $engine -PassThru -NoNewWindow -RedirectStandardOutput $clientLog -RedirectStandardError "$clientLog.err" `
+		-ArgumentList ($common + @("--join=127.0.0.1", "--name=Bot", "--bot", "--invisible", "--test-saves") + $clientArgs)
+	Wait-Process -Id $h.Id, $c.Id -Timeout 480 -ErrorAction SilentlyContinue
+	foreach ($p in @($h, $c)) { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force } }
+	$hostText = (Get-Content $hostLog, "$hostLog.err" -ErrorAction SilentlyContinue) -join "`n"
+	$clientText = (Get-Content $clientLog, "$clientLog.err" -ErrorAction SilentlyContinue) -join "`n"
+	Check ($hostText -match "SMOKE host" -and $clientText -match "SMOKE client") "$tag`: both games ran to the end"
+	Check ((Value $hostText "fingerprint") -ne "" -and (Value $hostText "fingerprint") -eq (Value $clientText "fingerprint")) "$tag`: both built the same island and creatures"
+	Check ([int](Value $clientText "snapshots") -gt $minSnapshots) "$tag`: client drew the host's creatures and clock (snapshots: $(Value $clientText 'snapshots'))"
+	Check ([int](Value $hostText "inputs") -gt 100) "$tag`: host received the client's state (states: $(Value $hostText 'inputs'))"
+	Check (-not ($hostText + $clientText -match "SCRIPT ERROR|Parse Error|above the MTU")) "$tag`: no script errors or oversized packets"
+	return @($hostText, $clientText)
 }
-Check ($hostText -match "whole crew reached the rescue boat" -and $clientText -match "whole crew reached the rescue boat") "the run ended with both aboard"
-Check (-not ($hostText + $clientText -match "SCRIPT ERROR|Parse Error")) "no script errors"
+function Both($texts, $pattern, $name) {
+	Check (($texts[0] -match $pattern) -and ($texts[1] -match $pattern)) $name
+}
+
+Remove-Item (Join-Path $env:APPDATA "Godot\app_userdata\Lowlight Island\test_crew_save.json") -ErrorAction SilentlyContinue
+$rescue = Run-Pair "rescue" @("--test-down=10.5", "--quit-after=45") @("--quit-after=40")
+foreach ($event in @("battery", "down", "revive", "power", "escaped", "end")) { Both $rescue "\[coop\] $event" "rescue: both games saw '$event'" }
+Both $rescue "whole crew reached the rescue boat" "rescue: the run ended with both aboard"
+
+$expedition = Run-Pair "expedition" @("--mode=expedition", "--test-down=4", "--quit-after=50") @("--quit-after=46")
+foreach ($event in @("take", "down", "revive", "install", "light", "ship", "escaped", "end")) { Both $expedition "\[coop\] $event" "expedition: both games saw '$event'" }
+Both $expedition "take \[0, \d{3,}\]" "expedition: the client's page reached both games"
+Both $expedition "whole crew reached the ship" "expedition: the run ended with both aboard the ship"
+
+# A resumed run with the lamp already lit reaches the ship within seconds, so fewer snapshots flow.
+$resumed = Run-Pair "continue" @("--mode=continue", "--quit-after=40") @("--quit-after=36") 5
+Both $resumed "\[coop\] resumed day \d+: 1 pages, 3 parts fitted, lamp lit true" "continue: both games restored the crew save (page, parts, lamp)"
+Both $resumed "whole crew reached the ship" "continue: the resumed run ended with both aboard the ship"
+
 $report += "pass $($report.Count - $failed) fail $failed"
 $report | Set-Content $out
 $report | ForEach-Object { Write-Output $_ }

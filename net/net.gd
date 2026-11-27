@@ -25,6 +25,7 @@ var forced_seed := -1           # --seed=N replays an island on purpose
 var min_players := 2            # --autostart / tests can lower this
 var last_address := "127.0.0.1"
 var player_name := ""
+var last_mode := "rescue"       # the host's R rematch plays the same mode
 var _pending_name := ""
 
 func _ready() -> void:
@@ -92,7 +93,8 @@ func local_addresses() -> Array:
 
 # ------------------------------------------------------------------ host side
 
-func start_match(mode := "rescue") -> void:
+# mode: "rescue" or "expedition". save: a crew expedition save to continue (story/expedition.gd save_crew).
+func start_match(mode := "rescue", save := {}) -> void:
 	if not is_host:
 		return
 	if roster.size() < min_players:
@@ -102,7 +104,13 @@ func start_match(mode := "rescue") -> void:
 		if roster[id].get("away", false):
 			roster.erase(id)
 	var seed_value := forced_seed if forced_seed >= 0 else randi() % 1000000000
-	_begin_match.rpc({"seed": seed_value, "mode": mode, "roster": roster.duplicate(true)})
+	var params := {"seed": seed_value, "mode": mode, "roster": roster.duplicate(true)}
+	if not save.is_empty():
+		params["seed"] = int(save["seed"])
+		params["mode"] = "expedition"
+		params["save"] = save
+	last_mode = params["mode"]
+	_begin_match.rpc(params)
 
 func _on_peer_connected(id: int) -> void:
 	if multiplayer.is_server():

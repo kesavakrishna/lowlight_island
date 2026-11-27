@@ -88,10 +88,13 @@ func roll(day: int) -> void:
 		storm_start = rng.randf_range(g.FIRST_DAWN+20.0, 110.0)
 		storm_end = storm_start+rng.randf_range(70.0, 110.0)
 		landslide = rng.randf() < 0.5
-	if day > 1:
-		var forecast := {"storm": "Dark clouds are building. A storm is coming.", "fog": "A thick fog hangs over the island.", "clear": ""}
-		if forecast[today] != "":
-			g.show_message(forecast[today], 4.0)
+	forecast()
+
+func forecast() -> void:
+	if s.day > 1:
+		var words := {"storm": "Dark clouds are building. A storm is coming.", "fog": "A thick fog hangs over the island.", "clear": ""}
+		if words[today] != "":
+			g.show_message(words[today], 4.0)
 
 func force_storm() -> void:  # tests
 	today = "storm"
@@ -134,14 +137,16 @@ func step(delta: float) -> void:
 		if lightning_timer <= 0.0:
 			lightning_timer = rng.randf_range(5.0, 14.0)
 			g.flash = 1.0
-	if storm_on and exposed() and not g.test_invisible:
+	var hurtable: bool = not (g.me.down or g.me.escaped)
+	if storm_on and exposed() and not g.test_invisible and hurtable:
 		if strike_warning < 0.0:
 			strike_warning = 10.0
 			g.show_message("Your hair stands on end. Lightning! Get off the high ground or under cover!", 4.0)
 		strike_warning -= delta
 		if strike_warning <= 0.0:
 			g.flash = 1.0
-			g.finish(false, "Lightning struck you on the exposed heights.")
+			strike_warning = -1.0
+			g.lose("Lightning struck you on the exposed heights.")
 			return
 	else:
 		strike_warning = -1.0
@@ -152,7 +157,7 @@ func step(delta: float) -> void:
 		pool.position.y = move_toward(pool.position.y, pool_y+(1.3 if flooding else 0.0), delta*0.25)
 	if flooding and not was_flooding and in_gorge():
 		g.show_message("The river is rising fast! Climb out of the gorge!", 4.0)
-	if flooding and in_gorge() and not g.test_invisible:
+	if flooding and in_gorge() and not g.test_invisible and hurtable:
 		if flood_warning < 0.0:
 			flood_warning = 8.0
 		flood_warning -= delta
@@ -162,7 +167,7 @@ func step(delta: float) -> void:
 	else:
 		flood_warning = -1.0
 	# A landslide buries one rope climb.
-	if storm_on and landslide and storm_time > 60.0:
+	if storm_on and landslide and storm_time > 60.0 and s.host():
 		landslide = false
 		s.collapse_rope()
 	# Tides: two a day, half a metre either way.

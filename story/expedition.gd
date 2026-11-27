@@ -95,6 +95,9 @@ var collapsed: Array[int] = []         # rope climbs buried by landslides
 static var save_path := SAVE_PATH     # tests point these elsewhere so a real save is never touched
 static var lore_path := LORE_PATH
 var pending := {}                      # save data to restore once the island is built
+var held_by := {}                      # co-op: item id -> peer carrying it (parts show as found for the whole crew)
+const CREW_SAVE_PATH := "user://expedition_crew_save.json"
+static var crew_save_path := CREW_SAVE_PATH
 var threats = preload("res://story/threats.gd").new()
 var weather = preload("res://story/weather.gd").new()
 var sites = preload("res://story/sites.gd").new()
@@ -111,6 +114,17 @@ var journal := PanelContainer.new()
 var journal_text := Label.new()
 
 # ---- planning (before the forest grows) ---------------------------------------------------------
+
+# Co-op: the host runs the shared story (threats, the nest, days, weather rolls); every game runs its own
+# player's breath, falls, injuries and gear. Solo play is host-only by definition.
+func host() -> bool:
+	return g.coop == null or g.coop.is_host
+
+func coop() -> bool:
+	return g.coop != null
+
+func has_part(part: String) -> bool:
+	return items.has(part) or held_by.has(part)
 
 func plan() -> void:
 	rng.seed = int(g.world_seed)*92821+5
@@ -661,6 +675,8 @@ func break_door() -> void:
 	door_hp = 0.0
 	set_door(false)
 	g.show_message("The door splinters inward!", 3.0)
+	if coop() and host():
+		g.coop.world_event("lh_door", [false, true, 0.0])
 
 # A storm landslide buries one rope climb for good.
 func collapse_rope(index := -1, quiet := false) -> void:
@@ -673,20 +689,24 @@ func collapse_rope(index := -1, quiet := false) -> void:
 	if index < 0 or collapsed.has(index):
 		index = intact[rng.randi()%intact.size()]
 	collapsed.append(index)
+	if coop() and host() and not quiet:
+		g.coop.world_event("rope", [index])
 	var r: Array = ropes[index]
 	if r.size() > 3:
 		for node in r[3]:
 			node.hide()
 	var rock: ArrayMesh = g.rock_mesh()
+	var fall := RandomNumberGenerator.new()   # seeded per rope, so every co-op game piles the same rocks
+	fall.seed = int(g.world_seed)*613+index
 	for k in range(5):
-		var p: Vector3 = ground(r[0]+Vector3(rng.randf_range(-2.2, 2.2), 0, rng.randf_range(-2.2, 2.2)))
-		g.solid_rock(rock, p+Vector3.UP*0.4, Vector3.ONE*rng.randf_range(1.2, 2.0))
+		var p: Vector3 = ground(r[0]+Vector3(fall.randf_range(-2.2, 2.2), 0, fall.randf_range(-2.2, 2.2)))
+		g.solid_rock(rock, p+Vector3.UP*0.4, Vector3.ONE*fall.randf_range(1.2, 2.0))
 	if not quiet:
 		g.show_message("Somewhere a cliff gives way. One of the rope climbs is buried.", 4.0)
 
 func injure(message: String) -> void:
 	if injured:
-		g.finish(false, message+" Already hurt, you can't go on.")
+		g.lose(message+" Already hurt, you can't go on.")
 		return
 	injured = true
 	g.show_message(message+"\nYou're injured. H to bandage.", 4.0)
@@ -706,7 +726,14 @@ func drop_glowstick() -> void:
 		g.show_message("No glow sticks.", 1.5)
 		return
 	glowsticks -= 1
-	var stick := item_node(g.player.position, Vector3(0.05, 0.22, 0.05), Color("7cff9a"), true)
+	if coop():
+		g.coop.request("glowstick", [g.player.position])
+		g.coop.send_inventory()
+		return
+	place_glowstick(g.player.position)
+
+func place_glowstick(at: Vector3) -> void:
+	var stick := item_node(at, Vector3(0.05, 0.22, 0.05), Color("7cff9a"), true)
 	var light := OmniLight3D.new()
 	stick.add_child(light)
 	light.position.y = 0.3
@@ -1068,40 +1095,89 @@ func interact(key: String) -> void:
 				g.climb_path = down
 			g.perch = null
 		"install":
-			for part in held_parts():
-				installed[part] = true
-			g.show_message("Fitted. " + ("The lamp is ready to light." if installed.size() == 3 else "%d of 3 parts in place." % installed.size()), 4.0)
+			if coop():
+				g.coop.request("install", [held_parts()])
+				return
+			apply_install(held_parts(), g.me.peer)
 		"light":
-			lit = true
-			saw_night_lit = g.night_active()
-			lamp_light.show()
-			beam.show()
-			flare.show()
-			g.creature_howl(lighthouse+sea_dir*-40.0)
-			g.show_message("The lamp blazes out over the sea.\nEverything on the island saw that. Get inside, close the door, hold on until dawn.", 6.0)
-		"lh_open": set_door(false)
-		"lh_close": set_door(true)
+			if coop():
+				g.coop.request("light")
+				return
+			apply_light()
+		"lh_open":
+			if coop():
+				g.coop.request("lh_door", [false, door_broken, door_hp])
+				return
+			set_door(false)
+		"lh_close":
+			if coop():
+				g.coop.request("lh_door", [true, door_broken, door_hp])
+				return
+			set_door(true)
 		"lh_reinforce":
 			g.wood -= 1
+			if coop():
+				g.coop.request("lh_reinforce")
+				return
 			door_hp = minf(door_hp+40.0, DOOR_MAX)
 			g.show_message("You nail a plank across the door (%d / %d)." % [roundi(door_hp), roundi(DOOR_MAX)], 2.0)
 		"rest":
+			if coop():
+				g.coop.request("rest")
+				return
 			save_game()
 			g.show_message("You rest a moment. Expedition saved (day %d)." % day, 3.0)
 		"board":
-			if pages.size() >= PAGES.size():
-				g.finish(true, "The ship saw the light. You escaped on day %d.\nYou carry every page: the keeper took a boat past the islets and never came back. Now someone knows." % day)
-			else:
-				g.finish(true, "The ship saw the light. You escaped Lowlight Island on day %d.\n(%d of %d pages found. The keeper's story is not finished.)" % [day, pages.size(), PAGES.size()])
+			if coop():
+				g.coop.request("board")
+				return
+			g.finish(true, ending_text())
 		_:
 			sites.interact(key)
+
+func ending_text() -> String:
+	if pages.size() >= PAGES.size():
+		return "The ship saw the light. You escaped on day %d.\nYou carry every page: the keeper took a boat past the islets and never came back. Now someone knows." % day
+	return "The ship saw the light. You escaped Lowlight Island on day %d.\n(%d of %d pages found. The keeper's story is not finished.)" % [day, pages.size(), PAGES.size()]
+
+func apply_install(parts: Array, by: int) -> void:
+	for part in parts:
+		installed[part] = true
+		items[part] = true
+		held_by.erase(part)
+	var who: String = "" if by == g.me.peer or not coop() else g.coop.survivor_name(by) + " fitted a part. "
+	g.show_message(who + "Fitted. " + ("The lamp is ready to light." if installed.size() == 3 else "%d of 3 parts in place." % installed.size()), 4.0)
+
+func apply_light() -> void:
+	lit = true
+	saw_night_lit = g.night_active()
+	lamp_light.show()
+	beam.show()
+	flare.show()
+	if host():
+		g.creature_howl(lighthouse+sea_dir*-40.0)
+	g.show_message("The lamp blazes out over the sea.\nEverything on the island saw that. Get inside, close the door, hold on until dawn.", 6.0)
 
 func take(p: Dictionary) -> void:
 	if p.is_empty():
 		return
+	if coop():
+		g.coop.request("take", [pickups.find(p)])
+		return
+	apply_take(p, true)
+
+# A pickup is taken: everyone hides it and shares any page; only the taker gets the item.
+func apply_take(p: Dictionary, mine: bool, by := 0) -> void:
 	p.taken = true
 	p.node.hide()
-	if p.item != "":
+	if p.item != "" and not mine:
+		held_by[p.item] = by
+		if p.item in PARTS:
+			g.show_message("%s has %s." % [g.coop.survivor_name(by), PART_NAMES[p.item]], 3.0)
+		if p.item == "core":
+			for s in sleepers:
+				s.stir = maxf(s.stir, 0.45)
+	if p.item != "" and mine:
 		var named := {"core": "the Power Core", "lens": "the Lens", "fuel": "the fuel can", "mask": "the diving mask",
 			"grapple": "the rope and grapple", "binoculars": "the binoculars (hold Z)", "flaregun": "the flare gun and 3 flares (1 to fire)",
 			"decoys": "two decoys", "bandages2": "two bandages (H)", "bandage": "a bandage (H)", "planks": "six planks",
@@ -1118,10 +1194,13 @@ func take(p: Dictionary) -> void:
 		if p.item == "core":
 			for s in sleepers:   # lifting it off the crate makes a noise
 				s.stir = maxf(s.stir, 0.45)
-	if p.page >= 0:
+	if p.page >= 0 and not pages.has(p.page):
 		pages.append(p.page)
 		remember(p.page)
-		show_journal(p.page)
+		if mine:
+			show_journal(p.page)
+		else:
+			g.show_message("%s found a page: \"%s\". J to read it." % [g.coop.survivor_name(by), PAGES[p.page][0]], 3.5)
 
 func show_journal(page := -1) -> void:
 	var remembered := remembered_pages().filter(func(i: int) -> bool: return not pages.has(i))
@@ -1170,7 +1249,96 @@ static func read_save(path := "") -> Dictionary:
 func v3(a: Array) -> Vector3:
 	return Vector3(a[0], a[1], a[2])
 
+func inventory() -> Dictionary:
+	var p: Vector3 = g.player.position
+	return {"items": items.keys().filter(func(i: String) -> bool: return not installed.has(i)), "wood": g.wood, "decoys": g.decoys,
+		"flares": flares, "bandages": bandages, "glowsticks": glowsticks, "injured": injured, "player": [p.x, p.y, p.z]}
+
+func set_inventory(inv: Dictionary) -> void:
+	for item in inv.get("items", []):
+		items[item] = true
+	g.wood = int(inv.get("wood", g.wood))
+	g.decoys = int(inv.get("decoys", g.decoys))
+	flares = int(inv.get("flares", flares))
+	bandages = int(inv.get("bandages", bandages))
+	glowsticks = int(inv.get("glowsticks", glowsticks))
+	injured = bool(inv.get("injured", false))
+	if inv.has("player"):
+		g.player.position = v3(inv.player)+Vector3.UP*0.1
+		g.player.velocity = Vector3.ZERO
+
+# Co-op (host): the shared story plus every player's gear, keyed by name, so a crew can continue later.
+func save_crew() -> void:
+	var data := {"seed": g.world_seed, "day": day, "time": g.time, "installed": installed.keys(), "pages": pages, "lit": lit,
+		"saw_night_lit": saw_night_lit, "ship_ready": ship_ready, "held_by": {},
+		"taken": pickups.filter(func(x: Dictionary) -> bool: return x.taken).map(func(x: Dictionary) -> String: return x.id),
+		"alert": threats.alert, "door_closed": door_closed, "door_broken": door_broken, "door_hp": door_hp, "collapsed": collapsed,
+		"today": weather.today, "tonight": weather.tonight, "storm_start": weather.storm_start, "storm_end": weather.storm_end,
+		"landslide": weather.landslide, "crew": g.coop.crew_inventories()}
+	var file := FileAccess.open(crew_save_path, FileAccess.WRITE)
+	if file != null:
+		file.store_string(JSON.stringify(data))
+
+static func read_crew_save() -> Dictionary:
+	if not FileAccess.file_exists(crew_save_path):
+		return {}
+	var data = JSON.parse_string(FileAccess.get_file_as_string(crew_save_path))
+	return data if data is Dictionary else {}
+
+# Co-op: every game restores the shared story, then its own player's gear (by name).
+func restore_crew(data: Dictionary) -> void:
+	day = int(data.day)
+	g.time = float(data.time)
+	for part in data.installed:
+		installed[part] = true
+		items[part] = true
+	pages.clear()
+	for page in data.pages:
+		pages.append(int(page))
+	for x in pickups:
+		if data.taken.has(x.id):
+			x.taken = true
+			x.node.hide()
+	threats.alert = float(data.alert)
+	door_hp = float(data.door_hp)
+	door_broken = bool(data.door_broken)
+	set_door(bool(data.door_closed) and not door_broken)
+	for i in data.collapsed:
+		collapse_rope(int(i), true)
+	weather.today = data.today
+	weather.tonight = data.tonight
+	weather.storm_start = float(data.storm_start)
+	weather.storm_end = float(data.storm_end)
+	weather.landslide = bool(data.landslide)
+	flashes_done = true
+	intro = 99.0
+	if bool(data.lit):
+		lit = true
+		lamp_light.show()
+		beam.show()
+		flare.show()
+	saw_night_lit = bool(data.saw_night_lit)
+	if bool(data.ship_ready):
+		ship_ready = true
+		build_ship()
+	var crew: Dictionary = data.get("crew", {})
+	for name in crew:
+		for item in crew[name].get("items", []):
+			if item in PARTS and name != g.me.name:
+				for sv in g.survivors:
+					if sv.name == name:
+						held_by[item] = sv.peer
+	if crew.has(g.me.name):
+		set_inventory(crew[g.me.name])
+	last_player = g.player.position
+	g.show_message("The crew's expedition resumes: day %d." % day, 4.0)
+	print("[coop] resumed day %d: %d pages, %d parts fitted, lamp lit %s" % [day, pages.size(), installed.size(), lit])
+
 func save_game() -> void:
+	if coop():
+		if host():
+			save_crew()
+		return
 	var p: Vector3 = g.player.position
 	var data := {
 		"seed": g.world_seed, "day": day, "time": g.time, "player": [p.x, p.y, p.z], "facing": g.player.rotation.y,
@@ -1260,8 +1428,22 @@ func new_day() -> void:
 	day += 1
 	weather.roll(day)
 	g.show_message("DAY %d" % day, 3.0)
+	if coop():
+		g.coop.world_event("day", [day, weather.today, weather.tonight, weather.storm_start, weather.storm_end, weather.landslide])
 	if not g.ended:
 		save_game()
+
+func apply_day(args: Array) -> void:
+	if host():
+		return
+	day = int(args[0])
+	weather.today = args[1]
+	weather.tonight = args[2]
+	weather.storm_start = float(args[3])
+	weather.storm_end = float(args[4])
+	weather.landslide = bool(args[5])
+	g.show_message("DAY %d" % day, 3.0)
+	weather.forecast()
 
 func step(delta: float) -> void:
 	var player: CharacterBody3D = g.player
@@ -1285,29 +1467,36 @@ func step(delta: float) -> void:
 		if g.night_active():
 			saw_night_lit = true
 			alert_timer -= delta
-			if alert_timer <= 0.0:
+			if alert_timer <= 0.0 and host():
 				alert_timer = 15.0
 				g.population.alert(lighthouse, 260.0)
-		elif saw_night_lit and not ship_ready:
-			ship_ready = true
-			build_ship()
-			g.show_message("Dawn. A ship has come in to the lighthouse jetty!", 6.0)
+		elif saw_night_lit and not ship_ready and host():
+			if coop():
+				g.coop.world_event("ship", [])
+			else:
+				arrive_ship()
 	# Falls: about 5 m injures, about 12 m (or any hard landing while injured) kills.
 	var on_floor := player.is_on_floor()
-	if on_floor and last_vy < HURT_FALL and g.climb_path.is_empty() and not g.test_invisible:
+	var hurtable: bool = not (g.me.down or g.me.escaped)
+	if on_floor and last_vy < HURT_FALL and g.climb_path.is_empty() and not g.test_invisible and hurtable:
 		if last_vy < DEADLY_FALL:
-			g.finish(false, "The fall was too far.")
+			g.lose("The fall was too far.")
 			return
 		injure("You land hard.")
 		if g.ended:
 			return
 	last_vy = 0.0 if on_floor or not g.climb_path.is_empty() else player.velocity.y
-	update_breath(delta)
+	if hurtable:
+		update_breath(delta)
 	update_pry(delta)
-	update_sleepers(delta)
+	if host():
+		update_sleepers(delta)
 	if g.ended:
 		return
-	threats.step(delta, player_speed)
+	if host():
+		threats.step(delta, player_speed)
+	else:
+		threats.local_step(delta)
 	if g.ended:
 		return
 	weather.step(delta)
@@ -1333,7 +1522,7 @@ func update_breath(delta: float) -> void:
 		breath -= delta/hold
 		if breath <= 0.0 and not g.test_invisible:
 			breath = 0.0
-			g.finish(false, "You ran out of air under the water.")
+			g.lose("You ran out of air under the water.")
 	else:
 		breath = minf(breath+delta*0.5, 1.0)
 	water_veil.color.a = 0.42 if submerged and not g.ended else 0.0
@@ -1352,6 +1541,13 @@ func update_pry(delta: float) -> void:
 		prying = false
 		locker_door.rotation.y += 1.6
 		take(lens)
+
+func arrive_ship() -> void:
+	if ship_ready:
+		return
+	ship_ready = true
+	build_ship()
+	g.show_message("Dawn. A ship has come in to the lighthouse jetty!", 6.0)
 
 func build_ship() -> void:
 	ship = Node3D.new()
@@ -1379,27 +1575,33 @@ func update_sleepers(delta: float) -> void:
 		return
 	var player: CharacterBody3D = g.player
 	var speed := Vector2(player.position.x-last_player.x, player.position.z-last_player.z).length()/maxf(delta, 1e-4)
+	g.me.speed = speed if not coop() else g.me.speed
+	g.refresh_local()
 	stir = 0.0
 	var wake := false
 	for s in sleepers:
 		var body: Node3D = s.body
-		var d: float = body.position.distance_to(player.position)
+		var f = g.nearest_survivor(body.position, s.get("focus") if s.state == "chase" else null)
+		if f == null:
+			continue
+		s.focus = f
+		var d: float = body.position.distance_to(f.position)
 		match s.state:
 			"sleep":
 				if d > 30.0:
 					s.stir = maxf(s.stir-delta*0.2, 0.0)
 					continue
 				var add := 0.0
-				var sees: bool = not g.blocked(body.position+Vector3.UP*1.2, g.camera.global_position)
-				if g.light.visible and d < 13.0 and sees:
+				var sees: bool = not g.blocked(body.position+Vector3.UP*1.2, f.eye)
+				if f.light and d < 13.0 and sees:
 					add += 0.35+0.9*(1.0-d/13.0)
-				if speed > 5.5 and d < 16.0:
+				if f.speed > 5.5 and d < 16.0:
 					add += 0.8
-				elif speed > 1.0 and not g.crouched and d < 6.0:
+				elif f.speed > 1.0 and not f.crouched and d < 6.0:
 					add += 0.35
-				elif speed > 0.6 and d < 2.5:
+				elif f.speed > 0.6 and d < 2.5:
 					add += 0.12
-				if g.test_invisible:
+				if f.invisible:
 					add = 0.0
 				s.stir = clampf(s.stir+(add if add > 0.0 else -0.15)*delta, 0.0, 1.0)
 				stir = maxf(stir, s.stir)
@@ -1412,13 +1614,16 @@ func update_sleepers(delta: float) -> void:
 					s.anim.speed_scale = 1.0
 					s.anim.play("run", 0.2)
 			"chase":
-				if g.test_invisible or d > 42.0 or g.ended:
+				if f.invisible or d > 42.0 or g.ended:
 					s.state = "return"
 					s.anim.play("walk", 0.3)
 					continue
-				hunt(s, player.position, 5.3, delta)
-				if d < 1.3 and not g.blocked(body.position+Vector3.UP*1.0, g.camera.global_position):
-					g.catch_player(body, s.anim, "Hollow")
+				hunt(s, f.position, 5.3, delta)
+				if d < 1.3 and not g.blocked(body.position+Vector3.UP*1.0, f.eye):
+					g.catch_survivor(f, body, s.anim, "Hollow")
+					if coop():
+						s.state = "return"
+						s.anim.play("walk", 0.3)
 			"return":
 				if hunt(s, s.home, 2.2, delta) < 0.6:
 					s.state = "sleep"
@@ -1433,7 +1638,7 @@ func update_sleepers(delta: float) -> void:
 				s.anim.speed_scale = 1.0
 				s.anim.play("howl", 0.2)
 		g.creature_howl(sleepers[0].body.position)
-		g.show_message("The Hollows are awake. RUN.", 3.0)
+		g.say_all("The Hollows are awake. RUN.", 3.0)
 
 # Move toward goal at speed, steering around walls; returns the remaining distance.
 func hunt(s: Dictionary, goal: Vector3, speed: float, delta: float) -> float:
@@ -1490,16 +1695,16 @@ func objective() -> String:
 		return "Light the lighthouse lamp." + guide("Lighthouse", lighthouse_door)
 	var text := "Lighthouse parts:"
 	for part in PARTS:
-		text += "  [%s] %s" % ["x" if installed.has(part) else ("+" if items.has(part) else " "), PART_NAMES[part]]
-	if not items.has("core"):
+		text += "  [%s] %s" % ["x" if installed.has(part) else ("+" if has_part(part) else " "), PART_NAMES[part]]
+	if not has_part("core"):
 		text += guide("Old mine (Power Core)", cell_center(mine_cells.back()))
-	if not items.has("lens"):
+	if not has_part("lens"):
 		text += guide("Flooded lab in the lake (Lens)", Vector3(lab.x, 0, lab.z))
-	if not items.has("fuel"):
+	if not has_part("fuel"):
 		text += guide("Weather station on the summit (Fuel)", station)
 	if not held_parts().is_empty():
 		text += guide("Lighthouse (fit parts)", lighthouse_door)
-	if not items.has("mask") and not items.has("lens"):
+	if not items.has("mask") and not has_part("lens"):
 		text += guide("optional: Fisherman's hut (diving mask)", hut)
 	if not items.has("grapple"):
 		text += guide("optional: Gorge camp (rope & grapple)", camp)

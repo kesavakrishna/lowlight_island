@@ -1,6 +1,6 @@
 # Lowlight Island: co-op
 
-Press **M** on the title screen to play the six-minute Rescue with 2–4 friends over the internet or your home network. One player hosts and the others join by address. A caught player goes down until a teammate helps them up with **E**. See [CO-OP.md](CO-OP.md) for setup, how it works, and what comes next.
+Press **M** on the title screen to play the six-minute Rescue or the Expedition with 2–4 friends over the internet or your home network. One player hosts and the others join by address. A caught player goes down until a teammate helps them up with **E**. See [CO-OP.md](CO-OP.md) for setup, how it works, and what comes next.
 
 To give friends the game without Godot: `powershell -ExecutionPolicy Bypass -File Build-Windows.ps1` builds `build/LowlightIsland-windows.zip`.
 

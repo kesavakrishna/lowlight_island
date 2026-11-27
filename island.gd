@@ -213,6 +213,7 @@ var lobby: Control                    # net/lobby.gd while the co-op lobby is op
 var bot := false                      # --bot: a scripted test player (co-op smoke test)
 static var dev_args_read := false     # --host / --join / --autostart / --quit-after are read once per launch
 static var autostart := 0
+static var autostart_mode := "rescue"   # --mode=expedition with --autostart
 
 func generate_layout() -> void:
 	if world_seed < 0:
@@ -335,7 +336,7 @@ func _ready() -> void:
 			world_seed = int(a.get_slice("=", 1))   # replay an island on purpose
 	if in_coop:
 		world_seed = int(session.match_params["seed"])
-		expedition_mode = false   # co-op covers the six-minute rescue for now
+		expedition_mode = session.match_params.get("mode", "rescue") == "expedition"
 		resume = false
 	if not mode_read:
 		mode_read = true
@@ -343,7 +344,7 @@ func _ready() -> void:
 	if expedition_mode:
 		story = preload("res://story/expedition.gd").new()
 		story.g = self
-		if resume:
+		if resume and not in_coop:
 			resume = false
 			var saved: Dictionary = story.read_save()
 			if not saved.is_empty():
@@ -398,6 +399,8 @@ func _ready() -> void:
 		add_child(coop)
 		coop.setup(self)
 		coop.place_crew()
+		if story != null and session.match_params.has("save"):
+			story.restore_crew(session.match_params["save"])
 		read_dev_args()
 		return
 	read_dev_args()
@@ -469,6 +472,14 @@ func read_dev_args() -> void:
 			pname = a.get_slice("=", 1)
 		elif a.begins_with("--seed="):
 			session.forced_seed = int(a.get_slice("=", 1))
+		elif a == "--test-saves":
+			# Tests save to their own files, never over a player's real expedition.
+			var ex = preload("res://story/expedition.gd")
+			ex.save_path = "user://test_expedition_save.json"
+			ex.lore_path = "user://test_expedition_lore.json"
+			ex.crew_save_path = "user://test_crew_save.json"
+		elif a.begins_with("--mode="):
+			autostart_mode = a.get_slice("=", 1)
 		elif a.begins_with("--autostart="):
 			autostart = int(a.get_slice("=", 1))
 			session.min_players = maxi(autostart, 1)
@@ -481,7 +492,10 @@ func read_dev_args() -> void:
 func _on_roster_changed() -> void:
 	var session := net()
 	if autostart > 0 and session.is_host and not session.in_match and session.roster.size() >= autostart:
-		session.start_match()
+		if autostart_mode == "continue":
+			session.start_match("expedition", preload("res://story/expedition.gd").read_crew_save())
+		else:
+			session.start_match(autostart_mode)
 	if lobby != null:
 		lobby.refresh()
 
@@ -530,7 +544,7 @@ func smoke_report() -> void:
 		if not s.local:
 			moved = maxf(moved, s.position.length())
 	print("SMOKE %s players=%d started=%s time=%.1f fingerprint=%d snapshots=%d inputs=%d remote_from_spawn=%.1f local_from_spawn=%.1f carrier=%d carrying=%s" % [
-		role, survivors.size(), started, time, world_fingerprint(), coop.snapshots if coop != null else 0, coop.remote_inputs if coop != null else 0,
+		role, survivors.size(), started, time, coop.built_fingerprint if coop != null else world_fingerprint(), coop.snapshots if coop != null else 0, coop.remote_inputs if coop != null else 0,
 		moved, player.position.length(), coop.battery_carrier if coop != null else 0, carrying])
 	print("FINGERPRINT " + fingerprint_parts())
 	get_tree().quit()
@@ -2932,6 +2946,24 @@ func affect(s, what: String, value: float) -> void:
 		"spores": mark_spores(value)
 		"snare": snare(value)
 		"ram": tree_rammed(value)
+		"glider":
+			if story != null:
+				story.threats.glider_hit()
+
+# Something fatal happened to the local player (a fall, drowning, lightning). Solo: the run ends.
+# Co-op: they go down where they are, like a catch, and a teammate can help them up.
+func lose(reason: String) -> void:
+	if coop == null:
+		finish(false, reason)
+	elif not me.down:
+		coop.request("lose", [reason])
+
+# A message for the whole crew (the host's shared story events). Solo: just this screen.
+func say_all(message: String, seconds := 3.0) -> void:
+	if coop != null:
+		coop.world_event("msg", [message, seconds])
+	else:
+		show_message(message, seconds)
 
 func break_door() -> void:
 	set_door_closed(false)
@@ -3055,7 +3087,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			var session := net()
 			if coop != null and session != null and session.in_session:
 				if coop.is_host:
-					session.start_match()
+					session.start_match(session.last_mode)
 				return
 			get_tree().reload_current_scene()
 		if event.keycode == KEY_L and coop != null and ended:
@@ -3596,8 +3628,11 @@ func step_world(delta: float) -> void:
 		# Days repeat: just before the second dawn the clock wraps to the first dawn (same sun, moon and glow).
 		time += delta*EXPEDITION_PACE
 		if time >= NIGHT-2.0:
-			time = FIRST_DAWN+time-(NIGHT-2.0)
-			story.new_day()
+			if coop != null and not coop.is_host:
+				time = NIGHT-2.01
+			else:
+				time = FIRST_DAWN+time-(NIGHT-2.0)
+				story.new_day()
 	else:
 		time += delta
 		if time >= DEADLINE and (coop == null or coop.is_host):
@@ -3704,6 +3739,9 @@ func bot_step() -> void:
 				coop.start_revive(s)
 				bot_wait = 3.5
 				return
+	if story != null:
+		bot_expedition()
+		return
 	if bot_stage == 0 and time > 9.0:
 		bot_stage = 1
 		player.position = battery.position + Vector3(0.6, 0.3, 0)
@@ -3737,6 +3775,34 @@ func bot_step() -> void:
 	elif bot_stage == 4 and action() == "escape":
 		interact()
 		bot_stage = 5
+
+# --bot in the Expedition: the host's bot takes the three lighthouse parts, fits them and lights the lamp
+# (--test-skip-night then runs the clock through the night to the ship); the client's bot takes the wreck page;
+# both board the ship. Pickups are taken by request, wherever the bot stands.
+func bot_expedition() -> void:
+	bot_wait = 1.0
+	if coop.is_host and story.lit and bot_stage == 0:
+		bot_stage = 1
+		story.interact("rest")   # saves the crew's expedition
+		return
+	if story.ship_ready:
+		player.position = story.jetty_end + Vector3.UP * 0.5
+		player.velocity = Vector3.ZERO
+		story.interact("board")
+		return
+	if time < 3.0:
+		return
+	for pick in story.pickups:
+		if pick.taken:
+			continue
+		if (coop.is_host and pick.item in story.PARTS) or (not coop.is_host and pick.page == 0):
+			story.take(pick)
+			return
+	if coop.is_host and not story.held_parts().is_empty():
+		story.interact("install")
+	elif coop.is_host and story.installed.size() == 3 and not story.lit:
+		story.interact("light")
+
 
 # Up a tree, side twigs crossing a branch would stop the capsule dead. Lift over anything up to 0.32 m
 # when the space above is clear; walking *along* thin wood (no footing) stays awkward.

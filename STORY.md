@@ -23,7 +23,7 @@ A storm brings down your plane at night. Far off, a lighthouse flashes three tim
 | 2 | Lens (flooded lab, diving), Fuel (summit station, rope climbs) | **Done** |
 | 3 | Island alert meter; a full final night at the lighthouse | **Done** |
 | 4 | New creatures: Mire Stalker (water ambush), Canopy Gliders, the Lowlight (boss) | **Done** (built in code; the Lowlight reuses the Hollow rig) |
-| 5 | Weather and tides, nightly events, optional sites, saving, lore across runs, hidden ending | **Done**, except co-op (see below) |
+| 5 | Weather and tides, nightly events, optional sites, saving, lore across runs, hidden ending | **Done**. Co-op for 2–4 players is done too (see CO-OP.md) |
 
 ## What stages 1 and 2 contain
 

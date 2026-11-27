@@ -112,10 +112,15 @@ func update_alert(delta: float, speed: float) -> void:
 		return
 	var rise := 0.0
 	if n:
-		if g.light.visible:
-			rise += 0.012
-		if speed > 5.5:
-			rise += 0.015
+		g.refresh_local()
+		g.me.speed = speed if g.coop == null else g.me.speed
+		for f in g.survivors:
+			if not f.active():
+				continue
+			if f.light:
+				rise += 0.012
+			if f.speed > 5.5:
+				rise += 0.015
 	var now := chasers()
 	if now > last_chasers:
 		alert += 0.08
@@ -155,9 +160,13 @@ func update_hunters(delta: float) -> void:
 	var cap := 6 if s.weather.blood_moon else 4
 	if hunter_timer <= 0.0 and hunters_tonight < cap and hunters_total < 24:
 		hunter_timer = 45.0
-		if spawn_hunter(g.player.position, 70.0, 100.0, g.player.position) != null:
+		var crew: Array = g.survivors.filter(func(f) -> bool: return f.active())
+		if crew.is_empty():
+			return
+		var f = crew[rng.randi() % crew.size()]
+		if spawn_hunter(f.position, 70.0, 100.0, f.position) != null:
 			hunters_tonight += 1
-			g.show_message("Something is coming to look for you.", 3.0)
+			g.tell(f, "Something is coming to look for you.", 3.0)
 
 # ---- the lighthouse siege -----------------------------------------------------------------------
 
@@ -176,7 +185,10 @@ func update_siege(delta: float) -> void:
 	var door := door_outside()
 	siege_tick -= delta
 	# Quiet (crouched, light off) inside, they only scratch at the door; noise makes them batter it.
-	var noise := 1.0 if g.crouched and not g.light.visible else NOISE_MULT
+	var noise := 1.0
+	for f in g.survivors:
+		if f.active() and flat_distance(f.position, s.lighthouse) < 30.0 and not (f.crouched and not f.light):
+			noise = NOISE_MULT
 	var batter := 0.0
 	for c in g.population.list:
 		if c.kind != "Hollow" or not g.population.night_out(c) or spent.has(c):
@@ -221,7 +233,7 @@ func update_siege(delta: float) -> void:
 		knock_warn -= delta
 		if knock_warn <= 0.0:
 			knock_warn = 12.0
-			g.show_message("Something is at the door." if noise == 1.0 else "They can hear you. Something is battering the door!", 3.0)
+			g.say_all("Something is at the door." if noise == 1.0 else "They can hear you. Something is battering the door!", 3.0)
 		s.door_hp -= batter*delta
 		if s.inside_lighthouse(g.player.position):
 			g.shake = maxf(g.shake, 0.12 if noise == 1.0 else 0.3)
@@ -236,6 +248,15 @@ func use_flare() -> void:
 		return
 	s.flares -= 1
 	var p: Vector3 = g.player.position
+	g.show_message("The flare burns red. Everything nearby recoils.", 3.0)
+	if g.coop != null:
+		g.coop.request("flare", [p])
+		g.coop.send_inventory()
+		return
+	flare_light(p)
+	flare_effect(p)
+
+func flare_light(p: Vector3) -> void:
 	var light := OmniLight3D.new()
 	g.add_child(light)
 	light.position = p+Vector3.UP*6.0
@@ -243,6 +264,9 @@ func use_flare() -> void:
 	light.light_energy = 4.0
 	light.omni_range = 30.0
 	flares_live.append([light, 8.0])
+
+# Host: everything near the flare backs off.
+func flare_effect(p: Vector3) -> void:
 	raise(0.12)
 	var pop = g.population
 	for c in pop.list:
@@ -267,7 +291,6 @@ func use_flare() -> void:
 		glider_scared = 40.0
 	if not lowlight.is_empty() and lowlight.body.position.distance_to(p) < 30.0:
 		lowlight.stun = 7.0
-	g.show_message("The flare burns red. Everything nearby recoils.", 3.0)
 
 # ---- Mire Stalkers ------------------------------------------------------------------------------
 
@@ -350,11 +373,13 @@ func make_stalker(home: Vector3) -> Dictionary:
 	return {"body": root, "segments": segments, "eyes": eyes, "home": home, "state": "sleep", "timer": 0.0,
 		"heading": rng.randf()*TAU, "cooldown": 0.0, "anim": kill_anim(root), "phase": rng.randf()*TAU}
 
-func player_in_water() -> bool:
-	var p: Vector3 = g.player.position
+func player_in_water(f = null) -> bool:
+	if f == null:
+		f = g.me
+	var p: Vector3 = f.position
 	if p.y > surface_at(p)+0.15:
 		return false  # on boards or a bank above the water
-	return g.wading or g.freshwater_distance(p) < -0.3
+	return f.wading or g.freshwater_distance(p) < -0.3
 
 func steer_stalker(st: Dictionary, goal: Vector3, speed: float, delta: float) -> void:
 	var body: Node3D = st.body
@@ -373,12 +398,18 @@ func steer_stalker(st: Dictionary, goal: Vector3, speed: float, delta: float) ->
 			return
 
 func update_stalkers(delta: float) -> void:
-	var p: Vector3 = g.player.position
-	var in_water := player_in_water()
+	g.refresh_local()
 	var any_stalking := false
+	var warn_who = null
 	for st in stalkers:
 		var body: Node3D = st.body
 		st.cooldown = maxf(st.cooldown-delta, 0.0)
+		var f = g.nearest_survivor(body.position, st.get("focus") if st.state in ["stalk", "lunge"] else null)
+		if f == null:
+			f = g.me
+		st.focus = f
+		var p: Vector3 = f.position
+		var in_water: bool = player_in_water(f) and f.active()
 		var d := flat_distance(body.position, p)
 		if not night():
 			if st.state != "sleep":
@@ -398,14 +429,15 @@ func update_stalkers(delta: float) -> void:
 				st.state = "lurk"
 				var goal: Vector3 = st.home+Vector3(cos(st.timer*0.15), 0, sin(st.timer*0.15))*6.0
 				steer_stalker(st, goal, 0.8, delta)
-				if in_water and d < 28.0 and st.cooldown <= 0.0 and not g.test_invisible:
+				if in_water and d < 28.0 and st.cooldown <= 0.0 and not f.invisible:
 					st.state = "stalk"
 					st.timer = 0.0
 			"stalk":
 				any_stalking = true
+				warn_who = f
 				steer_stalker(st, p, STALKER_SPEED, delta)
-				if not in_water or g.test_invisible:
-					if st.timer > 3.0 or g.test_invisible:
+				if not in_water or f.invisible:
+					if st.timer > 3.0 or f.invisible:
 						st.state = "lurk"
 						st.cooldown = 6.0
 				else:
@@ -417,14 +449,15 @@ func update_stalkers(delta: float) -> void:
 				any_stalking = true
 				body.position.y = surface_at(body.position)+minf(st.timer, 0.9)*0.5
 				if st.timer > 0.9:
-					if d < 2.9 and player_in_water() and not g.test_invisible:
-						g.catch_player(body, st.anim, "Mire Stalker")
-						return
+					if d < 2.9 and player_in_water(f) and not f.invisible:
+						g.catch_survivor(f, body, st.anim, "Mire Stalker")
+						if g.coop == null:
+							return
 					st.state = "lurk"
 					st.cooldown = 8.0
 	if any_stalking and not stalker_warned:
 		stalker_warned = true
-		g.show_message("Something is moving in the water towards you. GET OUT.", 3.0)
+		g.tell(warn_who, "Something is moving in the water towards you. GET OUT.", 3.0)
 	elif not any_stalking:
 		stalker_warned = false
 
@@ -467,26 +500,38 @@ func make_glider(at: Vector3) -> Dictionary:
 	return {"body": root, "wings": wings, "angle": rng.randf()*TAU, "radius": rng.randf_range(4.5, 7.5),
 		"height": rng.randf_range(2.5, 5.0), "state": "circle", "timer": 0.0, "flap": rng.randf()*TAU}
 
-func up_a_jungle_tree() -> bool:
-	return g.perch != null and g.canopy_cover(g.player.position) > 0.3
+var glider_target = null           # the survivor the gliders circle
+
+func up_a_jungle_tree(f = null) -> bool:
+	if f == null:
+		return g.perch != null and g.canopy_cover(g.player.position) > 0.3
+	return f.perch != null and f.canopy > 0.3 and f.active()
 
 func update_gliders(delta: float) -> void:
 	glider_cooldown = maxf(glider_cooldown-delta, 0.0)
 	glider_scared = maxf(glider_scared-delta, 0.0)
-	var p: Vector3 = g.camera.global_position
-	var wanted: bool = night() and up_a_jungle_tree() and glider_scared <= 0.0 and not g.test_invisible
+	g.refresh_local()
+	if glider_target == null or not up_a_jungle_tree(glider_target):
+		glider_target = null
+		for f in g.survivors:
+			if up_a_jungle_tree(f) and not f.invisible:
+				glider_target = f
+				break
+	var f = glider_target if glider_target != null else g.me
+	var p: Vector3 = f.eye
+	var wanted: bool = night() and glider_target != null and glider_scared <= 0.0
 	if gliders.is_empty():
 		if wanted and glider_cooldown <= 0.0:
 			for k in range(rng.randi_range(2, 3)):
 				var a := rng.randf()*TAU
 				gliders.append(make_glider(p+Vector3(cos(a)*14.0, 9.0, sin(a)*14.0)))
 			glider_timer = 5.0
-			g.show_message("Wings in the canopy above you.", 3.0)
+			g.tell(f, "Wings in the canopy above you.", 3.0)
 		return
-	var leaving: bool = not night() or glider_scared > 0.0 or g.canopy_cover(g.player.position) < 0.15 or g.test_invisible
+	var leaving: bool = not night() or glider_scared > 0.0 or glider_target == null or f.canopy < 0.15 or f.invisible
 	glider_timer -= delta
 	var swooper := -1
-	if glider_timer <= 0.0 and not leaving and g.perch != null:
+	if glider_timer <= 0.0 and not leaving and f.perch != null:
 		glider_timer = rng.randf_range(6.0, 9.0)
 		swooper = rng.randi()%gliders.size()
 	for i in range(gliders.size()-1, -1, -1):
@@ -513,7 +558,7 @@ func update_gliders(delta: float) -> void:
 			"swoop":
 				root.position = root.position.move_toward(p, delta*14.0)
 				if root.position.distance_to(p) < 0.9:
-					glider_hit()
+					g.affect(f, "glider", 0.0)
 					gl.state = "circle"
 					gl.timer = 0.0
 				elif gl.timer > 3.0:
@@ -566,21 +611,26 @@ func spawn_lowlight(center: Vector3) -> void:
 		lowlight = {"body": body, "anim": anim, "target": center, "state": "hunt", "timer": 0.0, "stun": 0.0,
 			"howl": 6.0, "step": 0.0, "heading": 0.0, "bout": 0.0, "away": 0.0}
 		lowlight_day = s.day
-		g.show_message("The ground shudders. Something enormous has woken.", 4.0)
+		g.say_all("The ground shudders. Something enormous has woken.", 4.0)
 		return
 
 func update_lowlight(delta: float) -> void:
+	g.refresh_local()
 	if lowlight.is_empty():
 		if night() and lowlight_day != s.day and (alert >= 0.95 or s.lit):
-			spawn_lowlight(s.lighthouse if s.lit else g.player.position)
+			var near = g.nearest_survivor(s.lighthouse)
+			spawn_lowlight(s.lighthouse if s.lit or near == null else near.position)
 		return
 	var body: Node3D = lowlight.body
 	if not night():
 		body.queue_free()
 		lowlight = {}
-		g.show_message("With the light, the enormous thing is gone.", 3.0)
+		g.say_all("With the light, the enormous thing is gone.", 3.0)
 		return
-	var p: Vector3 = g.player.position
+	var f = g.nearest_survivor(body.position)
+	if f == null:
+		f = g.me
+	var p: Vector3 = f.position
 	var d := flat_distance(body.position, p)
 	lowlight.timer += delta
 	lowlight.howl -= delta
@@ -596,9 +646,9 @@ func update_lowlight(delta: float) -> void:
 		lowlight.stun -= delta
 		lowlight.anim.play("scan")
 		return
-	var hidden: bool = g.population.player_hidden() or g.test_invisible
-	var moving: bool = g.population.player_speed > 0.6
-	if not hidden and d < 170.0 and (g.light.visible or moving or d < 25.0):
+	var hidden: bool = (f.crouched and not f.light and (f.foliage or f.leafy)) or f.invisible
+	var moving: bool = f.speed > 0.6
+	if not hidden and d < 170.0 and (f.light or moving or d < 25.0):
 		lowlight.target = p
 	lowlight.away = maxf(lowlight.away-delta, 0.0)
 	if s.lit and s.inside_lighthouse(p) and s.door_closed and not s.door_broken and lowlight.away <= 0.0:
@@ -624,9 +674,12 @@ func update_lowlight(delta: float) -> void:
 		if lowlight.timer > 8.0:
 			lowlight.timer = 0.0
 			lowlight.target = p if d < 80.0 else body.position+Vector3(rng.randf_range(-60, 60), 0, rng.randf_range(-60, 60))
-	if d < 3.4 and not g.test_invisible and not g.blocked(body.position+Vector3.UP*4.0, g.camera.global_position):
+	if d < 3.4 and not f.invisible and f.active() and not g.blocked(body.position+Vector3.UP*4.0, f.eye):
 		lowlight.anim.speed_scale = 1.0
-		g.catch_player(body, lowlight.anim, "Lowlight")
+		g.catch_survivor(f, body, lowlight.anim, "Lowlight")
+		if g.coop != null:
+			lowlight.stun = 6.0
+			lowlight.target = body.position+(body.position-p).normalized()*30.0
 
 # ---- per step and HUD ---------------------------------------------------------------------------
 
@@ -637,6 +690,10 @@ func step(delta: float, speed: float) -> void:
 	update_stalkers(delta)
 	update_gliders(delta)
 	update_lowlight(delta)
+	local_step(delta)
+
+# Every game: flare lights burn down (a co-op client runs only this; the host runs the rest).
+func local_step(delta: float) -> void:
 	for i in range(flares_live.size()-1, -1, -1):
 		flares_live[i][1] -= delta
 		var light: OmniLight3D = flares_live[i][0]
