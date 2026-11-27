@@ -325,7 +325,7 @@ func update(delta: float) -> void:
 		if marks[i][1] <= 0.0:
 			marks[i][0].queue_free()
 			marks.remove_at(i)
-	if on_tower() and s.items.has("binoculars") and Input.is_physical_key_pressed(KEY_Z) and marks.is_empty():
+	if on_tower() and s.items.has("binoculars") and g.Prefs.pressed("binoculars") and marks.is_empty():
 		spot()
 
 func spot() -> void:

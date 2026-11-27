@@ -1501,10 +1501,10 @@ func step(delta: float) -> void:
 		return
 	weather.step(delta)
 	sites.update(delta)
-	if items.has("binoculars") and Input.is_physical_key_pressed(KEY_Z) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+	if items.has("binoculars") and g.Prefs.pressed("binoculars") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		g.camera.fov = move_toward(g.camera.fov, 20.0, delta*220.0)
 	else:
-		g.camera.fov = move_toward(g.camera.fov, 76.0, delta*220.0)
+		g.camera.fov = move_toward(g.camera.fov, g.Prefs.fov, delta*220.0)
 	last_player = player.position
 
 func water_level_at(p: Vector3) -> float:

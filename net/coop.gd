@@ -41,6 +41,10 @@ var inv_clock := 5.0
 var sleeper_goal := {}             # client: nest Hollow index -> [position, heading]
 var glider_puppets: Array = []     # client: bodies drawn where the host's gliders are
 var door_seen := -1.0              # client: last door strength the host reported (shake when it drops)
+var history: Array = []            # host: every shared event so far, replayed to a player who reconnects
+var replaying := false             # applying a replay: no messages or journal pop-ups
+var away_time := {}                # host: peer -> seconds since they dropped
+const QUIET := ["msg", "flare", "ping", "end"]   # events not worth replaying
 var test_down_at := -1.0           # --test-down=T (host): knock the first teammate down at time T
 var test_start_time := 0.0        # --start-time=T (host): start the clock at T (e.g. 40 for daylight)
 var test_skip_night := false       # --test-skip-night (host): jump to the pickup dawn once the radio is powered
@@ -64,12 +68,16 @@ func setup(game) -> void:
 		everyone.append(s)
 	g.survivors = everyone
 	Net.peer_left.connect(_on_peer_left)
+	Net.peer_rejoined.connect(_on_peer_rejoined)
+	Net.status.connect(_on_status)
 	Net.left_session.connect(_on_left_session)
 
 # Called once the island is built: stand at the crash beside the others, then tell the host we're here.
 func place_crew() -> void:
 	var spot: Vector3 = g.side * (2.4 * g.me.slot)
 	spot.y = g.ground_surface_height(spot) + 0.1
+	if Net.match_params.has("rejoin_at"):
+		spot = Net.match_params["rejoin_at"] + Vector3.UP * 0.3
 	g.player.position = spot
 	for s in g.survivors:
 		if s.avatar != null:
@@ -93,8 +101,34 @@ func _rpc_built() -> void:
 		_built(multiplayer.get_remote_sender_id())
 
 func _built(peer: int) -> void:
+	if built.has(peer):
+		return
 	built[peer] = true
+	if g.started and by_peer.has(peer) and peer != 1:
+		catch_up(peer)
+		return
 	_try_go()
+
+# A player who reconnected has rebuilt the island: replay the run so far, give back their gear, let them in.
+func catch_up(peer: int) -> void:
+	var s = by_peer[peer]
+	_rpc_replay.rpc_id(peer, history, g.time, crew_inv.get(peer, {}))
+	world_event("back", [peer])
+	print("[coop] %s is back in the run" % s.name)
+	check_end()
+
+@rpc("authority", "reliable")
+func _rpc_replay(events: Array, host_time: float, gear: Dictionary) -> void:
+	replaying = true
+	for e in events:
+		apply_event(e[0], e[1])
+	replaying = false
+	g.quiet = false
+	if g.story != null and not gear.is_empty():
+		g.story.set_inventory(gear)
+	g.time = host_time
+	g.started = true
+	g.show_message("Back with the crew.", 3.0)
 
 func _try_go() -> void:
 	if g.started:
@@ -111,6 +145,16 @@ func _rpc_go() -> void:
 	if not Net.match_params.has("save"):
 		g.time = test_start_time
 	g.show_message("Stay low until first light. C to crouch.\nClick to take the mouse. Esc gives it back; the island doesn't pause.", 6.0)
+
+# Host: the players whose island is built and who are connected. Only they get events and snapshots;
+# a player still building (at the start, or after a reconnect) would have no co-op node to receive them.
+func remote_built() -> Array:
+	var out: Array = []
+	var connected := multiplayer.get_peers()
+	for peer in built:
+		if peer != g.me.peer and connected.has(peer):
+			out.append(peer)
+	return out
 
 func survivor_name(peer: int) -> String:
 	return by_peer[peer].name if by_peer.has(peer) else "Someone"
@@ -220,13 +264,26 @@ func _physics_process(delta: float) -> void:
 				build_wait = 0.0
 				_rpc_built.rpc_id(1)
 		return
+	if Net.reconnecting:
+		return
 	send_clock -= delta
 	if send_clock <= 0.0:
 		send_clock = SEND_RATE
 		g.refresh_local()
 		g.me.speed = Vector2(g.player.position.x - last_sent.x, g.player.position.z - last_sent.z).length() / SEND_RATE
 		last_sent = g.player.position
-		_rpc_state.rpc(pack_state())
+		var mine := pack_state()
+		if is_host:
+			for peer in remote_built():
+				_rpc_peer_state.rpc_id(peer, 1, mine)
+		elif multiplayer.get_peers().has(1):
+			_rpc_state.rpc_id(1, mine)
+	if is_host:
+		for peer in away_time.keys():
+			away_time[peer] += delta
+			if away_time[peer] > Net.RECONNECT_GRACE:
+				away_time.erase(peer)
+				give_up_on(peer)
 	if is_host and test_down_at >= 0.0 and g.time > test_down_at:
 		test_down_at = -1.0
 		for s in g.survivors:
@@ -250,12 +307,16 @@ func _physics_process(delta: float) -> void:
 		snap_clock -= delta
 		if snap_clock <= 0.0:
 			snap_clock = SNAP_RATE
-			_rpc_snap.rpc(snapshot())
+			var snap := snapshot()
+			for peer in remote_built():
+				_rpc_snap.rpc_id(peer, snap)
 		if g.story != null:
 			story_clock -= delta
 			if story_clock <= 0.0:
 				story_clock = STORY_RATE
-				_rpc_story.rpc(story_snapshot())
+				var tale := story_snapshot()
+				for peer in remote_built():
+					_rpc_story.rpc_id(peer, tale)
 	step_revive(delta)
 
 func _process(delta: float) -> void:
@@ -303,9 +364,23 @@ func pack_state() -> Array:
 			bits |= 1 << i
 	return [me.position, me.yaw, me.pitch, bits, me.canopy, g.perches.find(me.perch) if me.perch != null else -1, me.climb_end_y, me.speed, me.eye, me.look]
 
+# Client -> host: this player's state. The host passes it on to everyone else who is ready.
 @rpc("any_peer", "unreliable_ordered")
 func _rpc_state(data: Array) -> void:
-	var s = by_peer.get(multiplayer.get_remote_sender_id())
+	if not is_host:
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	set_state(sender, data)
+	for peer in remote_built():
+		if peer != sender:
+			_rpc_peer_state.rpc_id(peer, sender, data)
+
+@rpc("authority", "unreliable_ordered")
+func _rpc_peer_state(peer: int, data: Array) -> void:
+	set_state(peer, data)
+
+func set_state(peer: int, data: Array) -> void:
+	var s = by_peer.get(peer)
 	if s == null or s.local or data.size() < 10:
 		return
 	remote_inputs += 1
@@ -418,6 +493,8 @@ func apply_story_snapshot(data: Array) -> void:
 @rpc("authority", "unreliable_ordered")
 func _rpc_snap(data: Array) -> void:
 	snapshots += 1
+	if not g.started:
+		return
 	var host_time: float = data[0]
 	if absf(host_time - g.time) > 0.5:
 		g.time = host_time
@@ -471,6 +548,8 @@ func _rpc_story(data: Array) -> void:
 
 # A player's action that changes the shared world: the host decides, then announces it to everyone.
 func request(kind: String, args: Array = []) -> void:
+	if Net.reconnecting or not multiplayer.get_peers().has(1) and not is_host:
+		return   # no host to ask right now
 	if is_host:
 		handle_request(1, kind, args)
 	else:
@@ -559,18 +638,31 @@ func handle_request(peer: int, kind: String, args: Array) -> void:
 			world_event("glowstick", [args[0]])
 		"inv":
 			crew_inv[peer] = args[0]
+		"ping":
+			world_event("ping", [args[0], args[1], peer])
+		"shove":
+			var hit: bool = g.shove_at(args[0], args[1])
+			if s.local:
+				g.show_message("You shove it back!" if hit else "Nothing close enough to shove.", 2.0)
+			else:
+				tell(s, "You shove it back!" if hit else "Nothing close enough to shove.", 2.0)
 
 func world_event(kind: String, args: Array) -> void:
 	if is_host:
-		_rpc_event.rpc(kind, args)
+		if not kind in QUIET:
+			history.append([kind, args])
+		for peer in remote_built():
+			_rpc_event.rpc_id(peer, kind, args)
+		apply_event(kind, args)
 
-@rpc("authority", "call_local", "reliable")
+@rpc("authority", "reliable")
 func _rpc_event(kind: String, args: Array) -> void:
 	apply_event(kind, args)
 
 func apply_event(kind: String, args: Array) -> void:
 	var local: int = g.me.peer
-	if kind in ["battery", "power", "down", "revive", "escaped", "left", "end", "take", "install", "light", "ship", "day"]:
+	g.quiet = replaying
+	if kind in ["battery", "power", "down", "revive", "escaped", "left", "end", "take", "install", "light", "ship", "day", "ping", "back", "rejoined"]:
 		print("[coop] %s %s" % [kind, args])
 	match kind:
 		"wood":
@@ -638,12 +730,11 @@ func apply_event(kind: String, args: Array) -> void:
 			var s = by_peer.get(int(args[0]))
 			if s != null:
 				s.away = true
-				g.show_message("%s lost their connection." % s.name, 4.0)
 		"screen":
-			if int(args[2]) != local:
+			if int(args[2]) != local or replaying:
 				g.make_screen(args[0], args[1])
 		"platform":
-			if int(args[2]) != local:
+			if int(args[2]) != local or replaying:
 				g.make_platform(args[0], int(args[1]))
 		"msg":
 			g.show_message(str(args[0]), float(args[1]))
@@ -678,11 +769,24 @@ func apply_event(kind: String, args: Array) -> void:
 			g.story.threats.flare_light(args[0])
 		"glowstick":
 			g.story.place_glowstick(args[0])
+		"shove":
+			if int(args[0]) == local:
+				g.show_message("You shove it back!" if bool(args[1]) else "Nothing close enough to shove.", 2.0)
 		"untake":
 			var back: Dictionary = g.story.pickups[int(args[0])]
 			back.taken = false
 			back.node.show()
 			g.story.held_by.erase(back.item)
+		"back":
+			var s = by_peer.get(int(args[0]))
+			if s != null:
+				s.away = false
+				if not s.local:
+					g.show_message("%s is back." % s.name, 3.0)
+		"rejoined":
+			_remap(int(args[0]), int(args[1]))
+		"ping":
+			g.add_ping(args[0], str(args[1]), survivor_name(int(args[2])))
 		"end":
 			results = str(args[2])
 			Net.end_match()
@@ -731,7 +835,8 @@ func crew_inventories() -> Dictionary:
 
 func tell(s, message: String, seconds: float) -> void:
 	if is_host and not s.local:
-		_rpc_tell.rpc_id(s.peer, message, seconds)
+		if remote_built().has(s.peer):
+			_rpc_tell.rpc_id(s.peer, message, seconds)
 
 @rpc("authority", "reliable")
 func _rpc_tell(message: String, seconds: float) -> void:
@@ -739,7 +844,8 @@ func _rpc_tell(message: String, seconds: float) -> void:
 
 func affect(s, what: String, value: float) -> void:
 	if is_host and not s.local:
-		_rpc_affect.rpc_id(s.peer, what, value)
+		if remote_built().has(s.peer):
+			_rpc_affect.rpc_id(s.peer, what, value)
 
 @rpc("authority", "reliable")
 func _rpc_affect(what: String, value: float) -> void:
@@ -747,7 +853,8 @@ func _rpc_affect(what: String, value: float) -> void:
 
 func howl(at: Vector3) -> void:
 	if is_host:
-		_rpc_howl.rpc(at)
+		for peer in remote_built():
+			_rpc_howl.rpc_id(peer, at)
 
 @rpc("authority", "unreliable")
 func _rpc_howl(at: Vector3) -> void:
@@ -767,7 +874,7 @@ func start_revive(s) -> void:
 func step_revive(delta: float) -> void:
 	if revive_target == null:
 		return
-	var holding := Input.is_physical_key_pressed(KEY_E) or DisplayServer.get_name() == "headless"
+	var holding: bool = g.Prefs.pressed("use") or DisplayServer.get_name() == "headless"
 	if not holding or not revive_target.down or g.me.down or revive_target.position.distance_to(g.player.position) > 2.6:
 		revive_target = null
 		return
@@ -783,6 +890,8 @@ func check_end() -> void:
 	for s in g.survivors:
 		if s.active() or (s.invisible and not s.down and not s.escaped and not s.away):
 			return
+		if s.away and away_time.has(s.peer):
+			return   # still waiting for them to reconnect
 	var aboard := 0
 	for s in g.survivors:
 		if s.escaped:
@@ -802,23 +911,71 @@ func end_run(won: bool, reason: String) -> void:
 		lines.append("%s: %s" % [s.name, fate])
 	world_event("end", [won, reason, "\n".join(lines)])
 
+func _on_peer_rejoined(old: int, new: int) -> void:
+	if not is_host or not by_peer.has(old):
+		return
+	world_event("rejoined", [old, new])   # everyone (and the history) now uses the new id
+	var params: Dictionary = Net.match_params
+	params["rejoin_at"] = by_peer[new].position if by_peer.has(new) else Vector3.ZERO
+	away_time.erase(new)
+	built.erase(new)
+
+# Rename a player's peer id everywhere (they reconnected under a new connection).
+func _remap(old: int, new: int) -> void:
+	if not by_peer.has(old):
+		return
+	var s = by_peer[old]
+	by_peer.erase(old)
+	s.peer = new
+	by_peer[new] = s
+	if battery_carrier == old:
+		battery_carrier = new
+	if crew_inv.has(old):
+		crew_inv[new] = crew_inv[old]
+		crew_inv.erase(old)
+	if g.story != null:
+		for item in g.story.held_by:
+			if g.story.held_by[item] == old:
+				g.story.held_by[item] = new
+	for e in history:
+		var args: Array = e[1]
+		for i in args.size():
+			if typeof(args[i]) == TYPE_INT and args[i] == old:
+				args[i] = new
+
 func _on_peer_left(peer: int) -> void:
 	if not is_host or not by_peer.has(peer):
 		return
 	if battery_carrier == peer:
 		world_event("battery", [true, by_peer[peer].position, 0])
-	if g.story != null:
-		for i in g.story.pickups.size():
-			var pick: Dictionary = g.story.pickups[i]
-			if pick.taken and pick.item in g.story.PARTS and g.story.held_by.get(pick.item, -1) == peer and not g.story.installed.has(pick.item):
-				world_event("untake", [i])
+	away_time[peer] = 0.0
+	built.erase(peer)
 	world_event("left", [peer])
+	world_event("msg", ["%s lost their connection. Their place is held for %d s." % [survivor_name(peer), roundi(Net.RECONNECT_GRACE)], 4.0])
 	if g.started:
 		check_end()
 	else:
 		_try_go()
 
+# A dropped player didn't come back in time: lighthouse parts they carried go back where they were found.
+func give_up_on(peer: int) -> void:
+	Net.forget_peer(peer)
+	if g.story != null:
+		for i in g.story.pickups.size():
+			var pick: Dictionary = g.story.pickups[i]
+			if pick.taken and pick.item in g.story.PARTS and g.story.held_by.get(pick.item, -1) == peer and not g.story.installed.has(pick.item):
+				world_event("untake", [i])
+	world_event("msg", ["%s didn't make it back." % survivor_name(peer), 4.0])
+	check_end()
+
+func _on_status(message: String) -> void:
+	if Net.reconnecting:
+		g.show_message(message, 0.0)
+
 func _on_left_session(reason: String) -> void:
+	if Net.reconnecting:
+		g.show_message("Connection lost. Reconnecting to the crew...", 0.0)
+		return
 	if not g.ended:
 		g.finish(false, reason if reason != "" else "The session ended.")
 

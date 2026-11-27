@@ -5,6 +5,8 @@
 #   2. Expedition: the host's bot takes the three lighthouse parts, the client's bot a page; the down and revive;
 #      the parts are fitted, the lamp lit, the host rests (saving the crew's expedition); the ship; both board.
 #   3. Continue: a new session resumes that crew save and plays on to the ship.
+#   4. Reconnect: the client drops its connection mid-run, rejoins with its token, catches up, and both board.
+#      Both bots also ping and shove once.
 # Each scenario checks that both games built the same island, that snapshots and player states flowed, and that
 # every shared event reached both games. Saves go to test files (--test-saves). Takes about 8-12 minutes.
 # Results in world\coop_smoke.log.
@@ -36,7 +38,7 @@ function Run-Pair($tag, $hostArgs, $clientArgs, $minSnapshots = 100) {
 	Check ((Value $hostText "fingerprint") -ne "" -and (Value $hostText "fingerprint") -eq (Value $clientText "fingerprint")) "$tag`: both built the same island and creatures"
 	Check ([int](Value $clientText "snapshots") -gt $minSnapshots) "$tag`: client drew the host's creatures and clock (snapshots: $(Value $clientText 'snapshots'))"
 	Check ([int](Value $hostText "inputs") -gt 100) "$tag`: host received the client's state (states: $(Value $hostText 'inputs'))"
-	Check (-not ($hostText + $clientText -match "SCRIPT ERROR|Parse Error|above the MTU")) "$tag`: no script errors or oversized packets"
+	Check (-not ($hostText + $clientText -match "SCRIPT ERROR|Parse Error|above the MTU|Node not found")) "$tag`: no script errors, missing nodes or oversized packets"
 	return @($hostText, $clientText)
 }
 function Both($texts, $pattern, $name) {
@@ -57,6 +59,14 @@ Both $expedition "whole crew reached the ship" "expedition: the run ended with b
 $resumed = Run-Pair "continue" @("--mode=continue", "--quit-after=40") @("--quit-after=36") 5
 Both $resumed "\[coop\] resumed day \d+: 1 pages, 3 parts fitted, lamp lit true" "continue: both games restored the crew save (page, parts, lamp)"
 Both $resumed "whole crew reached the ship" "continue: the resumed run ended with both aboard the ship"
+
+# After rejoining, the client only plays the last seconds of the run, so fewer snapshots reach it.
+$reconnect = Run-Pair "reconnect" @("--quit-after=150") @("--drop-after=12", "--quit-after=40") 5
+Check ($reconnect[0] -match "\[net\] peer \d+ rejoined as \d+") "reconnect: the host gave the client its place back"
+Both $reconnect "\[coop\] back" "reconnect: both games saw the client come back"
+Both $reconnect "\[coop\] ping" "reconnect: pings reached both games"
+Check ($reconnect[0] -match "\[shove\] hit=") "reconnect: the host resolved a shove"
+Both $reconnect "whole crew reached the rescue boat" "reconnect: the run ended with both aboard"
 
 $report += "pass $($report.Count - $failed) fail $failed"
 $report | Set-Content $out

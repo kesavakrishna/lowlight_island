@@ -210,6 +210,19 @@ var focus = me                        # the survivor a population creature is de
 var hunted                            # the survivor the crash-site Hollow is after
 var coop: Node                        # net/coop.gd in a co-op run, otherwise null
 var lobby: Control                    # net/lobby.gd while the co-op lobby is open on the title screen
+var island_map: Control               # ui/island_map.gd (M during a run)
+var pings: Array = []                 # [position, label, Label3D, seconds left]
+var quiet := false                    # replaying a co-op run after a reconnect: no messages
+const SHOVE_COST := 30.0
+const Prefs := preload("res://ui/prefs.gd")
+var menus: Control                    # ui/menus.gd: How to play (H) and Options (O)
+var controls := Label.new()
+var hint_box := PanelContainer.new()
+var hint_label := Label.new()
+var hint_time := 0.0
+var hint_clock := 0.0
+var caption := Label.new()
+var caption_time := 0.0
 var bot := false                      # --bot: a scripted test player (co-op smoke test)
 static var dev_args_read := false     # --host / --join / --autostart / --quit-after are read once per launch
 static var autostart := 0
@@ -391,6 +404,13 @@ func _ready() -> void:
 	setup_build_preview()
 	update_light()
 	setup_hud()
+	island_map = preload("res://ui/island_map.gd").new()
+	island_map.game = self
+	notice.get_parent().add_child(island_map)
+	menus = preload("res://ui/menus.gd").new()
+	menus.game = self
+	notice.get_parent().add_child(menus)
+	apply_prefs()
 	if session != null:
 		session.match_begin.connect(_on_match_begin)
 		session.roster_changed.connect(_on_roster_changed)
@@ -398,21 +418,21 @@ func _ready() -> void:
 		coop = preload("res://net/coop.gd").new()
 		add_child(coop)
 		coop.setup(self)
+		read_dev_args()   # test options (start time, test downs) before the crew is placed and the run starts
 		coop.place_crew()
 		if story != null and session.match_params.has("save"):
 			story.restore_crew(session.match_params["save"])
-		read_dev_args()
 		return
 	read_dev_args()
 	var saved: Dictionary = preload("res://story/expedition.gd").read_save()
 	var resume_line := "\nC  continue the saved expedition (day %d)" % int(saved.day) if not saved.is_empty() else ""
 	if story != null:
-		show_message("LOWLIGHT ISLAND: EXPEDITION\nThe island is dark. Click to start.\nX  switch to the six-minute Rescue" + resume_line, 0.0)
+		show_message("LOWLIGHT ISLAND: EXPEDITION\nThe island is dark. Click to start.\nX  switch to the six-minute Rescue     M  play with friends\nH  How to play     O  Options" + resume_line, 0.0)
 		if not story.pending.is_empty():
 			story.restore(story.pending)
 			story.pending = {}
 	else:
-		show_message("LOWLIGHT ISLAND\nThe island is dark. Click to start.\nX  switch to the Expedition     M  play with friends (co-op)" + resume_line, 0.0)
+		show_message("LOWLIGHT ISLAND\nThe island is dark. Click to start.\nX  switch to the Expedition     M  play with friends\nH  How to play     O  Options" + resume_line, 0.0)
 
 # Building an island takes many seconds; in a co-op session keep answering the network meanwhile
 # so the connection isn't dropped (net.gd also allows a long timeout).
@@ -447,8 +467,20 @@ func read_dev_args() -> void:
 			coop.test_down_at = float(a.get_slice("=", 1))
 		elif a == "--test-skip-night" and coop != null and coop.is_host:
 			coop.test_skip_night = true
+		elif a.begins_with("--drop-after=") and coop != null and not coop.is_host and not session_rejoined():
+			var after := float(a.get_slice("=", 1))
+			get_tree().create_timer(after).timeout.connect(func() -> void:
+				print("[test] dropping the connection")
+				net().debug_drop())
 		elif a.begins_with("--start-time=") and coop != null and coop.is_host:
 			coop.test_start_time = float(a.get_slice("=", 1))
+		elif a.begins_with("--open="):
+			var which := a.get_slice("=", 1)
+			get_tree().create_timer(3.0).timeout.connect(func() -> void:
+				if which == "map":
+					island_map.toggle()
+				else:
+					menus.open(which))
 		elif a.begins_with("--screenshot="):
 			var shot_path := a.get_slice("=", 1)
 			var delay := 8.0
@@ -489,6 +521,9 @@ func read_dev_args() -> void:
 		elif a.begins_with("--join="):
 			session.join_session(a.get_slice("=", 1), session.DEFAULT_PORT, pname if pname != "" else "Guest")
 
+func session_rejoined() -> bool:
+	return net() != null and net().match_params.has("rejoin")
+
 func _on_roster_changed() -> void:
 	var session := net()
 	if autostart > 0 and session.is_host and not session.in_match and session.roster.size() >= autostart:
@@ -500,7 +535,7 @@ func _on_roster_changed() -> void:
 		lobby.refresh()
 
 func _on_match_begin(_params: Dictionary) -> void:
-	get_tree().reload_current_scene()
+	get_tree().call_deferred("reload_current_scene")   # may arrive mid-_ready (a host starting alone)
 
 func open_lobby() -> void:
 	if lobby != null:
@@ -2984,6 +3019,7 @@ func snare(seconds: float) -> void:
 func creature_howl(at: Vector3) -> void:
 	if coop != null:
 		coop.howl(at)
+	show_caption(at)
 	howl.position = at
 	howl.pitch_scale = rng.randf_range(0.9,1.1)
 	howl.play()
@@ -3016,6 +3052,7 @@ func update_howl(delta: float) -> void:
 		howl.position = player.position + direction*rng.randf_range(26.0,49.0)
 		howl.pitch_scale = rng.randf_range(0.82,1.05)
 		howl.play()
+		show_caption(howl.position, "A distant howl")
 
 func setup_hud() -> void:
 	var layer := CanvasLayer.new()
@@ -3043,22 +3080,143 @@ func setup_hud() -> void:
 	spore_veil.color = Color(0.3,0.86,0.78,0.0)
 	layer.add_child(spore_veil)
 	layer.move_child(spore_veil,0)
-	var controls := Label.new()
 	layer.add_child(controls)
-	controls.position = Vector2(24,650)
 	controls.add_theme_constant_override("outline_size", 6)
-	controls.text = "WASD  Move     Shift  Sprint     Space  Jump     C  Crouch     F  Flashlight     G  Decoy     E  Use\nQ  Climb higher     V  Platform     B  Screen     T  Rotate     Esc  Pause     F11  Full screen" + ("     F9  Test: invisible" if OS.is_debug_build() else "")
+	controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	controls.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	controls.offset_left = 24
+	controls.offset_bottom = -14
+	controls.text = controls_text()
+	# First-time hints, top right.
+	var hint_style := StyleBoxFlat.new()
+	hint_style.bg_color = Color(0.05, 0.08, 0.08, 0.78)
+	hint_style.border_color = Color("c9a86a")
+	hint_style.border_width_left = 3
+	hint_style.content_margin_left = 14
+	hint_style.content_margin_right = 14
+	hint_style.content_margin_top = 10
+	hint_style.content_margin_bottom = 10
+	hint_box.add_theme_stylebox_override("panel", hint_style)
+	hint_box.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	hint_box.offset_left = -430
+	hint_box.offset_right = -20
+	hint_box.offset_top = 20
+	hint_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint_label.custom_minimum_size.x = 380
+	hint_label.add_theme_font_size_override("font_size", 17)
+	hint_box.add_child(hint_label)
+	layer.add_child(hint_box)
+	hint_box.hide()
+	# Captions for the howls (the only sound), with where they came from.
+	caption.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	caption.offset_left = -300
+	caption.offset_right = 300
+	caption.offset_top = -150
+	caption.offset_bottom = -120
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caption.add_theme_font_size_override("font_size", 18)
+	caption.add_theme_color_override("font_color", Color("e8d9b0"))
+	caption.add_theme_color_override("font_outline_color", Color("192021"))
+	caption.add_theme_constant_override("outline_size", 6)
+	layer.add_child(caption)
+
+# The controls line, from the current key bindings.
+func controls_text() -> String:
+	var k := func(id: String) -> String: return Prefs.key_name(id)
+	var move: String = k.call("forward") + k.call("left") + k.call("back") + k.call("right")
+	var text := "%s  Move     %s  Sprint     %s  Jump     %s  Crouch     %s  Flashlight     %s  Decoy     %s  Use" % [move, k.call("sprint"), k.call("jump"), k.call("crouch"), k.call("light"), k.call("decoy"), k.call("use")]
+	text += "\n%s  Climb higher     %s  Platform     %s  Screen     %s  Rotate     %s  Map     %s  Ping     Right mouse  Shove" % [k.call("climb"), k.call("platform"), k.call("screen"), k.call("rotate"), k.call("map"), k.call("ping")]
+	text += "\nEsc  Pause     H  How to play     O  Options     F11  Full screen" + ("     F9  Test: invisible" if OS.is_debug_build() else "")
 	if story != null:
-		controls.position.y = 626
-		controls.position.y = 602
-		controls.text += "\nJ  Journal     Z  Binoculars (hold)     1  Flare     2  Glow stick     H  Bandage"
+		text += "\n%s  Journal     %s  Binoculars (hold)     %s  Flare     %s  Glow stick     %s  Bandage" % [k.call("journal"), k.call("binoculars"), k.call("flare"), k.call("glowstick"), k.call("bandage")]
+	return text
+
+# Settings changed (or the game started): view, brightness, the controls line.
+func apply_prefs() -> void:
+	Prefs.ensure()
+	camera.fov = Prefs.fov
+	atmosphere.tonemap_exposure = Prefs.brightness
+	controls.text = controls_text()
+
+# A first-time hint: shown once per player (Options can show them all again).
+func hint(id: String, text: String) -> void:
+	if not Prefs.hint_due(id) or hint_time > 0.0:
+		return
+	Prefs.mark_hint(id)
+	hint_label.text = text
+	hint_box.show()
+	hint_time = 9.0
+
+# Watch for the moments a hint helps with (twice a second).
+func check_hints(delta: float) -> void:
+	hint_time = maxf(hint_time - delta, 0.0)
+	if hint_time <= 0.0:
+		hint_box.hide()
+	hint_clock -= delta
+	if hint_clock > 0.0 or quiet:
+		return
+	hint_clock = 0.5
+	var k := func(id: String) -> String: return Prefs.key_name(id)
+	if night_active() and time > 2.0:
+		hint("hide", "It's dark, and things hunt at night. Crouch (%s) in bushes or tall grass to hide. Your flashlight (%s) helps you see, and helps them see you." % [k.call("crouch"), k.call("light")])
+	if creature.visible and creature.position.distance_to(player.position) < 30.0:
+		hint("creature", "That's a Hollow. It notices movement, light and running. Stay crouched and still until it looks away, or put something solid between you.")
+	if perch == null and nearby_tree() != null and climb_path.is_empty():
+		hint("tree", "%s climbs a big tree. Crouch in thick leaves up there to hide. Some creatures climb after you if they see you go up." % k.call("use"))
+	if nearby_wood() != null:
+		hint("wood", "Planks: %s at the cave builds a door, %s up a tree builds a platform, %s places a screen to crouch behind." % [k.call("use"), k.call("platform"), k.call("screen")])
+	if carrying:
+		hint("battery", "Carrying the battery: no sprinting or climbing. %s sets it down if you need to hide." % k.call("use"))
+	if story == null and not night_active() and time > FIRST_DAWN + 3.0 and time < DAY - 30.0:
+		hint("day", "Daylight: the creatures rest. This is the time to move the battery to the radio.")
+	if story == null and time > DAY - 28.0 and time < DAY:
+		hint("dusk", "Dusk. The second night is coming. The boat only comes at the second dawn, so find somewhere to hide.")
+	if time > 25.0:
+		hint("map", "%s shows the island map. %s pings a spot (or the creature you're looking at) for your crew." % [k.call("map"), k.call("ping")])
+	if coop != null and me.down:
+		hint("down", "You're down. Stay still: a teammate can help you up by holding %s beside you." % k.call("use"))
+	if coop != null and coop.downed_near() != null:
+		hint("revive", "A teammate is down. Hold %s beside them to help them up. Right-click shoves a creature off them (costs stamina)." % k.call("use"))
+	if story != null:
+		if not story.pages.is_empty():
+			hint("journal", "%s opens the journal. The keeper's pages say where to go next; the objective line shows the way." % k.call("journal"))
+		if story.submerged:
+			hint("water", "Under water you can hold your breath for about 5 seconds. The diving mask from the fisherman's hut gives you 45.")
+		if story.injured:
+			hint("injured", "You're hurt: slow and no sprinting. %s uses a bandage. Another bad fall while hurt is fatal." % k.call("bandage"))
+		if story.lit:
+			hint("siege", "The lamp draws everything. Get inside the lighthouse, close the door, nail planks on it, and stay quiet: noise makes them batter the door.")
+
+# Where a sound came from, in words, relative to where you're facing.
+func direction_words(at: Vector3) -> String:
+	var forward: Vector3 = -player.global_transform.basis.z
+	forward.y = 0.0
+	var dir: Vector3 = at - player.position
+	dir.y = 0.0
+	var distance := dir.length()
+	var angle := rad_to_deg(forward.signed_angle_to(dir, Vector3.UP))
+	var names := ["ahead", "ahead-left", "left", "behind-left", "behind", "behind-right", "right", "ahead-right"]
+	var how_far := "close" if distance < 25.0 else ("near" if distance < 55.0 else "far")
+	return "%s, %s" % [how_far, names[posmod(roundi(angle / 45.0), 8)]]
+
+func show_caption(at: Vector3, what := "A howl") -> void:
+	if not Prefs.captions or not started:
+		return
+	caption.text = "[%s, %s]" % [what, direction_words(at)]
+	caption_time = 3.5
 
 func show_message(message: String, seconds := 3.0) -> void:
+	if quiet:
+		return
 	notice.text = message
 	display_time = seconds
 
 func _unhandled_input(event: InputEvent) -> void:
-	if lobby != null:
+	if lobby != null or (menus != null and menus.visible):
+		return
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT and started and not ended and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		shove()
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not ended:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -3066,8 +3224,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			started = true
 			show_message("Stay low until first light. C to crouch.", 4.0)
 	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		player.rotate_y(-event.relative.x * 0.0023)
-		camera.rotation.x = clampf(camera.rotation.x - event.relative.y * 0.0023,-1.45,1.45)
+		var turn := 0.0023 * Prefs.sensitivity
+		player.rotate_y(-event.relative.x * turn)
+		camera.rotation.x = clampf(camera.rotation.x - event.relative.y * turn * (-1.0 if Prefs.invert_y else 1.0),-1.45,1.45)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_F11:
 			var mode := DisplayServer.window_get_mode()
@@ -3099,6 +3258,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.keycode == KEY_M and not started:
 			open_lobby()
 			return
+		var free_mouse := not started or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+		if event.keycode == KEY_H and free_mouse:
+			menus.open("help")
+			return
+		if event.keycode == KEY_O and free_mouse:
+			menus.open("options")
+			return
 		if event.keycode == KEY_X and not started:
 			expedition_mode = not expedition_mode
 			get_tree().reload_current_scene()
@@ -3111,34 +3277,135 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if not started or ended or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			return
-		match event.keycode:
-			KEY_F: light.visible = not light.visible
-			KEY_C: crouched = not crouched
-			KEY_E:
+		match Prefs.action_for(event):
+			"light": light.visible = not light.visible
+			"crouch": crouched = not crouched
+			"use":
 				if action() == "revive":
 					coop.start_revive(coop.downed_near())
 				else:
 					interact()
-			KEY_SPACE: jump_requested = true
-			KEY_Q: climb_higher()
-			KEY_G: throw_decoy()
-			KEY_V: build_branch_platform()
-			KEY_B:
+			"jump": jump_requested = true
+			"climb": climb_higher()
+			"decoy": throw_decoy()
+			"ping": ping()
+			"map": island_map.toggle()
+			"platform": build_branch_platform()
+			"screen":
 				placing_screen = not placing_screen and wood > 0 and not carrying and climb_path.is_empty()
 				screen_angle = player.rotation.y
-			KEY_T: screen_angle += PI/12.0
-			KEY_J:
+			"rotate": screen_angle += PI/12.0
+			"journal":
 				if story != null:
 					story.toggle_journal()
-			KEY_1:
+			"flare":
 				if story != null:
 					story.threats.use_flare()
-			KEY_2:
+			"glowstick":
 				if story != null:
 					story.drop_glowstick()
-			KEY_H:
+			"bandage":
 				if story != null:
 					story.use_bandage()
+
+# X: mark where you're looking (or the creature you're looking at) for the crew for 12 seconds. Silent.
+func ping() -> void:
+	var eye := camera.global_position
+	var look := -camera.global_basis.z
+	var label := "Here"
+	var at := eye + look * 40.0
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye, eye + look * 150.0, 1))
+	if not hit.is_empty():
+		at = hit.position
+	var bodies: Array = [creature] if creature.visible else []
+	for c in population.list:
+		if c.body.visible:
+			bodies.append(c.body)
+	var best := 4.0
+	for body in bodies:
+		var to: Vector3 = body.global_position + Vector3.UP * 1.2 - eye
+		var along := to.dot(look)
+		if along > 0.0 and along < 120.0 and (to - look * along).length() < best:
+			best = (to - look * along).length()
+			at = body.global_position + Vector3.UP * 1.0
+			label = "Creature!"
+	if coop != null:
+		coop.request("ping", [at, label])
+	else:
+		add_ping(at, label, "")
+
+func add_ping(at: Vector3, label: String, by: String) -> void:
+	var tag := Label3D.new()
+	tag.text = label + ("\n" + by if by != "" else "")
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	tag.no_depth_test = true
+	tag.fixed_size = true
+	tag.pixel_size = 0.0014
+	tag.font_size = 44
+	tag.outline_size = 10
+	tag.modulate = Color("ff8a5c") if label == "Creature!" else Color("ffe6a8")
+	tag.position = at + Vector3.UP * 0.6
+	add_child(tag)
+	pings.append([at, label, tag, 12.0])
+
+func update_pings(delta: float) -> void:
+	for i in range(pings.size() - 1, -1, -1):
+		pings[i][3] -= delta
+		var tag: Label3D = pings[i][2]
+		tag.text = "%s\n%d m" % [pings[i][1], roundi(player.position.distance_to(pings[i][0]))]
+		if pings[i][3] <= 0.0:
+			tag.queue_free()
+			pings.remove_at(i)
+
+# Right mouse: shove whatever is right in front of you (costs stamina). The host decides what it hits.
+func shove() -> void:
+	if me.down or me.escaped or not climb_path.is_empty():
+		return
+	if stamina < SHOVE_COST:
+		show_message("Too winded to shove.", 1.5)
+		return
+	stamina -= SHOVE_COST
+	shake = maxf(shake, 0.15)
+	var forward := -player.global_transform.basis.z
+	if coop != null:
+		coop.request("shove", [player.position, forward])
+	else:
+		show_message("You shove it back!" if shove_at(player.position, forward) else "Nothing close enough to shove.", 2.0)
+
+# Host: a creature within reach in front of `from` staggers back and loses track for a moment.
+func shove_at(from: Vector3, forward: Vector3) -> bool:
+	var reach := 2.8
+	var hit := false
+	var push := Vector3(forward.x, 0, forward.z).normalized()
+	if creature.visible and creature.position.distance_to(from) < reach and (creature.position - from).dot(push) > -0.3:
+		chase = false
+		detection = 0.0
+		pursuing_perch = null
+		creature_up = false
+		investigate = 4.0
+		target = creature.position + push * 14.0
+		creature.position = creature.position + push * 1.4
+		creature.position.y = ground_surface_height(creature.position)
+		hunted = null
+		hit = true
+	for c in population.list:
+		if c.body.visible and c.body.position.distance_to(from) < reach and (c.body.position - from).dot(push) > -0.3:
+			population.end_chase(c, "investigate")
+			c.target = c.body.position + push * 16.0
+			c.cooldown = 30.0
+			c.body.position = c.body.position + push * 1.4
+			c.body.position.y = ground_surface_height(c.body.position)
+			hit = true
+	if story != null:
+		for sl in story.sleepers:
+			if sl.state in ["wake", "chase"] and sl.body.position.distance_to(from) < reach:
+				sl.state = "return"
+				sl.anim.play("walk", 0.3)
+				hit = true
+		if hit:
+			story.threats.raise(0.05)   # a scuffle is noisy
+	print("[shove] hit=%s" % hit)
+	return hit
 
 func throw_decoy() -> void:
 	if decoys == 0 or not creature.visible:
@@ -3615,7 +3882,7 @@ func _physics_process(delta: float) -> void:
 	if not started or ended:
 		return
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and coop == null and not bot:
-		show_message("Paused\nClick to resume")
+		show_message("Paused\nClick to resume\nH  How to play     O  Options")
 		return
 	step_world(delta)
 
@@ -3643,12 +3910,12 @@ func step_world(delta: float) -> void:
 			return
 	var move := Vector3.ZERO
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not (me.down or me.escaped):
-		move.x = float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
-		move.z = float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
+		move.x = float(Prefs.pressed("right")) - float(Prefs.pressed("left"))
+		move.z = float(Prefs.pressed("back")) - float(Prefs.pressed("forward"))
 	if bot:
 		bot_step()
 		move.z = -1.0 if time < 8.0 else 0.0
-	var sprinting: bool = not carrying and not (story != null and story.heavy()) and not crouched and move.length() > 0 and stamina > 4 and Input.is_physical_key_pressed(KEY_SHIFT)
+	var sprinting: bool = not carrying and not (story != null and story.heavy()) and not crouched and move.length() > 0 and stamina > 4 and Prefs.pressed("sprint")
 	stamina = clampf(stamina + (-29.0 if sprinting else (0.0 if spore_time > 0.0 else 17.0))*delta,0,100)
 	var waterline := -.23
 	if fall_height>0 and (Vector2(player.position.x-swamps[1].x,player.position.z-swamps[1].z)/basin_sizes[1]).length()<1:
@@ -3719,6 +3986,11 @@ func step_world(delta: float) -> void:
 		update_howl(delta)   # a client hears the island's distant howls too
 	if coop == null or coop.is_host:
 		population.update(delta)
+	update_pings(delta)
+	check_hints(delta)
+	caption_time = maxf(caption_time - delta, 0.0)
+	if caption_time <= 0.0:
+		caption.text = ""
 	if story != null and not ended:
 		story.step(delta)
 	update_hud()
@@ -3727,6 +3999,7 @@ func step_world(delta: float) -> void:
 # boards; helps up a downed teammate on the way. Teleports between steps (it tests the network, not walking).
 var bot_stage := 0
 var bot_wait := 0.0
+var bot_tried := false
 func bot_step() -> void:
 	bot_wait -= get_physics_process_delta_time()
 	if bot_wait > 0.0 or me.down or me.escaped or not started:
@@ -3742,6 +4015,10 @@ func bot_step() -> void:
 	if story != null:
 		bot_expedition()
 		return
+	if not bot_tried and time > 2.0:
+		bot_tried = true
+		ping()
+		shove()
 	if bot_stage == 0 and time > 9.0:
 		bot_stage = 1
 		player.position = battery.position + Vector3(0.6, 0.3, 0)
@@ -4193,7 +4470,8 @@ func update_hud() -> void:
 			if not s.local:
 				var state := "aboard" if s.escaped else ("DOWN" if s.down else ("gone" if s.away else "%d m" % roundi(s.position.distance_to(player.position))))
 				crew.append("%s %s" % [s.name, state])
-		hud.text += "\nCREW  " + "   ".join(crew)
+		if not crew.is_empty():
+			hud.text += "\nCREW  " + "   ".join(crew)
 		if me.down:
 			hud.text += "\nYou're down. Stay still: a teammate can help you up."
 		if coop.revive_target != null:
@@ -4213,11 +4491,11 @@ func update_hud() -> void:
 	var actions := {"wood":"Collect wood","pickup":"Pick up battery","power":"Power radio and call rescue","drop":"Set down battery","climb":"Climb tree","descend":"Climb down","place_screen":"Place screen   •   T Rotate   •   B Cancel","build_door":"Build cave door","open_door":"Open cave door","close_door":"Close cave door","escape":"Board rescue boat","revive":"Help them up (hold)"}
 	var key := action()
 	var label: String = str(actions[key]) if actions.has(key) else (story.label(key) if story != null else key)
-	prompt.text = "+" if key.is_empty() else "+\nE  " + label
+	prompt.text = "+" if key.is_empty() else "+\n%s  %s" % [Prefs.key_name("use"), label]
 	if platform_spot() != null:
-		prompt.text += "\nV  Build platform (2 planks)"
+		prompt.text += "\n%s  Build platform (2 planks)" % Prefs.key_name("platform")
 	if perch != null and perch.higher != null and climb_path.is_empty() and not placing_screen and near_trunk():
-		prompt.text += "\nQ  Climb higher"
+		prompt.text += "\n%s  Climb higher" % Prefs.key_name("climb")
 	if perch != null and climb_path.is_empty() and not near_trunk():
 		prompt.text += "\nWalk back to the trunk to climb"
 
