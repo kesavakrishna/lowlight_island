@@ -109,7 +109,7 @@ void fragment() {
 		vec3 inside = scatter_color.rgb * 0.7;
 		vec3 col = mix(inside, sky, window);
 		col += sun_light.rgb * pow(max(dot(-bounce, sun_dir), 0.0), 120.0) * 0.6 * window;
-		col += vec3(0.25, 0.85, 0.95) * abs(ripple) * plankton_glow * night_amount * 3.0;
+		col += vec3(0.25, 0.85, 0.95) * abs(ripple) * plankton_glow * night_amount * 3.0 * (body == 0 ? 1.0 : 0.15);
 		ALBEDO = col;
 		ALPHA = 1.0;
 	} else {
@@ -137,6 +137,11 @@ void fragment() {
 
 		// Reflection: sky, then the scene by a short screen-space march where the preset allows.
 		vec3 reflection = mix(sky_tint.rgb, sky_zenith.rgb, 1.0 - exp(-3.2 * max(bounce.y, 0.0)));
+		// World update: streams, lakes and pools lie among trees, so near the horizon they mirror the
+		// forest, not the pale sky (they read white at low angles).
+		if (body != 0) {
+			reflection = mix(reflection, vec3(0.1, 0.16, 0.09), 0.6 * (1.0 - smoothstep(0.05, 0.45, bounce.y)));
+		}
 		reflection *= mix(1.0, 0.32, night_amount);
 		if (ssr_steps > 0 && fresnel > 0.05) {
 			vec3 ray = reflect(-VIEW, NORMAL);
@@ -187,7 +192,7 @@ void fragment() {
 		// Plankton: moving water glows blue-green at night, bright enough to bloom.
 		// Moving water glows most: ripples, wakes and breaking crests; the still shore line only a little.
 		float stir = clamp(foam * 0.4 + abs(ripple) * 4.0, 0.0, 1.5);
-		col += vec3(0.18, 0.95, 0.88) * stir * plankton_glow * night_amount * 2.4;
+		col += vec3(0.18, 0.95, 0.88) * stir * plankton_glow * night_amount * 2.4 * (body == 0 ? 1.0 : 0.15);  // world update: plankton is a sea thing; fresh water barely glows
 
 		// A falling sheet (cascades and the waterfall lip) shows streaks instead of the flat surface.
 		vec3 face = normalize(cross(dFdx(world_pos), dFdy(world_pos)));

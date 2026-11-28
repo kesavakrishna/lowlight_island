@@ -77,3 +77,103 @@ caustics_strength={
 "type": "float",
 "value": 1.0
 }
+tex_ground={
+"type": "sampler2D",
+"value": "res://world/textures/brown_mud_leaves_01_diff.jpg"
+}
+tex_ground_n={
+"type": "sampler2D",
+"value": "res://world/textures/brown_mud_leaves_01_nor_gl.jpg"
+}
+tex_grass={
+"type": "sampler2D",
+"value": "res://world/textures/leafy_grass_diff.jpg"
+}
+tex_grass_n={
+"type": "sampler2D",
+"value": "res://world/textures/leafy_grass_nor_gl.jpg"
+}
+tex_moss={
+"type": "sampler2D",
+"value": "res://world/textures/rocky_terrain_02_diff.jpg"
+}
+tex_moss_n={
+"type": "sampler2D",
+"value": "res://world/textures/rocky_terrain_02_nor_gl.jpg"
+}
+tex_cliff={
+"type": "sampler2D",
+"value": "res://world/textures/cliff_side_diff.jpg"
+}
+tex_cliff_n={
+"type": "sampler2D",
+"value": "res://world/textures/cliff_side_nor_gl.jpg"
+}
+tex_rock={
+"type": "sampler2D",
+"value": "res://world/textures/mossy_rock_diff.jpg"
+}
+tex_rock_n={
+"type": "sampler2D",
+"value": "res://world/textures/mossy_rock_nor_gl.jpg"
+}
+tex_bark={
+"type": "sampler2D",
+"value": "res://world/textures/bark_brown_02_diff.jpg"
+}
+tex_bark_n={
+"type": "sampler2D",
+"value": "res://world/textures/bark_brown_02_nor_gl.jpg"
+}
+tex_pebbles={
+"type": "sampler2D",
+"value": "res://world/textures/river_small_rocks_diff.jpg"
+}
+tex_pebbles_n={
+"type": "sampler2D",
+"value": "res://world/textures/river_small_rocks_nor_gl.jpg"
+}
+tex_sand={
+"type": "sampler2D",
+"value": "res://world/textures/coast_sand_01_diff.jpg"
+}
+tex_sand_n={
+"type": "sampler2D",
+"value": "res://world/textures/coast_sand_01_nor_gl.jpg"
+}
+canopy_light={
+"type": "float",
+"value": 1.0
+}
+grass_height={
+"type": "sampler2D",
+"value": ""
+}
+grass_mask={
+"type": "sampler2D",
+"value": ""
+}
+grass_rect={
+"type": "vec4",
+"value": Vector4(-1280, -1280, 2562, 2562)
+}
+grass_center={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+bend_0={
+"type": "vec4",
+"value": Vector4(0, -1000, 0, 0)
+}
+bend_1={
+"type": "vec4",
+"value": Vector4(0, -1000, 0, 0)
+}
+bend_2={
+"type": "vec4",
+"value": Vector4(0, -1000, 0, 0)
+}
+bend_3={
+"type": "vec4",
+"value": Vector4(0, -1000, 0, 0)
+}

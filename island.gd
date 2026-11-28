@@ -61,6 +61,8 @@ const GRID_STEP := 2
 const CHUNK := 64
 var height_tiles := {}
 var habitat_tiles := {}
+var terrain_colors := {}  # world update: terrain vertex colours per tile, until world/grass.gd bakes its maps
+var grass_layer := preload("res://world/grass.gd").new()  # world update: grass and forest-floor herbs
 var overlook_tree: TreePerch
 var night_basin := Vector3.ZERO
 var night_grove_enabled := false
@@ -71,7 +73,6 @@ var forest_walk := PackedVector3Array()
 var trail_cells := {}
 var shrub_neighbors := {}
 var crown_anchors := {}
-var proxy_cells := {}
 var glow_materials: Array[StandardMaterial3D] = []
 const SEGMENTS := 368
 const RINGS := 364
@@ -147,6 +148,14 @@ var meadow_size := Vector2.ZERO
 var ridges: Array[Vector3] = []
 var landmark_pads: Array[Vector3] = []
 var terrain_noise := FastNoiseLite.new()
+var karst_region_noise := FastNoiseLite.new()  # world update: where the karst core is
+var mesa_noise := FastNoiseLite.new()          # the mesas and their upper tiers
+var ramp_noise := FastNoiseLite.new()          # which mesa edges are cliffs and which are ramps
+var mesa_height_noise := FastNoiseLite.new()   # 30-60 m mesas
+var roll_noise := FastNoiseLite.new()          # gentle rolling hills and hollows
+var roll_mask_noise := FastNoiseLite.new()     # where the ground rolls and where it stays flat
+const MESA_LOW := 30.0
+const MESA_HIGH := 60.0
 var terrain_body: StaticBody3D
 var waters: Array[ShaderMaterial] = []
 var rock_noise := FastNoiseLite.new()
@@ -291,6 +300,21 @@ func generate_layout() -> void:
 		landmark_pads.append(pad)
 	terrain_noise.seed = rng.randi()
 	terrain_noise.frequency = 0.012
+	# World update: the karst core (see karst_lift). Three noise fields: where the karst region is, the
+	# mesas inside it, and which mesa edges are sheer cliffs and which are walkable ramps.
+	for field_noise in [karst_region_noise, mesa_noise, ramp_noise, mesa_height_noise]:
+		field_noise.seed = rng.randi()
+	karst_region_noise.frequency = 0.0022
+	mesa_noise.frequency = 0.005
+	mesa_noise.fractal_octaves = 3
+	mesa_noise.fractal_gain = 0.35
+	ramp_noise.frequency = 0.011
+	mesa_height_noise.frequency = 0.004
+	roll_noise.seed = rng.randi()
+	roll_noise.frequency = 0.011
+	roll_noise.fractal_octaves = 2
+	roll_mask_noise.seed = rng.randi()
+	roll_mask_noise.frequency = 0.004
 	trace_channels()
 	fall_edge = -(river_origin(-1.0)+fall_distance+1.0)
 	fall_river_u = river_center(fall_edge)
@@ -316,6 +340,127 @@ func generate_layout() -> void:
 			if elevation(q) > 24.0 or swamp_weight(q) > 0.0: flat = false
 		if flat: plains.append(c)
 	water.plan_lagoon()  # the showcase lagoon, before any terrain is built
+	plan_cascades()
+
+# World update: 3-6 small waterfalls spill off the mesa cliffs (karst springs come out of cliff faces).
+# Each is [cliff top, pool centre, pool water level, fall direction]. The pool is carved in elevation(), the
+# falling sheet and mist are built by build_cascades(), and world/water.gd treats the pool as water.
+var cascades: Array[Array] = []
+const CASCADE_POOL := 6.5
+
+func plan_cascades() -> void:
+	var wanted := rng.randi_range(3, 6)
+	for attempt in range(5000):
+		if cascades.size() >= wanted:
+			break
+		var p := axis*rng.randf_range(-220.0, 520.0)+side*rng.randf_range(-520.0, 520.0)
+		var depth := coast_depth(p)
+		var lift := karst_lift(p, depth, p.dot(axis)) if depth > 30.0 else 0.0
+		if lift < 22.0:
+			continue
+		var turn := rng.randf()*TAU
+		for k in range(8):
+			var dir := Vector3(cos(turn+k*TAU/8.0), 0, sin(turn+k*TAU/8.0))
+			var top := p
+			var found := false
+			for s in range(1, 40):
+				var q := p+dir*s*0.5
+				if karst_lift(q, coast_depth(q), q.dot(axis)) < lift-1.5:
+					top = p+dir*(s-1)*0.5
+					found = true
+					break
+			if not found:
+				continue
+			var pool := top+dir*(CASCADE_POOL+3.0)
+			if karst_lift(pool, coast_depth(pool), pool.dot(axis)) > 3.0 or swamp_weight(pool) > 0.0 or freshwater_distance(pool) < 12.0:
+				continue
+			if cascades.any(func(c: Array) -> bool: return (c[1] as Vector3).distance_to(pool) < 110.0):
+				continue
+			var level := INF
+			for r in range(9):
+				var ring := pool if r == 8 else pool+Vector3(cos(r*TAU/8.0), 0, sin(r*TAU/8.0))*CASCADE_POOL
+				level = minf(level, elevation(ring))
+			top.y = elevation(top-dir*1.0)
+			if top.y-level < 15.0:
+				continue
+			cascades.append([top, pool, level+0.15, dir])
+			break
+
+# How deep the ground is cut for a cascade's plunge pool (used by elevation()).
+func cascade_pool(pos: Vector3, h: float) -> float:
+	for c in cascades:
+		var d := Vector2(pos.x-c[1].x, pos.z-c[1].z).length()
+		if d < CASCADE_POOL+1.5:
+			h = lerpf(h, minf(h, float(c[2])-1.3), 1.0-smoothstep(CASCADE_POOL-1.5, CASCADE_POOL+1.5, d))
+	return h
+
+func cascade_at(p: Vector3) -> int:
+	for i in range(cascades.size()):
+		if Vector2(p.x-cascades[i][1].x, p.z-cascades[i][1].z).length() < CASCADE_POOL:
+			return i
+	return -1
+
+func build_cascades() -> void:
+	for c in cascades:
+		var top: Vector3 = c[0]
+		var pool: Vector3 = c[1]
+		var level: float = c[2]
+		var dir: Vector3 = c[3]
+		var across := dir.cross(Vector3.UP).normalized()
+		add_water(Vector3(pool.x, level, pool.z), Vector2.ONE*CASCADE_POOL*2.0, water.POOL, Vector3.ZERO, 0.0)
+		# An open clearing round the pool and in front of the fall, so it can be seen (no trees or plants).
+		for clear in [pool, pool+dir*12.0]:
+			karst.reserve(clear, CASCADE_POOL+6.0)
+			tree_sites.append(Vector3(clear.x, CASCADE_POOL+8.0, clear.z))
+		# The falling sheet: a ribbon from the lip down the face, 0.5 m off the rock, all white water.
+		var builder := SurfaceTool.new()
+		builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var last := PackedVector3Array()
+		var y := top.y+0.12
+		var steps := 60
+		var run := top.distance_to(Vector3(pool.x, top.y, pool.z))-CASCADE_POOL*0.6
+		var falling := false
+		for i in range(steps+1):
+			var t := float(i)/steps
+			var at := top+dir*(t*run)
+			var ground_here := ground_surface_height(at)
+			# The sheet starts at the lip, where the ground first drops away (no strip lying on the mesa top).
+			if not falling and ground_here > top.y-0.8 and i < steps:
+				continue
+			falling = true
+			var drop := y-maxf(ground_here+0.5, level)
+			y = minf(y, maxf(ground_here+0.5, level))
+			var mid := Vector3(at.x, y, at.z)+dir*0.3
+			var half := lerpf(1.1, 2.2, t)
+			var row := PackedVector3Array([mid-across*half, mid+across*half])
+			if not last.is_empty():
+				for point in [last[0], row[1], last[1], last[0], row[0], row[1]]:
+					builder.set_color(Color(1.0, clampf(0.35+drop, 0.35, 0.85), 0.0))  # white where it falls fastest
+					builder.set_normal(-dir)
+					builder.add_vertex(point)
+			last = row
+		var sheet := mesh(self, builder.commit(), Vector3.ZERO, Color.WHITE)
+		var mat: ShaderMaterial = water.make_material(water.RIVER)
+		mat.set_shader_parameter("current", Vector2(dir.x, dir.z)*2.5)
+		sheet.material_override = mat
+		sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		waters.append(mat)
+		var mist := MeshInstance3D.new()
+		var cloud := QuadMesh.new()
+		cloud.size = Vector2(9, 4)
+		mist.mesh = cloud
+		mist.position = Vector3(pool.x, level+1.4, pool.z)-dir*2.0
+		var spray := ShaderMaterial.new()
+		spray.shader = preload("res://waterfall_mist.gdshader")
+		mist.material_override = spray
+		mist.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mist.visibility_range_end = 165
+		add_child(mist)
+		for k in range(10):
+			var a := TAU*k/10.0
+			var ring := pool+Vector3(cos(a), 0, sin(a))*rng.randf_range(CASCADE_POOL, CASCADE_POOL+2.0)
+			ring.y = ground_surface_height(ring)
+			karst.add_boulder(ring, rng.randf_range(0.7, 1.8), true)
 
 func _ready() -> void:
 	water.setup(self)
@@ -461,6 +606,20 @@ func build_world() -> void:
 	atmosphere.fog_density = 0.006
 	atmosphere.fog_sky_affect = 0.0
 	atmosphere.fog_height = 0.5
+	# World update: layered haze. Far ground takes on the sky's colour (aerial perspective), the haze
+	# brightens toward the sun, and it pools in the valleys (height fog). AgX tone mapping keeps the bright,
+	# sunny greens from clipping; SSAO comes from the quality preset (ui/settings.gd).
+	atmosphere.fog_aerial_perspective = 0.55
+	atmosphere.fog_sun_scatter = 0.32
+	atmosphere.fog_height = 3.0
+	atmosphere.tonemap_mode = Environment.TONE_MAPPER_LINEAR  # the previous version's (owner preferred its ground colours)
+	atmosphere.tonemap_exposure = 1.0
+	atmosphere.adjustment_enabled = true
+	atmosphere.adjustment_saturation = 1.08
+	atmosphere.adjustment_contrast = 1.05
+	atmosphere.ssao_radius = 1.6
+	atmosphere.ssao_intensity = 1.6
+	atmosphere.ssao_light_affect = 0.15
 	# No bloom: it turned specks of sky between swaying leaves into flickering points of light.
 	add_child(world)
 	add_child(sun)
@@ -486,10 +645,31 @@ func build_world() -> void:
 				habitat_trees.append(kind)
 				flora[kind+" distant"] = load("res://flora/"+kind+" distant.res")
 				skeletons[kind] = JSON.parse_string(FileAccess.get_file_as_string("res://flora/"+kind+".skeleton.json"))
+	# World update: the new trees and plants (world/make_flora.gd).
+	for kind in NEW_TREES+NEW_FILLERS+["Arch Root"]:
+		flora[kind] = load("res://flora/"+kind+".res")
+		flora[kind+" distant"] = load("res://flora/"+kind+" distant.res")
+		skeletons[kind] = JSON.parse_string(FileAccess.get_file_as_string("res://flora/"+kind+".skeleton.json"))
+	for kind in NEW_PLANTS:
+		flora[kind] = load("res://flora/"+kind+".res")
 	ecology.setup(self)
+	# World update: one leaf material for all foliage (photo leaves, see habitat_wind.gdshader); the near
+	# models' foliage switches to it in dress_flora_materials(). Distant models have no leaf coordinates.
 	var breeze := ShaderMaterial.new()
 	breeze.resource_name="Foliage"
 	breeze.shader=preload("res://habitat_wind.gdshader")
+	breeze.set_shader_parameter("leaves_broad",preload("res://world/textures/leaves_broad.png"))
+	breeze.set_shader_parameter("leaves_slim",preload("res://world/textures/leaves_slim.png"))
+	breeze.set_shader_parameter("leaves_spray",preload("res://world/textures/leaves_spray.png"))
+	var leaf_rects: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://world/textures/leaves.json"))
+	for set_name in ["broad","slim"]:
+		var rects: Array = []
+		for r in leaf_rects[set_name]:
+			rects.append(Vector4(r[0],r[1],r[2],r[3]))
+		while rects.size() < 6:
+			rects.append(rects[rects.size()%maxi(leaf_rects[set_name].size(),1)])
+		breeze.set_shader_parameter(set_name+"_rects",rects.slice(0,6))
+	leaf_material = breeze
 	for base in HABITAT_TREES+SHRUBS+HERBS:
 		for suffix in [""," - spreading"]:
 			var mesh_data: ArrayMesh = flora[base+suffix]
@@ -506,6 +686,7 @@ func build_world() -> void:
 			mesh_data.surface_set_material(index,material)
 			glow_materials.append(material)
 			ecology.colors[name_key]=material.emission
+	dress_flora_materials()
 	night_basin = lake_outlet + axis*basin_sizes.back().x*1.14
 	night_grove_enabled = rng.randf()<.82
 	build_terrain()
@@ -515,6 +696,7 @@ func build_world() -> void:
 	var rock := rock_mesh()
 	karst.setup(self)
 	karst.place_karst()
+	build_cascades()  # world update: waterfalls off the mesa cliffs
 	if story != null:
 		story.plan()  # reserve the expedition sites before anything is planted
 	ecology.reserve_nursewood()
@@ -546,6 +728,7 @@ func build_world() -> void:
 	add_tree(tree,29.0,true)
 	add_understory(grove)
 	plant_outer_island()
+	place_arch_roots()  # world update: mossy roots arching over trails and streams
 	if not ecology.instances.has("Arch Palm"):
 		for station in forest_walk:
 			var site:Vector3=station+side*8
@@ -645,6 +828,65 @@ func build_world() -> void:
 	build_creature()
 	if story != null:
 		story.build()
+	build_far_forest()
+	grass_layer.setup(self)
+	add_child(grass_layer)
+	grass_layer.build()
+
+var leaf_material: ShaderMaterial  # world update: the shared photo-leaf foliage material (habitat_wind.gdshader)
+
+# World update: the baked flora's standard materials get the CC0 photo bark (projected from all three
+# sides, brightened to an average of about 1 so the model's own colours still lead) and leaves that glow
+# yellow-green when the sun shines through them.
+func dress_flora_materials() -> void:
+	var bark: Image = (load("res://world/textures/bark_brown_02_diff.jpg") as Texture2D).get_image()
+	bark.decompress()
+	bark.resize(1024, 1024)
+	bark.adjust_bcs(3.4, 1.15, 0.35)
+	bark.generate_mipmaps()
+	var bark_tex := ImageTexture.create_from_image(bark)
+	var bark_normal: Texture2D = load("res://world/textures/bark_brown_02_nor_gl.jpg")
+	var stone: Image = (load("res://world/textures/mossy_rock_diff.jpg") as Texture2D).get_image()
+	stone.decompress()
+	stone.resize(1024, 1024)
+	stone.adjust_bcs(2.6, 1.1, 0.55)
+	stone.generate_mipmaps()
+	var stone_tex := ImageTexture.create_from_image(stone)
+	var stone_normal: Texture2D = load("res://world/textures/mossy_rock_nor_gl.jpg")
+	var done := {}
+	for key in flora:
+		var model = flora[key]
+		if not model is ArrayMesh:
+			continue
+		for i in model.get_surface_count():
+			var mat = model.surface_get_material(i)
+			# Foliage with baked leaf coordinates (world/bake_leaves.gd) shows photo leaves.
+			if mat is StandardMaterial3D and mat.resource_name == "Foliage" and model.surface_get_format(i) & Mesh.ARRAY_FORMAT_TEX_UV2:
+				model.surface_set_material(i, leaf_material)
+				continue
+			if not mat is StandardMaterial3D or done.has(mat):
+				continue
+			done[mat] = true
+			if mat.resource_name in ["Stone", "Rock"]:
+				mat.albedo_texture = stone_tex
+				mat.normal_enabled = true
+				mat.normal_texture = stone_normal
+				mat.normal_scale = 1.0
+				mat.uv1_triplanar = true
+				mat.uv1_world_triplanar = true
+				mat.uv1_scale = Vector3(0.4, 0.4, 0.4)
+				mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+			elif mat.resource_name in ["Wood", "Cutwood"]:
+				mat.albedo_texture = bark_tex
+				mat.normal_enabled = true
+				mat.normal_texture = bark_normal
+				mat.normal_scale = 0.9
+				mat.uv1_triplanar = true
+				mat.uv1_scale = Vector3(0.7, 0.35, 0.7)
+				mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+			elif mat.resource_name in ["Foliage", "Blades", "Petals"]:
+				mat.backlight_enabled = true
+				mat.backlight = Color(0.42, 0.5, 0.22)
 
 # Continuous forest follows the long axis of each overlapping island lobe.
 func forest_field(p: Vector3) -> float:
@@ -683,7 +925,7 @@ func map_forest() -> void:
 			values.append(score)
 			cells[Vector2i(x,z)]=score
 	values.sort()
-	forest_cut=values[floori(values.size()*.45)]  # about 55% of the land is forest (owner's mix: 55 forest / 30 open / 15 rock)
+	forest_cut=values[floori(values.size()*.36)]  # world update: about 64% of the inland is forest (karst jungle and highland cloud forest)
 	var dry := {}
 	for key: Vector2i in cells:
 		if cells[key]<forest_cut: continue
@@ -786,6 +1028,8 @@ func freshwater_distance(p: Vector3) -> float:
 	var v := p.dot(side)
 	if absf(v)>river_origin(v) and absf(v)<river_mouth[0 if v>=0 else 1]:
 		distance=minf(distance,absf(p.dot(axis)-river_center(v))-3)
+	for c in cascades:  # world update: the mesa waterfalls' pools
+		distance=minf(distance,Vector2(p.x-c[1].x,p.z-c[1].z).length()-CASCADE_POOL)
 	return distance
 
 func habitat_at(p: Vector3) -> int:
@@ -806,8 +1050,9 @@ func habitat_plant(p: Vector3, habitat: int, sample: int) -> String:
 	var dominant := clampi(floori((patch+.55)*5.0),0,4)
 	var index := dominant if rng.randf()<.48 else (sample+rng.randi_range(1,5))%6
 	var base: String = palette[index]
-	if rng.randf()<.12:
-		base = ALL_GROUND[rng.randi()%ALL_GROUND.size()]  # every ground model turns up everywhere
+	if rng.randf()<.3:
+		var pool: Array = ALL_GROUND+NEW_FLOOR+NEW_FLOOR  # world update: the new floor plants join the mix
+		base = pool[rng.randi()%pool.size()]  # every ground model turns up everywhere
 	return variant(base) if base in SHRUBS or base in HERBS else base
 
 # ---- Karst jungle planting (v3) ----
@@ -827,6 +1072,123 @@ const MODEL_SLOTS := {
 }
 # Shelfwood, Veil Banyan, Umbrella Fig, Tiered Copperwood, Leaning River Myrtle and all 12 habitat trees.
 const MIXED_TREES := [0,1,3,4,5,11,12,13,14,15,16,17,18,19,20,21,22]
+# World update: new trees and plants (world/make_flora.gd), our own designs. They follow the habitat trees in
+# the species list (tree_kinds()). The first six are climbable; the rest are scenery with solid trunks.
+const NEW_TREES := ["Moss Titan","Cloud Crown A","Cloud Crown B","Terrace Tree","Bonsai Cedar","Shelf Giant",
+	"Sky Palm","Fan Palm","Spinefrond","Stilt Mangrove","Strangler Fig"]
+const NEW_FILLERS := ["Tall Tree Fern","Rough Tree Fern","Golden Bamboo","Black Bamboo"]
+const NEW_PLANTS := ["Split Leaf","Giant Elephant Ear","Nest Fern","Lace Fern","Tall Sword Fern","Tiger Leaf",
+	"Pink Plume Grass","Violet Spike","Cup Bromeliad","Lobster Claw","Moss Mound","Creeping Carpet",
+	"Mossy Stump","Bracket Mushrooms","Pitcher Plant","Reed Clump","Water Fern","Shallows Anemone",
+	"Bank Shrub","Star Lily"]
+const NEW_FLOOR := ["Split Leaf","Giant Elephant Ear","Nest Fern","Lace Fern","Tall Sword Fern","Moss Mound",
+	"Creeping Carpet","Mossy Stump","Bracket Mushrooms","Pitcher Plant","Tiger Leaf","Cup Bromeliad"]
+const NEW_COLOUR := ["Tiger Leaf","Pink Plume Grass","Violet Spike","Cup Bromeliad","Lobster Claw"]
+const NEW_BANK := ["Reed Clump","Water Fern","Bank Shrub","Star Lily","Nest Fern"]
+
+# World update: giant mossy roots arching over the forest walk and over forest streams, like natural
+# doorways (up to 12 in all). Legs on each side, 6 m clear underneath.
+func place_arch_roots() -> void:
+	var spans: Array = []
+	for i in range(6, forest_walk.size()-2, 9):
+		var a := forest_walk[i]
+		var b := forest_walk[i+1]
+		spans.append([a, Vector3(b.x-a.x, 0, b.z-a.z)])
+	for k in range(2):
+		var sign_v := 1.0 if k == 0 else -1.0
+		for f in [0.35, 0.7]:
+			var v: float = sign_v*lerpf(river_origin(sign_v), river_mouth[k], f)
+			var c := axis*river_center(v)+side*v
+			spans.append([c, side*sign_v])
+	var placed := 0
+	for span in spans:
+		if placed >= 12:
+			break
+		var at: Vector3 = span[0]
+		var along: Vector3 = (span[1] as Vector3).normalized()
+		if along.length_squared() < 0.5 or regional_cover(at) < 0.45 or karst.in_rock(at, 9.0) or coast_depth(at) < 20.0:
+			continue
+		var across := along.cross(Vector3.UP).normalized()
+		var size := rng.randf_range(0.85, 1.15)
+		var legs := [at+across*7.0*size, at-across*7.0*size]
+		var feet: Array[float] = []
+		var clear := true
+		for leg: Vector3 in legs:
+			if not tree_clearance(leg, 2.5) or karst.in_rock(leg, 2.0) or water.too_deep(leg):
+				clear = false
+			feet.append(ground_surface_height(leg))
+		if not clear or absf(feet[0]-feet[1]) > 2.0:
+			continue
+		var pose := Transform3D(Basis(across, Vector3.UP, across.cross(Vector3.UP)).scaled(Vector3.ONE*size), Vector3(at.x, minf(feet[0], feet[1]), at.z))
+		place_flora("Arch Root", pose, 200.0)
+		if not trunk_shapes.has("Arch Root"):
+			var woody := ArrayMesh.new()
+			woody.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, flora["Arch Root"].surface_get_arrays(0))
+			trunk_shapes["Arch Root"] = woody.create_trimesh_shape()
+		var body := StaticBody3D.new()
+		var hit := CollisionShape3D.new()
+		hit.shape = trunk_shapes["Arch Root"]
+		body.add_child(hit)
+		body.transform = pose
+		add_child(body)
+		for leg: Vector3 in legs:
+			tree_sites.append(Vector3(leg.x, 2.5, leg.z))
+		placed += 1
+
+# The new trees collide as smooth closed tubes along their skeleton (trunk and main branches), not their
+# exact wood: buttress fins, stilt roots and a strangler's netted strands made gaps a player could wedge
+# into. Branches still carry you when you climb (the footing strips sit on top of them).
+func skeleton_collision(kind: String) -> ConcavePolygonShape3D:
+	var skel: Dictionary = skeletons[kind]
+	var tubes: Array = [[skel.trunk, skel.trunkRadii]]
+	for limb in skel.branches:
+		tubes.append([limb.points, limb.radii])
+	var faces := PackedVector3Array()
+	for t in tubes:
+		var pts: Array = t[0]
+		var radii: Array = t[1]
+		var rings: Array = []
+		for j in range(pts.size()):
+			var p := sk_point(pts[j])
+			var ahead := sk_point(pts[mini(j+1, pts.size()-1)])-sk_point(pts[maxi(j-1, 0)])
+			var dir := ahead.normalized() if ahead.length() > 0.001 else Vector3.UP
+			var u := dir.cross(Vector3(0.3, 0.1, 0.95)).normalized()
+			var w := dir.cross(u)
+			var ring := PackedVector3Array()
+			for k in range(8):
+				var a := TAU*k/8.0
+				ring.append(p+(u*cos(a)+w*sin(a))*float(radii[j]))
+			rings.append(ring)
+		for j in range(rings.size()-1):
+			for k in range(8):
+				var a: Vector3 = rings[j][k]
+				var b: Vector3 = rings[j][(k+1)%8]
+				var c: Vector3 = rings[j+1][(k+1)%8]
+				var d: Vector3 = rings[j+1][k]
+				faces.append_array(PackedVector3Array([a, b, c, a, c, d]))
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(faces)
+	return shape
+
+func tree_kinds() -> Array:
+	return ["Shelfwood","Veil Banyan","Crown Fern"]+CANOPY+COAST_TREES+habitat_trees+NEW_TREES+NEW_FILLERS
+
+# By habitat, mixed (owner's choice): giants and fungus trees in the deep forest, mangroves and figs by the
+# water, terrace and bonsai trees up on the mesas and highlands, palms and the lighter crowns at the edges.
+func new_tree_for(p: Vector3, cover_weight: float) -> String:
+	var water_near := freshwater_distance(p)
+	var choices: Array
+	if water_near < 4.0:
+		choices = ["Stilt Mangrove","Stilt Mangrove","Strangler Fig","Sky Palm"]
+	elif water_near < 14.0:
+		choices = ["Strangler Fig","Moss Titan","Sky Palm","Cloud Crown A","Fan Palm"]
+	elif elevation(p) > 20.0:
+		choices = ["Terrace Tree","Bonsai Cedar","Cloud Crown B","Terrace Tree","Spinefrond"]
+	elif cover_weight < 0.7:
+		choices = ["Fan Palm","Sky Palm","Spinefrond","Cloud Crown A","Terrace Tree","Cloud Crown B"]
+	else:
+		choices = ["Moss Titan","Shelf Giant","Cloud Crown A","Cloud Crown B","Strangler Fig","Moss Titan"]
+	return choices[rng.randi()%choices.size()]
 # Needle Cushion is left out: its hundreds of fine needles shimmer into specks of light at night.
 const ALL_GROUND := ["Bowcane","Terrace Myrtle","Flood Willow","Pendant Coffee","Stone Heather","Gap Candlewood","Nursewood Shoots","Windbreak Scrub",
 	"Folded Lance","Shield Runner","Rain Parasol","Pleated Ground Fan","Jointed Brookwort",
@@ -847,7 +1209,7 @@ func open_ground(q: Vector3) -> bool:
 
 # Planted banks, bamboo groves, colour beds, night-glowing groups, and ferns crowding each rock's foot.
 func plant_karst_jungle(plants: Dictionary) -> void:
-	var bank_mix := ["Split-Leaf Monstera","Bank Maidenhair","Jointed Brookwort","Jungle Tall Grass","Tide Fern","Flood Willow","Broad-Leaf Carpet","Waterside Reeds"]
+	var bank_mix: Array = ["Split-Leaf Monstera","Bank Maidenhair","Jointed Brookwort","Jungle Tall Grass","Tide Fern","Flood Willow","Broad-Leaf Carpet","Waterside Reeds"]+NEW_BANK
 	# Stream and outlet banks, just above the water, left open at fords and crossings.
 	var stations: Array = []
 	for i in range(2):
@@ -895,6 +1257,29 @@ func plant_karst_jungle(plants: Dictionary) -> void:
 			var q := swamps[i]+Vector3(cos(a)*basin_sizes[i].x,0,sin(a)*basin_sizes[i].y)*sqrt(rng.randf())*.85
 			q.y = (fall_height if i==1 else 0.0)-.22
 			add_jungle_plant(plants,slot("Lily Pad Cluster"),Transform3D(Basis(Vector3.UP,rng.randf()*TAU),q))
+		# World update: colour massed along the shore, as in the reference marshes. A few long bands of
+		# rose-purple plume grass or purple ferns at the waterline, and orange fan plants standing in the
+		# shallows in small groups.
+		var water_y := (fall_height if i==1 else 0.0)-.22
+		for band in range(rng.randi_range(2,4)):
+			var a0 := rng.randf()*TAU
+			var span := rng.randf_range(0.35,0.9)
+			var band_kind := "Rose Plume Grass" if rng.randf()<.65 else slot("Purple Fern Fan")
+			for k in range(int(span*(basin_sizes[i].x+basin_sizes[i].y)*1.6)):
+				var a := a0+span*k/(span*(basin_sizes[i].x+basin_sizes[i].y)*1.6)+rng.randf_range(-.02,.02)
+				var q := swamps[i]+Vector3(cos(a)*basin_sizes[i].x,0,sin(a)*basin_sizes[i].y)*shore_scale(i,a)*rng.randf_range(.9,1.12)
+				q.y = ground_surface_height(q)-.04
+				if karst.keep_open(q) or coast_depth(q)<4 or q.y<water_y-.35: continue
+				add_jungle_plant(plants,band_kind,Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*rng.randf_range(.85,1.35)),q))
+		for group in range(rng.randi_range(1,3)):
+			var a := rng.randf()*TAU
+			var centre := swamps[i]+Vector3(cos(a)*basin_sizes[i].x,0,sin(a)*basin_sizes[i].y)*shore_scale(i,a)*.82
+			var fan: String = ["Shallows Anemone","Shallows Anemone",slot("Orange Fan Plant A"),slot("Orange Fan Plant B")][rng.randi()%4]
+			for k in range(rng.randi_range(3,5)):
+				var q := centre+Vector3(rng.randf_range(-3,3),0,rng.randf_range(-3,3))
+				q.y = ground_surface_height(q)-.05
+				if karst.keep_open(q) or q.y<water_y-.9: continue
+				add_jungle_plant(plants,fan,Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*rng.randf_range(1.0,1.5)),q))
 	# Bamboo groves, colour beds and glowing groups, all inside the forest.
 	var groves := 0
 	var beds := 0
@@ -910,11 +1295,12 @@ func plant_karst_jungle(plants: Dictionary) -> void:
 				var q := bed_spot(c,rng.randf_range(4.0,9.0))
 				if open_ground(q) and tree_clearance(q,1.2) and not karst.in_rock(q):
 					add_jungle_plant(plants,stand,Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*rng.randf_range(.85,1.3)),q))
-		elif beds<44 and attempt%3!=0:
+		elif beds<96 and attempt%3!=0:
 			beds += 1
-			var kind := slot(ACCENTS[rng.randi()%ACCENTS.size()])
-			var reach := rng.randf_range(2.0,5.0)
-			for j in range(rng.randi_range(3,8)):
+			var accents: Array = ACCENTS+NEW_COLOUR
+			var kind := slot(accents[rng.randi()%accents.size()])
+			var reach := rng.randf_range(3.0,7.0)  # world update: drifts of one species, not sprinkles
+			for j in range(rng.randi_range(6,16)):
 				var q := bed_spot(c,reach)
 				if open_ground(q):
 					add_jungle_plant(plants,kind,Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*rng.randf_range(.8,1.3)),q))
@@ -933,9 +1319,10 @@ func plant_karst_jungle(plants: Dictionary) -> void:
 
 func grow_continuous_forest(plants: Dictionary) -> void:
 	var local_species := {}
-	for u in range(104,1030,13):
+	for u in range(-260,1030,13):  # world update: the whole island (was from 104 m, past the old rescue area)
 		for v in range(-510,530,13):
 			var p := axis*(u+rng.randf_range(-6,6))+side*(v+rng.randf_range(-6,6))
+			if u < 104 and (p.length() < 45.0 or water.in_lagoon(p)): continue
 			var cover_weight := regional_cover(p)
 			if rng.randf()>minf(1,cover_weight*1.8) or coast_depth(p)<13 or near_jungle_bridge(p,10): continue
 			var down := (p-lake_outlet).dot(outlet_direction)
@@ -958,12 +1345,17 @@ func grow_continuous_forest(plants: Dictionary) -> void:
 					if alt not in used:
 						species=alt
 						break
-			var kind_name: String = (["Shelfwood","Veil Banyan","Crown Fern"]+CANOPY+COAST_TREES+habitat_trees)[species]
+			# World update: half the trees are the new species, chosen by habitat ("replace, don't add").
+			if rng.randf() < 0.5:
+				species = tree_kinds().find(new_tree_for(p,cover_weight))
+			var kind_name: String = tree_kinds()[species]
 			var height: float = skeletons[kind_name].height*rng.randf_range(.8,1.25)
+			var perch_count := perches.size()
 			if trail>3.8 and tree_clearance(p,6) and add_tree(p,height,false,species):
 				used.append(species)
 				if used.size()>5:used.pop_front()
 				local_species[cell]=used
+			if perches.size() > perch_count:  # a climbable tree: vines, tassels and moss hang from its branches
 				var site: TreePerch = perches.back()
 				var twig: Dictionary = skeletons[site.kind].branches[2]
 				var mount := site.pose*sk_point(twig.points[1])
@@ -977,10 +1369,31 @@ func grow_continuous_forest(plants: Dictionary) -> void:
 					break
 				crown_anchors[crown_cell]=mount
 				add_jungle_plant(plants,variant("Forked Tassel"),Transform3D(site.pose.basis,mount))
+				# World update: moss curtains and root veils hang from about half the big branches.
+				var limbs: Array = skeletons[site.kind].branches
+				for b in [4,7,11]:
+					if b < limbs.size() and rng.randf() < 0.45:
+						var hang: Vector3 = site.pose*sk_point(limbs[b].points[mini(2,limbs[b].points.size()-1)])
+						add_jungle_plant(plants,["Trailing Moss Curtain","Hanging Root Veil"][b%2],Transform3D(Basis(Vector3.UP,rng.randf()*TAU),hang))
 				var station: Array = trunk_at(site,site.trunk.y+1.4)
 				var normal := site.pose.basis.z.normalized()
 				var bark_pos: Vector3 = station[0]+normal*float(station[1])
 				add_jungle_plant(plants,variant("Ribbon Climber" if u%3 else "Shingle Creeper"),Transform3D(site.pose.basis.orthonormalized(),bark_pos))
+			# World update: a closed canopy. Young trees, tree ferns, palms and bamboo fill the gaps between the
+			# big trees (batched, without collision), so the crowns touch as in the reference jungle.
+			if cover_weight > 0.45 and trail > 3.8:
+				for f in range(3 if cover_weight > 0.8 else (2 if cover_weight > 0.6 else 1)):
+					var q := p+axis*rng.randf_range(-6.5,6.5)+side*rng.randf_range(-6.5,6.5)
+					if on_forest_walk(q) or swamp_weight(q)>.1 or coast_depth(q)<10 or ground_grade(q)>.8 or freshwater_distance(q)<3.0 or not tree_clearance(q,2.2): continue
+					q.y = ground_surface_height(q)-.1
+					var pick := rng.randf()
+					var filler: String = "Young Shelfwood" if pick<.25 else ("Crown Fern" if pick<.4 else ("Tall Tree Fern" if pick<.52 else ("Rough Tree Fern" if pick<.6 else ("Arch Palm" if pick<.7 else ("Golden Bamboo" if pick<.76 else ("Black Bamboo" if pick<.81 else ("Giant Reed Bamboo" if pick<.85 else habitat_trees[rng.randi()%habitat_trees.size()])))))))
+					var grown := rng.randf_range(.45,.7) if filler in habitat_trees else rng.randf_range(.8,1.3)
+					add_jungle_plant(plants,filler,Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*grown),q))
+			# Mossy fallen trunks lie across the forest floor (about one in fifteen forest cells).
+			if cover_weight > 0.6 and trail > 9.0 and rng.randf() < 0.07 and ground_grade(p) < .35 and tree_clearance(p,3.0):
+				var lying:=Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3.ONE*rng.randf_range(.45,.65)),Vector3(p.x,ground_surface_height(p)-.12,p.z))
+				add_jungle_plant(plants,"Fallen Trunk Crossing",lying)
 			if habitat==1 and u%64==44 and trail>14 and tree_clearance(p,2.0):
 				var log_pose:=Transform3D(Basis(Vector3.UP,river_phase+v).scaled(Vector3.ONE*.54),Vector3(p.x,ground_surface_height(p)-.12,p.z))
 				add_jungle_plant(plants,"Fallen Trunk Crossing",log_pose)
@@ -1086,41 +1499,70 @@ func dress_watercourses(plants: Dictionary) -> void:
 			pose.origin=nearest.pose*sk_point(limb.points[1])
 			add_jungle_plant(plants,"Luminous Shelf Fan" if j%2 else "Hanging Lantern Fungus",pose)
 
-func build_canopy_proxies() -> void:
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo=true
-	mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+# World update: the far forest. Each tree with a distant model becomes two or three low crown blobs sized
+# from that model, merged into one mesh per 64 m cell, drawn from FAR_BEGIN out to the horizon, so the
+# forest reaches the skyline instead of ending 200 m away. Colours vary by species, from deep green to the
+# occasional teal or olive stand.
+const FAR_CELL := 64.0
+const FAR_BEGIN := 190.0
+const FILLER_BEGIN := 100.0  # the batched young trees, palms and ferns hand over sooner
+var far_crowns := {}  # (64 m cell x, z, layer 0 trees / 1 batched fillers) -> Array of [pose, species]
+
+func build_far_forest() -> void:
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://world/far_canopy.gdshader")
 	var crown := SphereMesh.new()
-	crown.radial_segments=7
-	crown.rings=3
+	crown.radial_segments = 7
+	crown.rings = 3
 	var source := crown.get_mesh_arrays()
-	for cell in proxy_cells:
-		var builder:=SurfaceTool.new()
+	var verts: PackedVector3Array = source[Mesh.ARRAY_VERTEX]
+	var norms: PackedVector3Array = source[Mesh.ARRAY_NORMAL]
+	var index: PackedInt32Array = source[Mesh.ARRAY_INDEX]
+	var greens := [Color("2f5a2a"), Color("3d6a2c"), Color("4a7330"), Color("2c5a44"), Color("5a7a34"), Color("2a6a5a")]
+	for cell in far_crowns:
+		var builder := SurfaceTool.new()
 		builder.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for entry in proxy_cells[cell]:
-			var pose: Transform3D=entry[0]
-			var limbs: Array=skeletons[entry[1]].branches
-			for j in range(1,limbs.size(),2):
-				var limb: Dictionary=limbs[j]
-				var center:=pose*sk_point(limb.points[3])
-				var width:=pose.basis.x.length()*(5.2+1.8*sin(j*2.4))
-				var color:=Color("36552e").lerp(Color("657a41"),.5+.5*sin(j+center.x))
-				for idx in source[Mesh.ARRAY_INDEX]:
-					var vertex: Vector3=source[Mesh.ARRAY_VERTEX][idx]
-					builder.set_color(color)
-					builder.set_normal(source[Mesh.ARRAY_NORMAL][idx])
-					builder.add_vertex(center+vertex*Vector3(width,2.7,width))
+		for entry in far_crowns[cell]:
+			var pose: Transform3D = entry[0]
+			var box: AABB = flora[entry[1]+" distant"].get_aabb()
+			var tone: Color = greens[absi(hash(entry[1]))%greens.size()]
+			var crown_centre := box.position+box.size*Vector3(0.5, 0.62, 0.5)
+			var radii := box.size*Vector3(0.42, 0.36, 0.42)
+			var seed_value := absi(hash(pose.origin.round()))
+			for b in range(2+seed_value%2):
+				var a := b*2.4+float(seed_value%97)
+				var offset := Vector3(cos(a), 0.15*sin(a*1.7), sin(a))*radii*(0.0 if b == 0 else 0.55)
+				var colour := tone.lightened(0.06*float((seed_value>>b)%3))
+				for i in index:
+					builder.set_color(colour)
+					builder.set_normal((pose.basis*norms[i]).normalized())
+					var lump := 0.82+0.36*fposmod(sin(float(i*7+b*13+seed_value))*437.58, 1.0)  # lumpy, not a smooth ball
+					builder.add_vertex(pose*(crown_centre+offset+verts[i]*radii*lump*(1.0 if b == 0 else 0.75)))
 		builder.index()
-		var instance:=MeshInstance3D.new()
-		instance.mesh=builder.commit()
-		instance.material_override=mat
+		var instance := MeshInstance3D.new()
+		instance.mesh = builder.commit()
+		instance.material_override = mat
 		instance.add_to_group("canopy_horizon")
-		instance.visibility_range_begin=195
-		instance.visibility_range_begin_margin=8
-		instance.visibility_range_end=950
-		instance.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		instance.visibility_range_begin = FAR_BEGIN if cell.z == 0 else FILLER_BEGIN
+		instance.visibility_range_begin_margin = 10.0
+		instance.visibility_range_end = 2600.0
+		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(instance)
-	proxy_cells.clear()
+		if cell.z == 0: far_tree_layer.append(instance)
+	far_crowns.clear()
+	set_far_distance(far_distance)
+
+# The distance where trees hand over to the far forest (quality preset: ui/settings.gd "far").
+var far_distance := FAR_BEGIN
+var tree_far_meshes: Array[MeshInstance3D] = []
+var far_tree_layer: Array[MeshInstance3D] = []
+
+func set_far_distance(d: float) -> void:
+	far_distance = d
+	for m in tree_far_meshes:
+		m.visibility_range_end = maxf(d+12.0, m.visibility_range_begin+10.0)
+	for m in far_tree_layer:
+		m.visibility_range_begin = d
 
 func plant_outer_island() -> void:
 	var plants := {}
@@ -1134,7 +1576,6 @@ func plant_outer_island() -> void:
 		if site.kind in habitat_trees and site.higher.seat.y>highest:
 			highest=site.higher.seat.y
 			overlook_tree=site
-	build_canopy_proxies()
 	var rocks_placed := 0
 	var attachments := ["Hanging Fern Basket","Trailing Moss Curtain","Branch Rosette","Hanging Root Veil"]
 	for lobe_index in [1,2,3,4]:
@@ -1158,7 +1599,7 @@ func plant_outer_island() -> void:
 		if depth<8 and slope<.57 and rocks_placed<100:
 			var kind: String = coast_models[rocks_placed%6]
 			var stone := place_flora(kind,Transform3D(basis_y,p-Vector3.UP*.22),230)
-			stone.create_trimesh_collision()
+			stone.create_convex_collision(true,false)  # world update: solid, so you can never end up inside a rock
 			rocks_placed += 1
 			continue
 		var stream_distance := (p-lake_outlet).dot(outlet_direction)
@@ -1431,9 +1872,57 @@ func coast_depth(pos: Vector3) -> float:
 func outlet_point(distance_down: float) -> Vector3:
 	return lake_outlet + outlet_direction*distance_down+outlet_side*outlet_bend*(sin(distance_down*.028+river_phase)-sin(river_phase))
 
+# World update: the karst core. Flat-topped limestone mesas, 30-60 m, some with a second tier, rise out of
+# valley floors in a band through the middle of the island. Their edges are sheer cliffs in places and
+# long walkable ramps in others (ramp_noise). The valleys stay where the water is: no mesa near a river,
+# a lake or marsh, the waterfall shelf, the lake's gorge, the crash site, the plains or the coast, and the
+# karst fades out toward the highlands at the far end. Returns metres to add to the ground.
+func karst_lift(pos: Vector3, depth: float, u: float) -> float:
+	var region := smoothstep(-0.32, -0.02, karst_region_noise.get_noise_2d(pos.x, pos.z))
+	region *= smoothstep(10.0, 42.0, depth)*(1.0-smoothstep(380.0, 520.0, u))
+	region *= smoothstep(65.0, 115.0, Vector2(pos.x, pos.z).length())
+	if region <= 0.001:
+		return 0.0
+	for plain in plains:
+		region *= smoothstep(plain.z, plain.z+40.0, Vector2(u-plain.x, pos.dot(side)-plain.y).length())
+	for i in range(swamps.size()):
+		var reach: float = maxf(basin_sizes[i].x, basin_sizes[i].y)
+		region *= smoothstep(reach*1.5+6.0, reach*1.5+40.0, Vector2(pos.x-swamps[i].x, pos.z-swamps[i].z).length())
+	if region <= 0.001:
+		return 0.0
+	var v := pos.dot(side)
+	if absf(v) > river_origin(v)-30.0:
+		region *= smoothstep(16.0, 46.0, absf(u-river_center(v)))
+	var downstream := (pos-lake_outlet).dot(outlet_direction)
+	if downstream > -40.0 and downstream < outlet_length+40.0:
+		region *= smoothstep(18.0, 48.0, absf((pos-outlet_point(clampf(downstream, 0.0, outlet_length))).dot(outlet_side)))
+	if region <= 0.001:
+		return 0.0
+	var n := mesa_noise.get_noise_2d(pos.x, pos.z)
+	var edge := lerpf(0.03, 0.3, smoothstep(-0.15, 0.3, ramp_noise.get_noise_2d(pos.x, pos.z)))
+	var top := smoothstep(-0.1, -0.1+edge, n)
+	if top <= 0.0:
+		return 0.0
+	var tier := smoothstep(0.14, 0.14+edge*0.8, n)
+	var height := lerpf(MESA_LOW, MESA_HIGH, 0.5+0.5*mesa_height_noise.get_noise_2d(pos.x, pos.z))
+	return region*(top*0.64+tier*0.36)*height
+
 func elevation(pos: Vector3) -> float:
 	var flat := Vector2(pos.x,pos.z)
 	var h := 1.6 + terrain_noise.get_noise_2d(pos.x,pos.z)*1.6
+	# World update: gentle rolling ground in places (soft hills and hollows about 90 m apart, up to ~6 m), flat
+	# in others (owner's choice). Hollows never dig below half a metre, so no dry pits under sea level.
+	var rolling := smoothstep(-0.05, 0.3, roll_mask_noise.get_noise_2d(pos.x,pos.z))
+	if rolling > 0.0 and river_paths.size() == 2:
+		# Rivers and the lake's gorge keep flat valley floors (raised banks made the water too shallow).
+		var rv := pos.dot(side)
+		if absf(rv) > river_origin(rv)-10.0:
+			rolling *= smoothstep(10.0, 34.0, absf(pos.dot(axis)-river_center(rv)))
+		var down_gorge := (pos-lake_outlet).dot(outlet_direction)
+		if down_gorge > -20.0 and down_gorge < outlet_length+20.0:
+			rolling *= smoothstep(12.0, 36.0, absf((pos-outlet_point(clampf(down_gorge, 0.0, outlet_length))).dot(outlet_side)))
+	if rolling > 0.0:
+		h = maxf(h+rolling*(roll_noise.get_noise_2d(pos.x,pos.z)*4.5+2.0), minf(h, 0.5))
 	for ridge in ridges:
 		var across := flat-Vector2(ridge.x,ridge.z)
 		var u := across.dot(Vector2(axis.x,axis.z))
@@ -1460,6 +1949,7 @@ func elevation(pos: Vector3) -> float:
 		h = lerpf(fall_height if i==1 else 0.0,h,smoothstep(0.95,1.57,shore))
 	var depth := coast_depth(pos)
 	var u_far := pos.dot(axis)
+	h += karst_lift(pos, depth, u_far)
 	if u_far>160:
 		var range_weight := smoothstep(160,295,u_far)
 		var crest := pos.dot(side)-landforms[2].y*.72-60*sin(u_far*.009+river_phase)
@@ -1500,6 +1990,7 @@ func elevation(pos: Vector3) -> float:
 			# Plunge pool at the foot of the fall.
 			var pool := 1.0-smoothstep(8.0,13.0,flat.distance_to(Vector2(plunge_pool.x,plunge_pool.z)))
 			h = lerpf(h,plunge_pool.y-0.9,pool)
+	h = cascade_pool(pos, h)  # world update: the cascades' plunge pools
 	var tip := landforms[4]
 	if u_far>tip.x and (pos.dot(side)-tip.y)*islet_side>0:
 		var local := Vector2(u_far,pos.dot(side))
@@ -1649,6 +2140,7 @@ func build_terrain() -> void:
 					normals.append(Vector3((heights[l]-heights[r])/maxf(2,(r-l)*2),1,(heights[north]-heights[south])/maxf(2,(south-north)*2/65)).normalized())
 			height_tiles[Vector2i(cx,cz)] = heights
 			habitat_tiles[Vector2i(cx,cz)] = habitats
+			terrain_colors[Vector2i(cx,cz)] = colors  # world update: for the grass maps (world/grass.gd)
 			var arrays := []
 			arrays.resize(Mesh.ARRAY_MAX)
 			arrays[Mesh.ARRAY_VERTEX]=vertices
@@ -1822,19 +2314,36 @@ func place_flora(species: String, pose: Transform3D, reach := 200.0) -> MeshInst
 	model.visibility_range_end = reach
 	add_child(model)
 	if flora.has(species+" distant"):
+		# World update: every tree is also drawn far away as merged crown blobs (build_far_forest).
+		var far_cell := Vector3i(floori(pose.origin.x/FAR_CELL), floori(pose.origin.z/FAR_CELL), 0)
+		if not far_crowns.has(far_cell): far_crowns[far_cell] = []
+		far_crowns[far_cell].append([pose, species])
+		reach = maxf(reach, FAR_BEGIN+12.0)
 		var distant := MeshInstance3D.new()
 		distant.mesh = flora[species+" distant"]
 		distant.transform = pose
 		# Swap to the coarse leaves only well beyond leaf-reading distance (the swap is measured to the
 		# whole tree, so it used to happen right beside you up in a neighbouring crown). Both versions cast
 		# shadows so shadows don't blink at the swap, and a 2 m margin stops flicker at the threshold.
-		var detail_distance := 74.0 if species in habitat_trees else clampf(32.0*pose.basis.y.length(),14.0,42.0)
+		var detail_distance := 40.0 if species in habitat_trees else clampf(32.0*pose.basis.y.length(),14.0,42.0)
 		model.visibility_range_end = detail_distance
 		model.visibility_range_end_margin = 2.0
 		distant.visibility_range_begin = detail_distance
 		distant.visibility_range_begin_margin = 2.0
 		distant.visibility_range_end = reach
 		add_child(distant)
+		tree_far_meshes.append(distant)
+		# World update (speed): the tree's shadow always comes from the coarse model, drawn into the shadow
+		# map only, so the detailed leaves never go through the shadow pass and the shadow never changes at
+		# the swap.
+		model.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		distant.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var caster := MeshInstance3D.new()
+		caster.mesh = distant.mesh
+		caster.transform = pose
+		caster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		caster.visibility_range_end = 190.0
+		add_child(caster)
 	return model
 
 func build_rainforest(groves: Array[Vector3]) -> void:
@@ -2183,6 +2692,10 @@ func add_jungle_plant(plants: Dictionary, kind: String, pose: Transform3D) -> vo
 		shrub_neighbors[neighbors].append(pose.origin)
 	if ecology.colors.has(kind): ecology.record_glow(kind,pose.origin)
 	if flora.has(kind): ecology.instances[kind]=int(ecology.instances.get(kind,0))+1
+	if flora.has(kind+" distant") and flora[kind].get_aabb().size.y*pose.basis.y.length() > 4.0:
+		var far_cell := Vector3i(floori(pose.origin.x/FAR_CELL), floori(pose.origin.z/FAR_CELL), 1)
+		if not far_crowns.has(far_cell): far_crowns[far_cell] = []
+		far_crowns[far_cell].append([pose, kind])
 	var key := [kind,Vector2i(floori(pose.origin.x/28.0),floori(pose.origin.z/28.0))]
 	if not plants.has(key):
 		plants[key] = []
@@ -2221,11 +2734,11 @@ func batch_jungle_plants(plants: Dictionary) -> void:
 				reduced.set_instance_transform(i,t)
 			far.multimesh=reduced
 			far.position=center
-			chunk.visibility_range_end=35
+			chunk.visibility_range_end=28
 			chunk.visibility_range_end_margin=2
-			far.visibility_range_begin=35
+			far.visibility_range_begin=28
 			far.visibility_range_begin_margin=2
-			far.visibility_range_end=160 if batch.mesh.get_aabb().size.y>5 else 72
+			far.visibility_range_end=FILLER_BEGIN+12.0 if batch.mesh.get_aabb().size.y>4 else 72.0
 			far.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(far)
 		add_child(chunk)
@@ -2272,7 +2785,7 @@ func rooted_height(kind: String, basis: Basis, pos: Vector3) -> float:
 # facing: for a Shelfwood that anchors a jungle crossing, turn its crown opening and high perch that way.
 func add_tree(pos: Vector3, height: float, landmark := false, species := 0, facing := Vector3.ZERO) -> bool:
 	pos.y = 0.0
-	var kind: String = (["Shelfwood","Veil Banyan","Crown Fern"]+CANOPY+COAST_TREES+habitat_trees)[species]
+	var kind: String = tree_kinds()[species]
 	if kind=="Crest Palm" and not tree_clearance(pos,6.8): return false
 	var native_height: float = [29.0,18.0,13.0,15.0,19.0,8.0,9.0,11.0,14.0,24.0,10.0][species] if species<11 else float(skeletons[kind].height)
 	if not landmark and facing==Vector3.ZERO and pos.distance_to(side*18+axis*3)>1 and on_forest_walk(pos): return false
@@ -2303,12 +2816,10 @@ func add_tree(pos: Vector3, height: float, landmark := false, species := 0, faci
 	pos.y = planting_height
 	tree_sites.append(Vector3(pos.x,6.8 if kind=="Crest Palm" else 6.2 if height > 20.0 else (3.1 if height >= LOWEST_CLIMBABLE_TREE else 1.70),pos.z))
 	var pose := Transform3D(model_basis,pos)
-	if species>=11:
-		var cell := Vector2i(floori(pos.x/64),floori(pos.z/64))
-		if not proxy_cells.has(cell): proxy_cells[cell]=[]
-		proxy_cells[cell].append([pose,kind])
 	place_flora(kind,pose,215.0 if species>=11 else clampf(height*8.0,47.0,260.0))
 	# Share the actual woody surface for trunk, buttress, and aerial-root collisions.
+	if not trunk_shapes.has(kind) and kind in NEW_TREES+NEW_FILLERS:
+		trunk_shapes[kind] = skeleton_collision(kind)
 	if not trunk_shapes.has(kind):
 		var woody := ArrayMesh.new()
 		woody.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,flora[kind].surface_get_arrays(0))
@@ -2322,7 +2833,7 @@ func add_tree(pos: Vector3, height: float, landmark := false, species := 0, faci
 	if kind in ["Crest Palm","Salt Palm"] and height >= LOWEST_CLIMBABLE_TREE:
 		body.set_meta("climbable",true)
 		palm_perch(pose,pos,body,kind)
-	elif height >= LOWEST_CLIMBABLE_TREE and skeletons.has(kind):
+	elif height >= LOWEST_CLIMBABLE_TREE and skeletons.has(kind) and not skeletons[kind].branches.is_empty():
 		var heading := axis if landmark else rotation_basis.x
 		var anchored := landmark or facing != Vector3.ZERO or pos.distance_to(first_tree)<3.0
 		if pos.distance_to(first_tree)<3.0:
@@ -2625,7 +3136,7 @@ func add_grass() -> void:
 			blender.add_vertex(vertex)
 	var grass_mat := ShaderMaterial.new()
 	grass_mat.shader = preload("res://grass.gdshader")
-	var ordinary := 110000  # denser grass underfoot (owner: the bare ground looked unrealistic)
+	var ordinary := 0  # world update: the land grass is world/grass.gd now; only the marsh reeds stay here
 	var chunks := {}
 	var reed_chunks := {}
 	var cattail_chunks := {}
@@ -2658,22 +3169,9 @@ func add_grass() -> void:
 			continue
 		if bank:
 			var reeds := cattail_chunks if i % 9 == 0 else reed_chunks
-			add_vegetation(reeds,Transform3D(basis,spot),Color("44523c").lerp(Color("807c52"),rng.randf()))
+			add_vegetation(reeds,Transform3D(basis,spot),Color("3a5a2a").lerp(Color("6e7a3a"),rng.randf()))  # world update: greener reeds
 		else:
 			add_vegetation(chunks,Transform3D(basis,spot),Color("496441").lerp(Color("77844f"),rng.randf()))
-	# Scatter the same grass over the outer valleys in patches with irregular edges.
-	for i in range(24000):
-		var center := axis*rng.randf_range(135,1040)+side*rng.randf_range(-480,480)
-		if regional_cover(center)>.55 and i%4!=0: continue
-		if coast_depth(center)<6 or ground_grade(center)>.88 or ground_surface_height(center)<.2: continue
-		var grass_color := Color("496441").lerp(Color("77844f"),rng.randf())
-		for j in range(23):
-			var spot := center+Vector3(rng.randf_range(-8,8),0,rng.randf_range(-8,8))
-			spot.y = ground_surface_height(spot)-.035
-			if spot.y<-.2: continue
-			var blade_basis := Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3(1.45,rng.randf_range(.58,1.02),1.45))
-			add_vegetation(chunks,Transform3D(rooted_grass_basis(blade_basis,spot),spot),grass_color)
-	build_vegetation(chunks,blender.commit(),grass_mat,55.0)
 	build_vegetation(reed_chunks,marsh_reed_mesh(false),grass_mat,55.0)
 	build_vegetation(cattail_chunks,marsh_reed_mesh(true),grass_mat,50.0)
 
@@ -3326,7 +3824,7 @@ func step_world(delta: float) -> void:
 		time = FIRST_DAWN+time-(NIGHT-2.0)
 		if story != null:
 			story.new_day()
-	var move := Vector3.ZERO
+	var move := scripted_move  # tests walk the player with this (movement keys need a captured mouse)
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		move.x = float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
 		move.z = float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
@@ -3359,6 +3857,7 @@ func step_world(delta: float) -> void:
 		player.move_and_slide()
 		if perch != null:
 			step_over_twig(horizontal*delta)
+		unstick(delta, move)
 		# Free walking: whichever tree's wood you stand on is the one you are in. Mid-air keeps it.
 		if player.is_on_floor():
 			var on_wood := false
@@ -3401,6 +3900,51 @@ func step_world(delta: float) -> void:
 	if story != null and not ended:
 		story.step(delta)
 	update_hud()
+
+# World update: a safety net against getting wedged (between rocks, in a log's roots, in a crease of
+# steep ground). Pushing to move for 1.2 s without getting 0.4 m anywhere, while boxed in on at least six
+# of eight sides, moves you to the nearest free standing spot. Walking into a single wall or cliff does
+# nothing. Returns true when it moved you (tests count these).
+var scripted_move := Vector3.ZERO
+var stuck_time := 0.0
+var stuck_from := Vector3.ZERO
+var unstuck_count := 0
+
+func unstick(delta: float, move: Vector3) -> bool:
+	if move == Vector3.ZERO or perch != null:
+		stuck_time = 0.0
+		stuck_from = player.position
+		return false
+	if player.position.distance_to(stuck_from) > 0.4:
+		stuck_time = 0.0
+		stuck_from = player.position
+		return false
+	stuck_time += delta
+	if stuck_time < 1.2:
+		return false
+	stuck_time = 0.0
+	var blocked_sides := 0
+	for k in range(8):
+		var dir := Vector3(cos(k*TAU/8.0), 0, sin(k*TAU/8.0))
+		if player.test_move(player.global_transform, dir*0.3+Vector3.UP*0.32):  # lifting, so a slope alone never counts
+			blocked_sides += 1
+	if blocked_sides < 6:
+		return false
+	for ring in range(1, 9):
+		for k in range(12):
+			var a := k*TAU/12.0+ring*0.4
+			var spot := player.position+Vector3(cos(a), 0, sin(a))*ring*0.7
+			spot.y = ground_surface_height(spot)+0.05
+			if water.too_deep(spot):
+				continue
+			var at := Transform3D(player.global_basis, spot)
+			if not player.test_move(at, Vector3.UP*0.3) and not player.test_move(at, Vector3(0.2, 0.1, 0)) and not player.test_move(at, Vector3(-0.2, 0.1, 0)):
+				player.position = spot
+				player.velocity = Vector3.ZERO
+				stuck_from = spot
+				unstuck_count += 1
+				return true
+	return false
 
 # Up a tree, side twigs crossing a branch would stop the capsule dead. Lift over anything up to 0.32 m
 # when the space above is clear; walking *along* thin wood (no footing) stays awkward.
@@ -3455,8 +3999,10 @@ func update_light(clock := -1.0) -> void:
 	atmosphere.ambient_light_energy = lerpf(0.68-0.12*warm,0.22,darkness)*(1.0-0.40*shade)*(1.0-0.88*indoor)*(1.0-0.45*weather_dim)+flash*1.6*(1.0-indoor)
 	atmosphere.fog_light_color = horizon.lerp(Color("3d5a48").lerp(Color("0f1a1c"),darkness),shade*0.6)
 	var marsh := swamp_weight(player.position)
-	atmosphere.fog_density = lerpf(0.0015,0.010,darkness)+marsh*lerpf(0.0022,0.012,darkness)+shade*lerpf(0.0048,0.0055,darkness)+weather_dim*0.008+fog_extra
-	atmosphere.fog_height_density = darkness*0.25 + marsh*lerpf(0.28,0.58,darkness)
+	# World update: a thin, bright day haze that blues the distance, thicker in the valleys (height fog).
+	atmosphere.fog_density = lerpf(0.0009,0.010,darkness)+marsh*lerpf(0.0018,0.012,darkness)+shade*lerpf(0.0030,0.0055,darkness)+weather_dim*0.008+fog_extra
+	atmosphere.fog_height_density = lerpf(0.005,0.25,darkness) + marsh*lerpf(0.2,0.58,darkness)
+	atmosphere.fog_sun_scatter = 0.32*(1.0-darkness)
 	# Every water, terrain, rock and coral shader reads the sky and light from these globals.
 	RenderingServer.global_shader_parameter_set("sky_tint",horizon)
 	RenderingServer.global_shader_parameter_set("sky_zenith",upper)
@@ -3757,7 +4303,7 @@ func foliage_hidden() -> bool:
 	for grass in cover:
 		if player.position.distance_squared_to(grass) < 1.9*1.9:
 			return true
-	return false
+	return false  # (world update: grass is looks only, owner's choice; hiding is as before)
 
 func finish(won: bool, reason: String) -> void:
 	ended = true

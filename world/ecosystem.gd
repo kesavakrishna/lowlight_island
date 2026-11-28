@@ -74,7 +74,9 @@ func solid(kind:String,pose:Transform3D,woody:=false)->void:
 		for s in mesh.get_surface_count():
 			if woody and mesh.surface_get_material(s).resource_name not in ["Wood","Rock","Culm","Stipe"]: continue
 			hull.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,mesh.surface_get_arrays(s))
-		if hull.get_surface_count(): collision_shapes[kind]=hull.create_trimesh_shape()
+		# World update: rocks get a solid convex shape (a hollow trimesh let the player end up inside them);
+		# woody things (logs, palms) keep their exact surface because you walk and climb on them.
+		if hull.get_surface_count(): collision_shapes[kind]=hull.create_trimesh_shape() if woody else hull.create_convex_shape(true,false)
 	if !collision_shapes.has(kind):return
 	var body:=StaticBody3D.new()
 	var hit:=CollisionShape3D.new()

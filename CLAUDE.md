@@ -1,3 +1,93 @@
+**World update (27 November 2026, this folder `lowlight_island-world`, branch `world-update`).** The original `../lowlight_island` is the previous version, untouched. Goal: the look of the owner's Avatar: Frontiers of Pandora reference shots. Owner's decisions:
+
+* Each island is a karst core with plains and a coast.
+* Balanced mix: about 40% karst jungle, 25% grassland, 15% highlands, 20% coast.
+* CC0 photo textures.
+* A new island every run, about 1.2 km.
+* Towers 60–120 m.
+* Plains mix short meadow with tall grass.
+* Medium favours long views and haze.
+* Highlands walkable except at real cliff edges.
+* Mixed coasts.
+* Wetland valleys.
+* All colour accents, massed naturally.
+* Story sites kept and refitted to the land.
+
+What is built:
+
+* Look:
+  * `world/detail.gdshaderinc` shares the Poly Haven textures (`world/textures`, see CREDITS.md) through `[shader_globals]`.
+  * `terrain.gdshader` uses them only where each layer shows, with normal maps within 90 m.
+  * `world/limestone.gdshader` and `surface.gdshader` carry the rock and bark detail.
+  * `dress_flora_materials()` applies photo bark and stone to the baked models and leaf backlight to their foliage.
+  * Lighting: AgX tone mapping, aerial-perspective and sun-scatter fog, and thin height fog.
+  * Volumetric fog was tried and dropped: it darkened the far sea seen through the water, and it is too costly.
+* Terrain: `karst_lift()` in `elevation()`.
+  * Flat-topped mesas 30–60 m, some with a second tier, in a karst region in the middle of the island.
+  * Mesa edges are cliffs or walkable ramps (`ramp_noise`).
+  * Mesas are kept off rivers, lakes, the crash site, plains, the gorge, the waterfall shelf and the coast.
+  * `world/map_terrain.gd` draws a quick top-down map without building the world.
+  * `karst.place_karst` builds 4–7 towers of 60–120 m with limestone and a 2.5 km reach, and `place_sea_stacks()` 3–6 stacks in the shallows.
+* Water: `plan_cascades()` and `build_cascades()` add 3–6 waterfalls off mesa cliffs, each with a plunge pool. Pools are carved in `elevation()` by `cascade_pool()`. They are type POOL in `water.body_at` and the water map, and count in `freshwater_distance`. A clearing is reserved round each one.
+* Forest:
+  * `grow_continuous_forest` covers the whole island; `forest_cut` is at the 36th percentile.
+  * Batched gap fillers make a closed canopy: young trees, tree ferns, palms, bamboo and young habitat trees.
+  * Mossy fallen trunks, and moss curtains or root veils on forest trees.
+  * Larger colour drifts. Shore bands of plume grass and purple ferns, and orange fans standing in the shallows.
+  * Tall plains grass in bands; you can hide in it (`tall_grass` cells in `foliage_hidden`).
+* Far forest: `build_far_forest()` turns every tree with a distant model into merged crown blobs per 64 m cell (`world/far_canopy.gdshader`), from the preset's `far` distance (90/120/170/220 m) out to 2.6 km. The batched fillers hand over at 100 m. Tree shadows come from the coarse model, drawn as a shadow-only stand-in.
+* Presets: Medium uses FXAA instead of MSAA, no SSAO, and an 80 m shadow reach.
+* Checks:
+  * `world/capture_look.gd` writes the review views and a contact sheet to `world/review/look/<name>/`. The views are stream, forest, marsh, overlook, lagoon, night, aerial, plain, cascade and valley.
+  * `world/profile_parts.gd` switches parts off to see what costs the frame rate.
+  * After this work, `test-expedition` passes 57/57 and `test-water` passes 23/23. The full suite has not been re-run yet.
+* Speed on the RTX 2060 at 1080p, Medium: Crash 85, Jungle 80, Lake 125 (before the world update: about 100, 101, 107). The remaining cost is about 30,000 drawable objects to cull; merging batches belongs to phase 7.
+* Owner's playtest feedback, and the fixes made:
+  * The previous ground and grass were better. `terrain.gdshader` and `grass.gdshader` are the previous version's again. They keep only the photo limestone on steep ground, plus a dark mud bed under lakes and marshes; the pale bed lit by moonlight made ugly night water.
+  * Tone mapping is linear again (AgX washed out the old ground colours).
+  * Plankton glow is cut to 15% in fresh water.
+  * Far crowns are lumpier and lower, and the waterfall sheet starts at the lip.
+  * Photo leaves. `world/bake_leaves.gd` gives every Foliage surface in `flora/*.res` its own leaf coordinates and saves the models: UV runs across the blade and stalk to tip, UV2 is (random, width/length). The model levels of detail are dropped there, because they read back unusable. `habitat_wind.gdshader` is now the leaf shader for all foliage, using the CC0 ambientCG LeafSet022 (broad) and LeafSet013 (slim) atlases in `world/textures/leaves_*.png`, with leaf rectangles in `leaves.json`. Rerun the bake after any flora rebake.
+  * Getting stuck:
+    * Boulders, towers, stacks and ecosystem rocks use convex collision. The hollow trimesh let you end up inside them. Logs, palms and the fall cliff keep trimesh.
+    * `island.unstick()` frees a player boxed in on at least 6 of 8 sides after 1.2 s of no progress.
+    * `scripted_move` lets tests walk the player.
+    * `world/checks/test-stuck.gd` walks the player and lists every place they get wedged.
+
+**Ground, grass and new flora (27 November 2026, second world-update pass, owner's choices).** The look is inspired by the Isle's ground and grass.
+
+Grass:
+* Mixed by place: short carpet near water, trails and hilltops; knee-to-waist grass on slopes and plains.
+* The forest floor is a herb carpet with grass mixed in, and worn trails.
+* About 45 m of real grass on Medium, blending into grass-coloured ground.
+* Grass is looks only and does not hide you (the plains tall-grass hiding was removed).
+* It bends round the player and creatures.
+
+`world/grass.gd` and `world/grass.gdshader`:
+* Three instanced layers follow the player: near grass, outer grass and herbs. The GPU places them from two baked island maps, `grass_height` and `grass_mask` (r grass, g tall, b herbs, a trail). Both are global shader textures.
+* `terrain.gdshader` reads the mask for the sward colour and the bare trails.
+* Blades come from ambientCG Foliage001/006/008, herbs from LeafSet022 (`world/bake_leaves.gd -- <zips folder> --atlases`). Rectangles are in `leaves.json`.
+* The reach per preset is `grass` in ui/settings.gd: 30, 45, 65 and 85 m.
+
+Terrain and the ripple fix:
+* Rolling ground is `roll_noise` / `roll_mask_noise` in `elevation()`. It is kept flat along rivers and the gorge.
+* Ripple simulation bug fixed: the buffers began with undefined memory, which showed as white foam round the player. `ripple_sim.gdshader` `reset` now clears them for the first steps.
+
+New flora (`world/make_flora.gd` builds them in code, `world/preview_flora.gd` shows a gallery):
+* 11 trees in `NEW_TREES`. Seven are climbable: Moss Titan, Cloud Crown A/B, Terrace Tree, Bonsai Cedar, Shelf Giant and Strangler Fig; the rest are palms and mangrove.
+* Four fillers in `NEW_FILLERS`: tree ferns and bamboo.
+* The Arch Root, placed by `place_arch_roots()`.
+* 20 plants in `NEW_PLANTS`. They feed `NEW_FLOOR`, `NEW_COLOUR` and `NEW_BANK`.
+* Crowns are leafy spray cards: `leaves_spray.png`, made by `bake_leaves.gd -- --sprays`, and shown when UV2.y > 2.5 in `habitat_wind.gdshader`.
+* `tree_kinds()` is the species list. `new_tree_for()` chooses a new tree by habitat for half the forest, so they replace old trees rather than add to them.
+* The new trees collide as smooth skeleton tubes (`skeleton_collision`).
+
+Checks:
+* `world/checks/test-new-trees.gd`: every species planted; climb and descend the climbable ones.
+* `world/checks/test-stuck.gd`: no longer starts inside trunks.
+* Story 57/57.
+* Medium on the RTX 2060: crash 74, lake 99.
+
 **Water update (from 28 November 2026). Read WATER-PLAN.md first.** The owner's decisions there override older notes below:
 
 * The six-minute rescue is **removed**. The Expedition is the game: Play.cmd, no mode switch.

@@ -16,7 +16,8 @@ void fragment() {
 	float midrib = 1.0 - smoothstep(0.015, 0.070, abs(leaf_uv.x - 0.5));
 	float tip_light = mix(0.76, 1.09, leaf_uv.y);
 	ALBEDO = leaf_uv.x < 0.0 ? vec3(0.19,0.16,0.085) : leaf_color * (tip_light + midrib * 0.12);
-	BACKLIGHT = leaf_color * 0.15;
+	// World update: sunlit leaves glow yellow-green when the light comes through them.
+	BACKLIGHT = leaf_color * vec3(0.75, 0.95, 0.45) * 0.85;
 	ROUGHNESS = 0.69;
 	SPECULAR = 0.26;
 }

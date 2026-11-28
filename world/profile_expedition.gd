@@ -1,10 +1,10 @@
 extends SceneTree
 # Frame-rate measurement for the quality presets (water update, phase 0). Needs a window, vsync off:
-#   engine/Godot.exe --path . --resolution 1920x1080 --script world/profile_expedition.gd -- 1057
+#   engine/Godot.exe --path . --resolution 1920x1080 --script world/profile_expedition.gd -- 1057 [presets] [views]
 # For each preset and each heavy view it warms up, then times 240 frames and prints the average fps and
 # the 1% low (the 99th-percentile frame time as fps). Target: Medium holds 60 fps on a GTX 1650.
 
-const WARMUP := 60
+const WARMUP := 150
 const FRAMES := 240
 
 func _initialize() -> void:
@@ -39,7 +39,12 @@ func run() -> void:
 		"Underwater": [g.water.lagoon_center+g.water.lagoon_out*(g.water.REEF_AT-6.0)+g.water.lagoon_along*g.water.channel_b+Vector3.UP*-3.4, g.water.lagoon_center+g.water.lagoon_out*(g.water.REEF_AT+30.0)+g.water.lagoon_along*g.water.channel_b+Vector3.UP*-5.0, 90.0],
 	}
 	var lines: Array[String] = ["GPU: %s" % RenderingServer.get_video_adapter_name(), "%-18s %-8s %8s %8s" % ["view", "preset", "avg fps", "1% low"]]
-	for preset in g.settings.PRESET_NAMES:
+	var presets: Array = Array(args).filter(func(a: String) -> bool: return a in g.settings.PRESET_NAMES)
+	var only: Array = Array(args).filter(func(a: String) -> bool: return views.has(a))
+	for view in views.keys():
+		if not only.is_empty() and not only.has(view):
+			views.erase(view)
+	for preset in (presets if not presets.is_empty() else g.settings.PRESET_NAMES):
 		g.settings.preset = preset
 		g.settings.fullscreen = false
 		g.settings.apply()

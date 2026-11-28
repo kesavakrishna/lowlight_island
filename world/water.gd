@@ -71,6 +71,7 @@ var ripple_viewports: Array[SubViewport] = []
 var ripple_mats: Array[ShaderMaterial] = []
 var ripple_current := 0
 var ripple_center := Vector2.ZERO
+var ripple_resets := 0           # steps since the ripple buffers were cleared (see update_ripples)
 var drops: Array[Vector4] = []
 var rain_timer := 0.0
 # Swimming
@@ -129,6 +130,9 @@ func body_at(p: Vector3) -> Dictionary:
 		return {"type": LAKE if g.basin_sizes[i].x > 25.0 or i == g.swamps.size()-1 else MARSH, "surface": lake_level(i), "flow": Vector3.ZERO}
 	if g.fall_height > 0.0 and Vector2(p.x-g.plunge_pool.x, p.z-g.plunge_pool.z).length() < 12.5:
 		return {"type": POOL, "surface": g.plunge_pool.y, "flow": Vector3.ZERO}
+	var cascade: int = g.cascade_at(p)  # world update: the pools under the mesa waterfalls
+	if cascade >= 0:
+		return {"type": POOL, "surface": float(g.cascades[cascade][2]), "flow": Vector3.ZERO}
 	var v: float = p.dot(g.side)
 	var sign_v := 1.0 if v >= 0.0 else -1.0
 	var mouth: float = g.river_mouth[0 if v >= 0.0 else 1]
@@ -363,6 +367,8 @@ func bake_map() -> void:
 					surface = lake_level(i)
 				elif g.fall_height > 0.0 and Vector2(p.x-g.plunge_pool.x, p.z-g.plunge_pool.z).length() < 12.5:
 					surface = g.plunge_pool.y
+				elif g.cascade_at(p) >= 0:
+					surface = float(g.cascades[g.cascade_at(p)][2])
 				else:
 					var river := body_at_static_river(p)
 					if river > -99.0:
@@ -552,6 +558,7 @@ func update_ripples(delta: float) -> void:
 	var shift := (center-ripple_center)/ripple_size
 	if shift.length() > 0.5:
 		shift = Vector2.ZERO  # jumped (teleport): start over
+		ripple_resets = 0
 	ripple_center = center
 	# Rain on the water.
 	if g.weather_dim > 0.4:
@@ -563,6 +570,10 @@ func update_ripples(delta: float) -> void:
 	ripple_current = 1-ripple_current
 	var mat := ripple_mats[ripple_current]
 	mat.set_shader_parameter("shift", shift)
+	# The first steps clear both buffers: a new render target holds undefined memory (it read as huge
+	# ripples, white foam all round the player).
+	mat.set_shader_parameter("reset", ripple_resets < 4)
+	ripple_resets += 1
 	mat.set_shader_parameter("drop_count", drops.size())
 	var packed := drops.duplicate()
 	while packed.size() < 32:

@@ -9,15 +9,16 @@ const PATH := "user://settings.cfg"
 const PRESET_NAMES := ["Low", "Medium", "High", "Ultra"]
 # msaa: Viewport.MSAA_*, scale: 3D render scale (FSR below 1), shadow: directional atlas size,
 # shadow_reach: how far the sun and moon cast shadows (m), lod: mesh LOD threshold (higher = coarser),
+# far: where trees hand over to the merged far forest (m), grass: how far real grass reaches (m),
 # ssao / ssil: screen-space ambient occlusion and indirect light.
 const PRESETS := {
-	"Low": {"msaa": 0, "scale": 0.77, "shadow": 2048, "shadow_reach": 70.0, "soft": 0, "lod": 2.0, "ssao": false, "ssil": false,
+	"Low": {"msaa": 0, "scale": 0.77, "shadow": 2048, "shadow_reach": 70.0, "soft": 0, "lod": 2.0, "far": 90.0, "grass": 30.0, "ssao": false, "ssil": false,
 		"ssr": 0, "sea_grid": 110, "ripple_res": 128, "caustics": false, "shafts": false},
-	"Medium": {"msaa": 1, "scale": 1.0, "shadow": 4096, "shadow_reach": 105.0, "soft": 1, "lod": 1.0, "ssao": false, "ssil": false,
+	"Medium": {"msaa": 0, "fxaa": true, "scale": 1.0, "shadow": 4096, "shadow_reach": 80.0, "soft": 1, "lod": 1.0, "far": 120.0, "grass": 45.0, "ssao": false, "ssil": false,
 		"ssr": 10, "sea_grid": 170, "ripple_res": 256, "caustics": true, "shafts": true},
-	"High": {"msaa": 2, "scale": 1.0, "shadow": 4096, "shadow_reach": 140.0, "soft": 2, "lod": 1.0, "ssao": true, "ssil": false,
+	"High": {"msaa": 2, "scale": 1.0, "shadow": 4096, "shadow_reach": 140.0, "soft": 2, "lod": 1.0, "far": 170.0, "grass": 65.0, "ssao": true, "ssil": false,
 		"ssr": 20, "sea_grid": 220, "ripple_res": 256, "caustics": true, "shafts": true},
-	"Ultra": {"msaa": 2, "scale": 1.0, "shadow": 8192, "shadow_reach": 180.0, "soft": 3, "lod": 0.75, "ssao": true, "ssil": true,
+	"Ultra": {"msaa": 2, "scale": 1.0, "shadow": 8192, "shadow_reach": 180.0, "soft": 3, "lod": 0.75, "far": 220.0, "grass": 85.0, "ssao": true, "ssil": true,
 		"ssr": 32, "sea_grid": 256, "ripple_res": 512, "caustics": true, "shafts": true},
 }
 
@@ -69,6 +70,7 @@ func apply() -> void:
 	var p: Dictionary = PRESETS[preset]
 	var view: Viewport = g.get_viewport()
 	view.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][p.msaa]
+	view.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if p.get("fxaa", false) else Viewport.SCREEN_SPACE_AA_DISABLED  # cheaper than MSAA over dense foliage
 	view.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if p.scale < 1.0 else Viewport.SCALING_3D_MODE_BILINEAR
 	view.scaling_3d_scale = p.scale
 	view.mesh_lod_threshold = p.lod
@@ -79,6 +81,13 @@ func apply() -> void:
 	g.moon.directional_shadow_max_distance = p.shadow_reach*0.9
 	g.atmosphere.ssao_enabled = p.ssao
 	g.atmosphere.ssil_enabled = p.ssil
+	g.set_far_distance(p.far)  # world update: where trees hand over to the far forest
+	g.grass_layer.set_reach(p.grass)  # and how far real grass reaches before the ground carries on in grass colour
+	# World update: SSAO at half resolution and low quality on Medium, full on High and Ultra. (Volumetric
+	# fog was tried for sun shafts: it darkened the far sea seen through the water and cost too much.)
+	var fine: bool = p.ssil or p.shadow_reach > 120.0
+	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_MEDIUM if fine else RenderingServer.ENV_SSAO_QUALITY_LOW,
+		not fine, 0.5, 2, 50.0, 300.0)
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.0001)))
 	if g.water != null:
 		g.water.apply_quality(p)
