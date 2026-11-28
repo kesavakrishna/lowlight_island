@@ -41,6 +41,18 @@ Fit the parts at the lighthouse and light the lamp. The light wakes the whole is
 * Floating logs and crates, and a raft: 6 planks, built at the water's edge. **E** to board, W/S paddle, A/D turn.
 * Deep water is a refuge: land creatures won't follow you in, but the water has its own hunters.
 
+**World update:** in progress, in this folder (the previous version is `../lowlight_island`). The island now looks more like a rainforest valley:
+
+* Limestone mesas with cliffs and walkable ramps, and towers 60–120 m tall.
+* Waterfalls dropping into plunge pools.
+* Sea stacks off the coast.
+* A closed jungle canopy with mossy fallen logs, hanging moss and massed colour along the water.
+* Open plains with bands of tall grass you can hide in.
+* Forest that reaches the horizon, and layered haze.
+* Free CC0 photo textures for ground, rock and bark (see [world/textures/CREDITS.md](world/textures/CREDITS.md)).
+
+Medium uses FXAA for speed.
+
 See [STORY.md](STORY.md) for the full rules and what is built.
 
 # Lowlight Island v5

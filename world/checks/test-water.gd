@@ -82,8 +82,19 @@ func check() -> void:
 	report(w.depth_at(beyond) > 8.0, "beyond the reef it drops away (%.1f m)" % w.depth_at(beyond))
 	var lake: Dictionary = w.body_at(game.lake_outlet)
 	report(lake.type == w.LAKE, "the big lake is a lake")
-	var v_river: float = lerpf(game.river_origin(1.0)+8.0, game.river_mouth[0], 0.3)
-	var river_p: Vector3 = game.axis*game.river_center(v_river)+game.side*v_river
+	# World v7: a wading spot with a real current (rivers now have fords and raised banks, so a fixed
+	# fraction can land on either): 0.5-1.3 m deep, flowing at least 0.8 m/s.
+	var river_p: Vector3 = game.river_points([0.4])[0]
+	for r in game.gen.rivers:
+		var found := false
+		for q: Vector3 in r.points:
+			var b: Dictionary = w.body_at(q)
+			if b.type == w.RIVER and b.flow.length() > 0.8 and w.depth_at(q) > 0.5 and w.depth_at(q) < 1.3:
+				river_p = q
+				found = true
+				break
+		if found:
+			break
 	var river: Dictionary = w.body_at(river_p)
 	report(river.type == w.RIVER and river.flow.length() > 0.5, "rivers flow (%.1f m/s)" % river.flow.length())
 	var h0: float = w.sea_surface(off)
@@ -91,7 +102,9 @@ func check() -> void:
 	var h1: float = w.sea_surface(off)
 	report(absf(h1-h0) > 0.02 and absf(h0-w.SEA_BASE) < 1.2, "the sea's waves move (%.2f -> %.2f)" % [h0, h1])
 	# Swimming: float at the surface.
-	var deep := deep_lagoon_spot(game)
+	var deep := deep_lagoon_spot(game, 3.5)  # deep enough to sink and to fall into (world v7)
+	if deep == Vector3.INF:
+		deep = deep_lagoon_spot(game)
 	report(deep != Vector3.INF, "found swimming water in the lagoon (%.1f m)" % (w.depth_at(deep) if deep != Vector3.INF else 0.0))
 	place(game, Vector3(deep.x, w.SEA_BASE-1.0, deep.z))
 	await steps(game, 4.0)
@@ -143,12 +156,16 @@ func check() -> void:
 	report(crate.global_position.y > crate_water-0.7 and crate.global_position.y < crate_water+0.6, "a crate floats (%.2f m from the surface)" % (crate.global_position.y-crate_water))
 	# The raft: build at the water's edge, board, paddle, step off.
 	var edge := Vector3.INF
-	for k in range(330):
-		var q: Vector3 = w.lagoon_center+w.lagoon_out*(k*0.25-40.0)+w.lagoon_along*(w.channel_b+40.0)
-		q.y = game.ground_surface_height(q)
-		if w.body_at(q).type == w.NONE and w.depth_at(q+w.lagoon_out*6.0) > 0.6:
-			edge = q
+	for along in [40.0, 20.0, 60.0, 0.0, 80.0, -20.0, 100.0]:  # World v7: several lines (a river or delta may cut one)
+		for k in range(330):
+			var q: Vector3 = w.lagoon_center+w.lagoon_out*(k*0.25-40.0)+w.lagoon_along*(w.channel_b+along)
+			q.y = game.ground_surface_height(q)
+			if w.body_at(q).type == w.NONE and w.depth_at(q+w.lagoon_out*6.0) > 0.6:
+				edge = q
+				break
+		if edge != Vector3.INF:
 			break
+	report(edge != Vector3.INF, "found the lagoon's edge for the raft")
 	place(game, edge+Vector3.UP*0.1)
 	game.player.look_at(game.player.position+w.lagoon_out*5.0)
 	game.wood = 6

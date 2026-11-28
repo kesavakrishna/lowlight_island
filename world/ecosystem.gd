@@ -74,7 +74,9 @@ func solid(kind:String,pose:Transform3D,woody:=false)->void:
 		for s in mesh.get_surface_count():
 			if woody and mesh.surface_get_material(s).resource_name not in ["Wood","Rock","Culm","Stipe"]: continue
 			hull.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,mesh.surface_get_arrays(s))
-		if hull.get_surface_count(): collision_shapes[kind]=hull.create_trimesh_shape()
+		# World update: rocks get a solid convex shape (a hollow trimesh let the player end up inside them);
+		# woody things (logs, palms) keep their exact surface because you walk and climb on them.
+		if hull.get_surface_count(): collision_shapes[kind]=hull.create_trimesh_shape() if woody else hull.create_convex_shape(true,false)
 	if !collision_shapes.has(kind):return
 	var body:=StaticBody3D.new()
 	var hit:=CollisionShape3D.new()
@@ -236,35 +238,6 @@ func dress(plants:Dictionary)->void:
 		var along:=Vector3(span.x,0,span.z).normalized()
 		var basis:=Basis(span/13,Vector3.UP*.65,along.cross(Vector3.UP))
 		g.add_jungle_plant(plants,"Liana Loop",Transform3D(basis,(a+b)*.5))
-
-
-func fall_landforms()->void:
-	var crest:Vector3=g.axis*g.fall_river_u+g.side*g.fall_edge
-	var orientation:=Basis(g.axis,Vector3.UP,-g.side)
-	if orientation.determinant()<0:orientation.x=-orientation.x
-	var top:float=g.river_level(g.fall_edge+2)
-	var lip:Vector3=crest+g.side*2.6+g.axis*8.4
-	var bottom:float=minf(g.ground_surface_height(lip),top-2.8)-.24
-	lip.y=bottom
-	solid("Waterfall Lip",Transform3D(orientation*Basis.from_scale(Vector3(1.0,.91,1.52)),lip))
-	var rim:Vector3=bed(g.plunge_pool)
-	var angle:=atan2(g.side.x,g.side.z)+PI
-	solid("Plunge Pool Rim",Transform3D(Basis(Vector3.UP,angle).scaled(Vector3(1.44,.85,1.44)),rim))
-	for j in 5:
-		var offset:float=[-35,-21,20,31,42][j]
-		var u:float=g.fall_river_u+offset
-		var edge:float=g.fall_edge+3*sin(offset*.07)
-		var foot:=bed(g.axis*u+g.side*(edge-2.1))
-		var height:float=g.ground_surface_height(g.axis*u+g.side*(edge+2.2))-foot.y
-		var name_key:String=["Bedded Cliff Inner Corner","Overhang Shelter","Bedded Cliff Straight","Cave Mouth","Bedded Cliff Outer Corner"][j]
-		if j in [0,2,4]:
-			var size:=Vector3(.62,clampf(height/18,.17,.80),.52)
-			solid(name_key,Transform3D(orientation*Basis.from_scale(size),foot-Vector3.UP*.25))
-		else:
-			solid(name_key,Transform3D(orientation,bed(foot-g.side*2.5)-Vector3.UP*.17))
-		if j in [0,2,4]:
-			var attach:=foot+Vector3.UP*maxf(height-.3,2.4)
-			g.place_flora("Cliff Vine Curtain",Transform3D(orientation*Basis.from_scale(Vector3(.55,clampf(height/15,.2,.95),.53)),attach-g.side*.6),90)
 
 func reserve_nursewood()->void:
 	var n:=0

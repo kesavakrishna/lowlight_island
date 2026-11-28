@@ -9,3 +9,6 @@
 # Local test-run output
 *-results.txt
 capture-v5.txt
+
+# Review contact sheets (large; regenerate with world/capture_look.gd)
+world/review/look/

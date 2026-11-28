@@ -12,7 +12,6 @@ var material := ShaderMaterial.new()
 var rock_sites: Array[Vector3] = []    # x, footprint radius, z
 var rock_cells := {}                   # 16 m cell -> indices into rock_sites
 var boulder_meshes: Array[ArrayMesh] = []
-var block_mesh: ArrayMesh
 var cobbles := {}                      # 48 m cell -> Array[Transform3D], drawn without collision
 var counts := {"towers": 0, "domes": 0, "outcrops": 0, "boulders": 0, "cobbles": 0, "blocks": 0}
 
@@ -23,7 +22,6 @@ func setup(game) -> void:
 	for i in range(6):
 		boulder_meshes.append(boulder_mesh(i))
 	# Unit block (1 m tall, about 1 m across) with flat top; scaled per instance over steep ground.
-	block_mesh = column_mesh(1.0, 0.62, 5, Vector2.ZERO, 0.0, 0.16, 0.34, false)
 
 # ---- Mesh builders ----
 
@@ -217,7 +215,11 @@ func cliff_wall(feet: PackedVector3Array, tops: PackedFloat32Array, out: Vector3
 
 # ---- Placement ----
 
-func add_rock_body(mesh: ArrayMesh, pose: Transform3D, solid := true, reach := 900.0) -> MeshInstance3D:
+# convex: a solid hull (boulders, towers, stacks), so the player can never end up inside the rock; the
+# hollow exact surface is kept only for shapes you walk into or along, like the waterfall's cliff wall.
+var convex_shapes := {}
+
+func add_rock_body(mesh: ArrayMesh, pose: Transform3D, solid := true, reach := 900.0, convex := false) -> MeshInstance3D:
 	var view := MeshInstance3D.new()
 	view.mesh = mesh
 	view.material_override = material
@@ -228,7 +230,12 @@ func add_rock_body(mesh: ArrayMesh, pose: Transform3D, solid := true, reach := 9
 	if solid:
 		var body := StaticBody3D.new()
 		var hit := CollisionShape3D.new()
-		hit.shape = mesh.create_trimesh_shape()
+		if convex:
+			if not convex_shapes.has(mesh):
+				convex_shapes[mesh] = mesh.create_convex_shape(true, false)
+			hit.shape = convex_shapes[mesh]
+		else:
+			hit.shape = mesh.create_trimesh_shape()
 		body.add_child(hit)
 		body.transform = pose
 		g.add_child(body)
@@ -286,22 +293,23 @@ func foot_height(p: Vector3, radius: float) -> float:
 func place_karst() -> void:
 	# A few landmark towers to navigate by (owner's choice): at forest edges or up in the uplands,
 	# never in the middle of a forest or out on the open plains.
-	var wanted := {"towers": rng.randi_range(2, 4), "domes": 0, "outcrops": 0}
+	# World update: 4-7 towers of 60-120 m, standing in the karst core's valleys (or the uplands), 120 m apart,
+	# so at least one is in view from most of the island.
+	var wanted := {"towers": rng.randi_range(3, 5), "domes": 0, "outcrops": 0}  # World v7: a few giant towers, in the highlands
 	for kind in ["towers", "domes", "outcrops"]:
 		var tries := 0
-		while counts[kind] < wanted[kind] and tries < 900:
+		while counts[kind] < wanted[kind] and tries < 1400:
 			tries += 1
-			var p: Vector3 = g.axis*rng.randf_range(-190.0, 1040.0)+g.side*rng.randf_range(-540.0, 540.0)
-			var forest: float = g.regional_cover(p)
-			var edge := forest > 0.2 and forest < 0.75
-			if not edge and p.dot(g.axis) < 250.0:
+			var p: Vector3 = g.axis*rng.randf_range(-1100.0, 1100.0)+g.side*rng.randf_range(-1100.0, 1100.0)
+			var karst_core: float = g.gen.weight(p, g.gen.HIGH)-0.45  # World v7: towers stand in the highlands
+			if karst_core < 0.0 or tries < 900 and g.gen.slope_at(p) > 0.5:
 				continue
 			var radius := 0.0
 			var height := 0.0
 			match kind:
 				"towers":
-					radius = rng.randf_range(7.0, 11.0)
-					height = rng.randf_range(24.0, 42.0)
+					radius = rng.randf_range(13.0, 22.0)
+					height = rng.randf_range(60.0, 120.0)
 				"domes":
 					radius = rng.randf_range(10.0, 15.0)
 					height = rng.randf_range(8.0, 14.0)
@@ -312,7 +320,7 @@ func place_karst() -> void:
 				continue
 			var spread := true
 			for s in rock_sites:
-				if Vector2(p.x-s.x, p.z-s.z).length() < 160.0:
+				if Vector2(p.x-s.x, p.z-s.z).length() < 120.0:
 					spread = false
 			if not spread:
 				continue
@@ -324,12 +332,50 @@ func place_karst() -> void:
 				var name_key: String=["Karst Tower A","Karst Tower B"][counts.towers%2]
 				var box: AABB=g.flora[name_key].get_aabb()
 				var basis:=Basis(Vector3.UP,rng.randf()*TAU)*Basis.from_scale(Vector3(radius*2/box.size.x,height/box.size.y,radius*2/box.size.z))
-				g.ecology.solid(name_key,Transform3D(basis,p))
+				# World update: limestone material and seen from anywhere on the island (2.5 km).
+				add_rock_body(g.flora[name_key], Transform3D(basis,p), true, 2500.0, true)
 			else:
 				add_rock_body(mesh, Transform3D(Basis(Vector3.UP, rng.randf()*TAU), p))
 			reserve(p, radius*1.08)
 			g.tree_sites.append(Vector3(p.x, radius+1.5, p.z))
 			counts[kind] += 1
+	place_sea_stacks()
+
+# World update: where the karst meets the sea, limestone stacks stand in the shallows offshore (Ha Long
+# style): 3-6 of them, 20-55 m tall, off coasts next to the karst core, clear of the lagoon's channel,
+# the dock and each other.
+func place_sea_stacks() -> void:
+	counts["stacks"] = 0
+	var wanted := rng.randi_range(3, 6)
+	var tries := 0
+	while counts.stacks < wanted and tries < 3000:
+		tries += 1
+		var p: Vector3 = g.axis*rng.randf_range(-1200.0, 1200.0)+g.side*rng.randf_range(-1200.0, 1200.0)
+		var depth: float = g.coast_depth(p)
+		if depth > -8.0 or depth < -45.0 or (tries < 2400 and highland_near(p) < 0.25):  # World v7: off the highland coasts
+			continue
+		var bed: float = g.elevation(p)
+		if bed < -9.0 or bed > -1.6:
+			continue
+		var w = g.water
+		if w.lagoon_on and absf((p-w.lagoon_center).dot(w.lagoon_along)-w.channel_b) < 30.0 and (p-w.lagoon_center).dot(w.lagoon_out) > 0.0:
+			continue
+		if Vector2(p.x-g.dock.x, p.z-g.dock.z).length() < 80.0:
+			continue
+		var radius := rng.randf_range(7.0, 13.0)
+		var close := false
+		for s in rock_sites:
+			if Vector2(p.x-s.x, p.z-s.z).length() < radius+s.y+40.0:
+				close = true
+		if close:
+			continue
+		var height := rng.randf_range(20.0, 55.0)
+		var name_key: String = ["Karst Tower A", "Karst Tower B"][counts.stacks%2]
+		var box: AABB = g.flora[name_key].get_aabb()
+		var basis := Basis(Vector3.UP, rng.randf()*TAU)*Basis.from_scale(Vector3(radius*2/box.size.x, (height-bed)/box.size.y, radius*2/box.size.z))
+		add_rock_body(g.flora[name_key], Transform3D(basis, Vector3(p.x, bed-0.5, p.z)), true, 2500.0, true)
+		reserve(Vector3(p.x, bed, p.z), radius*1.08)
+		counts.stacks += 1
 
 func add_cobble(p: Vector3, size: float, flat := 0.55) -> void:
 	var key := Vector2i(floori(p.x/48.0), floori(p.z/48.0))
@@ -340,10 +386,21 @@ func add_cobble(p: Vector3, size: float, flat := 0.55) -> void:
 	counts.cobbles += 1
 
 func add_boulder(p: Vector3, size: float, solid: bool) -> void:
-	if in_rock(p):
+	if in_rock(p, size):
 		return
 	var basis := Basis(Vector3.UP, rng.randf()*TAU).scaled(Vector3(size*rng.randf_range(0.9, 1.4), size*rng.randf_range(0.75, 1.0), size))
-	add_rock_body(boulder_meshes[rng.randi()%boulder_meshes.size()], Transform3D(basis, p-Vector3.UP*size*0.22), solid and size > 1.1, 260.0)
+	var mesh_index := rng.randi()%boulder_meshes.size()
+	var pose := Transform3D(basis, p-Vector3.UP*size*0.22)
+	# Speed pass: the rock is drawn from a per-cell MultiMesh (flush_boulders); only its collision is a node.
+	if boulders_flushed:
+		add_rock_body(boulder_meshes[mesh_index], pose, solid and size > 1.1, 260.0, true)
+	else:
+		var key := Vector2i(floori(p.x/64.0), floori(p.z/64.0))
+		if not boulders.has(key):
+			boulders[key] = []
+		boulders[key].append([pose, mesh_index])
+		if solid and size > 1.1:
+			add_rock_collision(boulder_meshes[mesh_index], pose)
 	counts.boulders += 1
 
 func near_fall(p: Vector3) -> bool:
@@ -351,13 +408,14 @@ func near_fall(p: Vector3) -> bool:
 		return false
 	return absf(p.dot(g.side)-g.fall_edge) < 9.0 and absf(p.dot(g.axis)-g.swamps[1].dot(g.axis)) < 52.0
 
+var fords: Array = []  # river crossings kept clear of rock (World v7: from the generator's rivers)
+
 func keep_open(p: Vector3) -> bool:
 	if g.on_ridge_path(p,6) or g.on_forest_walk(p) or g.near_jungle_bridge(p, 6.0):
 		return true
-	for i in range(2):
-		var sign_v := 1.0 if i == 0 else -1.0
-		var v: float = sign_v*lerpf(g.river_origin(sign_v), g.river_mouth[i], 0.52)
-		var crossing: Vector3 = g.axis*g.river_center(v)+g.side*v
+	if fords.is_empty():
+		fords = g.river_points([0.52])
+	for crossing in fords:
 		if Vector2(p.x-crossing.x, p.z-crossing.z).length() < 16.0:
 			return true
 	return Vector2(p.x-g.dock.x, p.z-g.dock.z).length() < 14.0
@@ -366,36 +424,42 @@ func keep_open(p: Vector3) -> bool:
 # beaches on alternate banks, mossy boulders sitting half in the water, and big ones on the banks.
 func dress_water() -> void:
 	var stations: Array = []  # [centre, across, half_width, water_y]
-	for i in range(2):
-		var sign_v := 1.0 if i == 0 else -1.0
-		var start: float = g.river_origin(sign_v)+6.0
-		var end: float = g.river_mouth[i]-6.0
-		var v_abs := start
-		while v_abs < end:
-			var v := sign_v*v_abs
-			var centre: Vector3 = g.axis*g.river_center(v)+g.side*v
-			stations.append([centre, g.axis, 7.0, g.river_level(v)])
-			v_abs += 6.0
-	var down := 6.0
-	while down < g.outlet_length-6.0:
-		stations.append([g.outlet_point(down), g.outlet_side, 7.0, lerpf(-0.23, -1.22, down/g.outlet_length)])
-		down += 6.0
+	for r in g.gen.rivers:  # World v7: every generator river wide enough to read, a station every ~10 m
+		var pts: PackedVector3Array = r.points
+		var widths: PackedFloat32Array = r.widths
+		var since := 10.0
+		for k in range(1, pts.size()-1):
+			since += Vector2(pts[k].x-pts[k-1].x, pts[k].z-pts[k-1].z).length()
+			if since < 10.0 or widths[k] < 5.0:
+				continue
+			since = 0.0
+			var along := Vector3(pts[k+1].x-pts[k-1].x, 0, pts[k+1].z-pts[k-1].z).normalized()
+			var run: float = maxf(Vector2(pts[k+1].x-pts[k-1].x, pts[k+1].z-pts[k-1].z).length(), 0.5)
+			stations.append([Vector3(pts[k].x, 0, pts[k].z), along.cross(Vector3.UP), widths[k]*0.5, pts[k].y, (pts[k-1].y-pts[k+1].y)/run])
 	var beach_side := 1.0
 	for n in range(stations.size()):
 		var st: Array = stations[n]
 		var centre: Vector3 = st[0]
 		var across: Vector3 = st[1]
+		var half: float = st[2]
 		if n%7 == 0:
 			beach_side = -beach_side
 		if keep_open(centre):
 			continue
 		for j in range(10):
-			var off := rng.randf_range(-6.5, 6.5)
+			var off := rng.randf_range(-half, half)*0.9
 			var q := centre+across*off+Vector3(rng.randf_range(-3, 3), 0, rng.randf_range(-3, 3)).slide(across)
 			q.y = g.ground_surface_height(q)
 			add_cobble(q, rng.randf_range(0.12, 0.34))
+		# Rapids (owner, round 2): on steep reaches and in highland gorges, boulders stand in the water.
+		var rate: float = st[4]
+		if rate > 0.03 or g.gen.weight(centre, g.gen.HIGH) > 0.5:
+			for j in range(rng.randi_range(1, 3)):
+				var q: Vector3 = centre+across*rng.randf_range(-half, half)*0.7
+				q.y = g.ground_surface_height(q)
+				add_boulder(q, rng.randf_range(0.8, 1.7), true)
 		for bank in [-1.0, 1.0]:
-			var edge: Vector3 = centre+across*bank*rng.randf_range(5.2, 9.0)
+			var edge: Vector3 = centre+across*bank*(half+rng.randf_range(0.5, 3.5))
 			edge.y = g.ground_surface_height(edge)
 			if keep_open(edge) or g.coast_depth(edge) < 4.0:
 				continue
@@ -407,7 +471,7 @@ func dress_water() -> void:
 			elif rng.randf() < 0.6:
 				add_boulder(edge, rng.randf_range(0.7, 2.3), true)
 			if rng.randf() < 0.18:
-				var slab: Vector3 = centre+across*bank*rng.randf_range(2.5, 4.5)
+				var slab: Vector3 = centre+across*bank*half*rng.randf_range(0.3, 0.7)
 				slab.y = g.ground_surface_height(slab)
 				add_cobble(slab, rng.randf_range(0.9, 1.6), 0.28)
 	# Lakes and marsh shores: rock rims broken by pebble beaches.
@@ -443,10 +507,10 @@ func steepness(p: Vector3) -> float:
 func skin_steep() -> void:
 	var blocks := {}
 	var step := 6.0
-	var u := -200.0
-	while u < 1060.0:
-		var v := -580.0
-		while v < 580.0:
+	var u := -1100.0
+	while u < 1100.0:
+		var v := -1100.0
+		while v < 1100.0:
 			var p: Vector3 = g.axis*(u+rng.randf_range(-2, 2))+g.side*(v+rng.randf_range(-2, 2))
 			v += step
 			if g.coast_depth(p) < 3.0:
@@ -455,7 +519,7 @@ func skin_steep() -> void:
 			var dx: float = g.ground_surface_height(p+Vector3(1.5, 0, 0))-g.ground_surface_height(p-Vector3(1.5, 0, 0))
 			var dz: float = g.ground_surface_height(p+Vector3(0, 0, 1.5))-g.ground_surface_height(p-Vector3(0, 0, 1.5))
 			var grad := Vector2(dx, dz)/3.0
-			if grad.length() < 1.6 or keep_open(p) or near_fall(p):  # only near-vertical faces (~58 degrees and up)
+			if grad.length() < 1.6 or keep_open(p) or near_fall(p) or in_rock(p, 5.0):  # (v7: and clear of story sites) only near-vertical faces (~58 degrees and up)
 				continue
 			var uphill := Vector3(grad.x, 0, grad.y).normalized()
 			# Only where the cliff runs on to both sides, so no lone blocks stick out of a slope.
@@ -468,31 +532,83 @@ func skin_steep() -> void:
 			var bottom: float = g.ground_surface_height(p-uphill*3.0)-1.2
 			var width := rng.randf_range(5.0, 8.0)
 			var tall := maxf(top-bottom, 1.5)
-			var basis := Basis.looking_at(-uphill, Vector3.UP).scaled(Vector3(width, tall, rng.randf_range(4.0, 6.0)))
-			var pose := Transform3D(basis, Vector3(p.x, bottom, p.z)+uphill*0.6)
+			# Speed-pass fix (organic cliffs): irregular rounded rocks instead of boxes, turned and tilted a
+			# little, sunk into the slope, sometimes with a second smaller one overlapping it.
 			var key := Vector2i(floori(p.x/64.0), floori(p.z/64.0))
 			if not blocks.has(key):
 				blocks[key] = []
-			blocks[key].append(pose)
-			counts.blocks += 1
+			for piece in range(2 if rng.randf() < 0.45 else 1):
+				var s := 1.0 if piece == 0 else rng.randf_range(0.45, 0.7)
+				var turn := Basis(Vector3.UP, rng.randf_range(-0.4, 0.4))*Basis(Vector3.RIGHT, rng.randf_range(-0.18, 0.18))
+				var basis := (Basis.looking_at(-uphill, Vector3.UP)*turn).scaled(Vector3(width*s*rng.randf_range(0.85, 1.15), tall*s*rng.randf_range(0.95, 1.15), rng.randf_range(4.0, 6.0)*s))
+				var shift: Vector3 = uphill.cross(Vector3.UP)*rng.randf_range(-2.0, 2.0)*float(piece)
+				blocks[key].append([Transform3D(basis, Vector3(p.x, bottom+tall*s*0.5, p.z)+uphill*0.3+shift), rng.randi()%boulder_meshes.size()])
+				counts.blocks += 1
 		u += step
 	for key in blocks:
-		var poses: Array = blocks[key]
-		var batch := MultiMesh.new()
-		batch.transform_format = MultiMesh.TRANSFORM_3D
-		batch.mesh = block_mesh
-		batch.instance_count = poses.size()
-		var centre: Vector3 = poses[0].origin
-		for i in range(poses.size()):
-			var t: Transform3D = poses[i]
-			t.origin -= centre
-			batch.set_instance_transform(i, t)
-		var view := MultiMeshInstance3D.new()
-		view.multimesh = batch
-		view.material_override = material
-		view.position = centre
-		view.visibility_range_end = 520.0
-		g.add_child(view)
+		var by_mesh := {}
+		for entry in blocks[key]:
+			if not by_mesh.has(entry[1]):
+				by_mesh[entry[1]] = []
+			by_mesh[entry[1]].append(entry[0])
+		for m in by_mesh:
+			var poses: Array = by_mesh[m]
+			var batch := MultiMesh.new()
+			batch.transform_format = MultiMesh.TRANSFORM_3D
+			batch.mesh = boulder_meshes[m]
+			batch.instance_count = poses.size()
+			var centre: Vector3 = poses[0].origin
+			for i in range(poses.size()):
+				var t: Transform3D = poses[i]
+				t.origin -= centre
+				batch.set_instance_transform(i, t)
+			var view := MultiMeshInstance3D.new()
+			view.multimesh = batch
+			view.material_override = material
+			view.position = centre
+			view.visibility_range_end = 520.0
+			g.add_child(view)
+
+var boulders := {}  # speed pass: 64 m cell -> [[pose, mesh index]], drawn as MultiMeshes
+var boulders_flushed := false
+
+func add_rock_collision(mesh: ArrayMesh, pose: Transform3D) -> void:
+	var body := StaticBody3D.new()
+	var hit := CollisionShape3D.new()
+	if not convex_shapes.has(mesh):
+		convex_shapes[mesh] = mesh.create_convex_shape(true, false)
+	hit.shape = convex_shapes[mesh]
+	body.add_child(hit)
+	body.transform = pose
+	g.add_child(body)
+
+func flush_boulders() -> void:
+	boulders_flushed = true
+	for key in boulders:
+		var by_mesh := {}
+		for entry in boulders[key]:
+			if not by_mesh.has(entry[1]):
+				by_mesh[entry[1]] = []
+			by_mesh[entry[1]].append(entry[0])
+		for m in by_mesh:
+			var poses: Array = by_mesh[m]
+			var batch := MultiMesh.new()
+			batch.transform_format = MultiMesh.TRANSFORM_3D
+			batch.mesh = boulder_meshes[m]
+			batch.instance_count = poses.size()
+			var centre: Vector3 = poses[0].origin
+			for i in range(poses.size()):
+				var t: Transform3D = poses[i]
+				t.origin -= centre
+				batch.set_instance_transform(i, t)
+			var view := MultiMeshInstance3D.new()
+			view.multimesh = batch
+			view.material_override = material
+			view.position = centre
+			view.visibility_range_end = 300.0
+			view.visibility_range_end_margin = 10.0
+			g.add_child(view)
+	boulders.clear()
 
 func flush_cobbles() -> void:
 	for key in cobbles:
@@ -521,3 +637,11 @@ func flush_cobbles() -> void:
 			view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			g.add_child(view)
 	cobbles.clear()
+
+# World v7: the strongest highland weight within about 90 m (sea stacks stand off the highland coasts).
+func highland_near(p: Vector3) -> float:
+	var best := 0.0
+	for k in range(8):
+		for r in [45.0, 90.0]:
+			best = maxf(best, g.gen.weight(p+Vector3(cos(k*TAU/8.0), 0, sin(k*TAU/8.0))*r, g.gen.HIGH))
+	return best

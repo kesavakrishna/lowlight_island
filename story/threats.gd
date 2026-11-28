@@ -278,15 +278,10 @@ func surface_at(p: Vector3) -> float:
 	var level: float = s.water_level_at(p)
 	if level > -INF and g.swamp_weight(p) > 0.3:
 		return level
-	return g.river_level(p.dot(g.side))
+	return g.water.surface_at(p)  # world v7: the generator's rivers
 
 func fords() -> Array:
-	var out: Array = []
-	for i in range(2):
-		var sign_v := 1.0 if i == 0 else -1.0
-		var v: float = sign_v*lerpf(g.river_origin(sign_v), g.river_mouth[i], 0.52)
-		out.append(g.axis*g.river_center(v)+g.side*v)
-	return out
+	return g.river_points([0.52])  # world v7: one crossing on each of the two biggest rivers
 
 func near_ford(p: Vector3) -> bool:
 	for f in fords():
@@ -298,11 +293,7 @@ func build_stalkers() -> void:
 	var homes: Array = []
 	for i in range(g.swamps.size()):
 		homes.append(g.swamps[i])
-	for i in range(2):
-		var sign_v := 1.0 if i == 0 else -1.0
-		for t in [0.3, 0.75]:
-			var v: float = sign_v*lerpf(g.river_origin(sign_v), g.river_mouth[i], t)
-			homes.append(g.axis*g.river_center(v)+g.side*v)
+	homes.append_array(g.river_points([0.3, 0.75], 3))  # world v7: along the biggest rivers
 	for home in homes:
 		var p := Vector3(home.x, 0, home.z)
 		if not water_at(p) or near_ford(p):

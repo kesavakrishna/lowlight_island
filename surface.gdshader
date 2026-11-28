@@ -1,7 +1,9 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_disabled;
+#include "res://world/clouds.gdshaderinc"  // world v7: moving cloud shadows
 
 #include "res://water_common.gdshaderinc"
+#include "res://world/detail.gdshaderinc"
 
 uniform vec4 base_color : source_color = vec4(0.4, 0.4, 0.4, 1.0);
 uniform vec3 grain = vec3(2.0);
@@ -59,12 +61,27 @@ void fragment() {
 		color = mix(color,vec3(0.51,0.49,0.43),mineral*0.36)*(1.0-fracture*0.33);
 		relief += strata*0.46-fracture*0.33+mineral*0.17;
 	}
+	// World update: CC0 photo bark and mossy rock under the procedural tint (world/detail.gdshaderinc).
+	vec3 photo_nudge = vec3(0.0);
+	if (bark || stone) {
+		vec3 wn = normalize(world_normal);
+		vec3 w = tri_weights(wn);
+		vec3 photo = bark ? tri_color(tex_bark, world_pos, w, 1.6) : tri_color(tex_rock, world_pos, w, 2.4);
+		color *= photo / (bark ? 0.24 : 0.3);  // divided by the texture's rough average brightness
+		photo_nudge = bark ? tri_nudge(tex_bark_n, world_pos, wn, w, 1.6) : tri_nudge(tex_rock_n, world_pos, wn, w, 2.4);
+		relief *= 0.4;
+	}
 	vec3 edge_x = dFdx(VERTEX);
 	vec3 edge_y = dFdy(VERTEX);
 	vec3 slope = cross(edge_y,NORMAL)*dFdx(relief) + cross(NORMAL,edge_x)*dFdy(relief);
 	float area = dot(edge_x,cross(edge_y,NORMAL));
 	NORMAL = normalize(NORMAL - clamp(0.019*slope/(max(abs(area),0.0001)),vec3(-0.29),vec3(0.29))*sign(area));
+	if (bark || stone) {
+		float fade = smoothstep(40.0, 160.0, length(VERTEX));
+		NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(photo_nudge, 0.0)).xyz * (1.0 - fade));
+	}
 	ALBEDO = color;
+	ALBEDO *= cloud_shade((INV_VIEW_MATRIX*vec4(VERTEX, 1.0)).xyz);  // world v7: cloud shadows
 	EMISSION = underwater_light((INV_VIEW_MATRIX*vec4(VERTEX,1.0)).xyz, color);  // caustics under water
 	ROUGHNESS = 0.95;
 }

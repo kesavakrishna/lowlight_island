@@ -147,7 +147,9 @@ func dry(p: Vector3, margin := 4.0) -> bool:
 	return g.coast_depth(p) > margin and g.swamp_weight(p) < 0.2 and g.ground_surface_height(p) > -0.1
 
 func random_land(near_u: float, far_u: float) -> Vector3:
-	return g.axis*rng.randf_range(near_u, far_u)+g.side*rng.randf_range(-540.0, 540.0)
+	# World v7: the island surrounds the crash site, so "near" and "far" are distances in any direction.
+	var a := rng.randf()*TAU
+	return Vector3(cos(a), 0, sin(a))*rng.randf_range(maxf(near_u, 30.0), far_u)
 
 # The keeper's cabin: in the forest, a few minutes inland, on level dry ground off the rescue route.
 func plan_cabin() -> void:
@@ -233,6 +235,15 @@ func plan_mine() -> void:
 					var h: float = g.ground_surface_height(p)
 					low = minf(low, h)
 					high = maxf(high, h)
+				# World v7: the approach outside the entrance must be walkable too (no cliff step at the mouth).
+				for out in [0.8, 1.6, 2.4]:
+					var q: Vector3 = start+d*(shape.back().x+out)*CELL+across*shape.back().y*CELL
+					if not ok or not dry(q, 6.0) or g.ground_grade(q) > 0.5:
+						ok = false
+						break
+					var hq: float = g.ground_surface_height(q)
+					low = minf(low, hq)
+					high = maxf(high, hq)
 				if ok and high-low < best_span:
 					best_span = high-low
 					tower = t
@@ -1190,6 +1201,9 @@ func restore(data: Dictionary) -> void:
 	day = int(data.day)
 	g.time = float(data.time)
 	g.player.position = v3(data.player)+Vector3.UP*0.1
+	# Never restore into the ground (an older save, or terrain that changed since).
+	g.player.position.y = maxf(g.player.position.y, g.ground_surface_height(g.player.position)+0.1)
+	g.last_dry_ground = g.player.position
 	g.player.rotation.y = float(data.facing)
 	g.player.velocity = Vector3.ZERO
 	for item in data.items:
@@ -1326,10 +1340,10 @@ func step(delta: float) -> void:
 	last_player = player.position
 
 func water_level_at(p: Vector3) -> float:
-	for i in range(g.swamps.size()):
-		var marsh: Vector3 = g.swamps[i]
-		if (Vector2(p.x-marsh.x, p.z-marsh.z)/g.basin_sizes[i]).length() < 1.15:
-			return -0.23+(g.fall_height if i == 1 else 0.0)
+	# World v7: lakes and wetland pools are the generator's water cells (rivers are not "standing" water).
+	var kind: int = g.gen.water_kind_at(p)
+	if kind == g.gen.LAKE or kind == g.gen.MARSH:
+		return g.gen.water_level_at(p)
 	return -INF
 
 func update_breath(delta: float) -> void:

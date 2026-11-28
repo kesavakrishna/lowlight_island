@@ -82,7 +82,7 @@ func check() -> void:
 		route.reverse()
 		place(game, s.cell_center(route[0])+s.mine_dir*4.5)
 		var through := true
-		for c in route.slice(0, route.size()-3):  # down the tunnel to the chamber's first cell
+		for c in route.slice(0, route.size()-6)+[Vector2i(1, 0)]:  # down the tunnel, into the chamber by its middle (no corner-cutting)
 			var reached: bool = await walk(game, s.cell_center(c))
 			through = through and reached
 		var at_core: bool = await walk(game, s.cell_center(Vector2i(0, 0)), 1.2)

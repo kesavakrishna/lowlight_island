@@ -71,6 +71,7 @@ var ripple_viewports: Array[SubViewport] = []
 var ripple_mats: Array[ShaderMaterial] = []
 var ripple_current := 0
 var ripple_center := Vector2.ZERO
+var ripple_resets := 0           # steps since the ripple buffers were cleared (see update_ripples)
 var drops: Array[Vector4] = []
 var rain_timer := 0.0
 # Swimming
@@ -124,11 +125,23 @@ func lake_level(i: int) -> float:
 # The water at p: {"type", "surface", "flow"} (type NONE where there is none). Lakes, the pool and the
 # rivers sit above the sea, so they are checked first.
 func body_at(p: Vector3) -> Dictionary:
+	# World v7: rivers, lakes and wetland pools are the generator's water cells.
+	var kind: int = g.gen.water_kind_at(p)
+	if kind != g.gen.NONE:
+		var level: float = g.gen.water_level_at(p)
+		if kind == g.gen.RIVER:
+			if level > SEA_BASE+g.sea_offset+0.05:
+				return {"type": RIVER, "surface": level, "flow": g.gen.flow_at(p)}
+		else:
+			return {"type": LAKE if kind == g.gen.LAKE else MARSH, "surface": level, "flow": Vector3.ZERO}
 	var i := lake_index(p)
-	if i >= 0:
+	if i >= 0 and false:  # (the old elliptical basins: replaced by the generator's lakes)
 		return {"type": LAKE if g.basin_sizes[i].x > 25.0 or i == g.swamps.size()-1 else MARSH, "surface": lake_level(i), "flow": Vector3.ZERO}
 	if g.fall_height > 0.0 and Vector2(p.x-g.plunge_pool.x, p.z-g.plunge_pool.z).length() < 12.5:
 		return {"type": POOL, "surface": g.plunge_pool.y, "flow": Vector3.ZERO}
+	var cascade: int = g.cascade_at(p)  # world update: the pools under the mesa waterfalls
+	if cascade >= 0:
+		return {"type": POOL, "surface": float(g.cascades[cascade][2]), "flow": Vector3.ZERO}
 	var v: float = p.dot(g.side)
 	var sign_v := 1.0 if v >= 0.0 else -1.0
 	var mouth: float = g.river_mouth[0 if v >= 0.0 else 1]
@@ -193,11 +206,18 @@ func plan_lagoon() -> void:
 	var best := Vector3.INF
 	var best_out: Vector3 = -g.axis
 	var best_score := -INF
+	# Owner (world v7): the showcase lagoon sits at a river mouth when one meets open coast.
+	var mouths: Array[Vector2] = []
+	for r in g.gen.rivers:
+		var pts: PackedVector3Array = r.points
+		var widths: PackedFloat32Array = r.widths
+		if widths[widths.size()-1] >= 6.0 and g.gen.coast_at(pts[pts.size()-1]) < 10.0:
+			mouths.append(Vector2(pts[pts.size()-1].x, pts[pts.size()-1].z))
 	for k in range(72):
 		var dir := Vector3(cos(k*TAU/72.0), 0, sin(k*TAU/72.0))
 		var p := Vector3.ZERO
 		var found := false
-		for step in range(160):
+		for step in range(300):  # world v7: a 2 km island
 			p = dir*(60.0+step*4.0)
 			if g.coast_depth(p) < 0.0:
 				found = true
@@ -211,9 +231,13 @@ func plan_lagoon() -> void:
 				open = false
 				break
 		var reach := Vector2(p.x, p.z).length()
-		if not open or reach < 120.0 or reach > 520.0:
+		if not open or reach < 120.0 or reach > 1250.0:
 			continue
-		var score := -absf(reach-260.0)*0.02-out.dot(g.axis)*0.5  # nearer the middle distance, facing away from the far end
+		var score := -reach*0.02-out.dot(g.axis)*0.5  # nearer the middle distance, facing away from the far end
+		var mouth_d := INF
+		for m in mouths:
+			mouth_d = minf(mouth_d, m.distance_to(Vector2(p.x, p.z)))
+		score += 14.0*(1.0-smoothstep(30.0, 220.0, mouth_d))
 		if score > best_score:
 			best_score = score
 			best = p
@@ -358,11 +382,13 @@ func bake_map() -> void:
 				is_sea = 1.0
 			elif coast < 40.0 or g.freshwater_distance(p) < 15.0:
 				var ground: float = g.ground_surface_height(p)
-				var i := lake_index(p)
-				if i >= 0:
-					surface = lake_level(i)
+				var fresh: int = g.gen.water_kind_at(p)  # world v7: the generator's rivers, lakes and pools
+				if fresh != g.gen.NONE:
+					surface = g.gen.water_level_at(p)
 				elif g.fall_height > 0.0 and Vector2(p.x-g.plunge_pool.x, p.z-g.plunge_pool.z).length() < 12.5:
 					surface = g.plunge_pool.y
+				elif g.cascade_at(p) >= 0:
+					surface = float(g.cascades[g.cascade_at(p)][2])
 				else:
 					var river := body_at_static_river(p)
 					if river > -99.0:
@@ -552,6 +578,7 @@ func update_ripples(delta: float) -> void:
 	var shift := (center-ripple_center)/ripple_size
 	if shift.length() > 0.5:
 		shift = Vector2.ZERO  # jumped (teleport): start over
+		ripple_resets = 0
 	ripple_center = center
 	# Rain on the water.
 	if g.weather_dim > 0.4:
@@ -563,6 +590,10 @@ func update_ripples(delta: float) -> void:
 	ripple_current = 1-ripple_current
 	var mat := ripple_mats[ripple_current]
 	mat.set_shader_parameter("shift", shift)
+	# The first steps clear both buffers: a new render target holds undefined memory (it read as huge
+	# ripples, white foam all round the player).
+	mat.set_shader_parameter("reset", ripple_resets < 4)
+	ripple_resets += 1
 	mat.set_shader_parameter("drop_count", drops.size())
 	var packed := drops.duplicate()
 	while packed.size() < 32:

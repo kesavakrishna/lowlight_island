@@ -20,6 +20,8 @@ float height_at(vec2 uv, int channel) {
 	return channel == 0 ? c.r : c.g;
 }
 
+uniform bool reset = false;         // the first steps: the buffers start with undefined memory
+
 void fragment() {
 	vec2 uv = UV + shift;
 	float now = height_at(uv, 0);
@@ -33,5 +35,5 @@ void fragment() {
 		next += drops[i].w * exp(-(d * d) / max(drops[i].z * drops[i].z, 1e-6));
 	}
 	float edge = smoothstep(0.0, 0.04, min(min(UV.x, UV.y), min(1.0 - UV.x, 1.0 - UV.y)));
-	COLOR = vec4(clamp(next * edge, -2.0, 2.0), now, 0.0, 1.0);
+	COLOR = reset ? vec4(0.0, 0.0, 0.0, 1.0) : vec4(clamp(next * edge, -2.0, 2.0), now, 0.0, 1.0);
 }

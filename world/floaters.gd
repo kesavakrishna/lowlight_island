@@ -87,14 +87,10 @@ func make_barrel(at: Vector3) -> RigidBody3D:
 
 func build() -> void:
 	# Logs down each river, crates and barrels on the lake and in the lagoon.
-	for i in range(2):
-		var sign_v := 1.0 if i == 0 else -1.0
-		for t in [0.35, 0.62]:
-			var v: float = sign_v*lerpf(g.river_origin(sign_v)+6.0, g.river_mouth[i], t)
-			var p: Vector3 = g.axis*g.river_center(v)+g.side*v
-			var b: Dictionary = w.body_at(p)
-			if b.type == w.RIVER:
-				make_log(Vector3(p.x, b.surface+0.1, p.z))
+	for p: Vector3 in g.river_points([0.35, 0.62], 3):  # world v7: down the biggest rivers
+		var b: Dictionary = w.body_at(p)
+		if b.type == w.RIVER:
+			make_log(Vector3(p.x, b.surface+0.1, p.z))
 	var lake: Vector3 = g.lake_outlet
 	for k in range(3):
 		var p := lake+Vector3(rng.randf_range(-12, 12), 0, rng.randf_range(-8, 8))
