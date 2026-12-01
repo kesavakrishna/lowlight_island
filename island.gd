@@ -158,6 +158,10 @@ var roll_mask_noise := FastNoiseLite.new()     # where the ground rolls and wher
 const MESA_LOW := 30.0
 const MESA_HIGH := 60.0
 var terrain_body: StaticBody3D
+var terrain_material: ShaderMaterial
+var bark_material := ShaderMaterial.new()  # v8: every tree's wood, and the fallen wood (world/bark.gdshader)
+var trails := preload("res://world/trails.gd").new()  # v8: worn paths between the crash, story sites and fords
+var clutter := preload("res://world/clutter.gd").new()  # v8: forest floor litter and marsh planting
 var waters: Array[ShaderMaterial] = []
 var rock_noise := FastNoiseLite.new()
 var supply_caches: Array[Node3D] = []
@@ -615,6 +619,8 @@ func build_world() -> void:
 	# matte modelled look of the earlier build back. That build ran on the Compatibility renderer, where the
 	# models' vertex colours read as display colours; Forward+ takes them as linear and they came out pale
 	# (the custom shaders convert their albedo the same way: "colours authored for the Compatibility renderer").
+	bark_material.resource_name = "Wood"
+	bark_material.shader = preload("res://world/bark.gdshader")
 	for key in flora:
 		var model = flora[key]
 		if not model is ArrayMesh:
@@ -623,6 +629,8 @@ func build_world() -> void:
 			var mat = model.surface_get_material(i)
 			if mat is StandardMaterial3D:
 				mat.vertex_color_is_srgb = true
+				if mat.resource_name == "Wood":
+					model.surface_set_material(i, bark_material)  # v8: furrows, moss and a tint per tree (world/bark.gdshader)
 	night_basin = lake_outlet + axis*basin_sizes.back().x*1.14
 	night_grove_enabled = rng.randf()<.82
 	build_terrain()
@@ -637,6 +645,9 @@ func build_world() -> void:
 	# (world v7: waterfalls come from the generator's rivers, see build_fresh_water)
 	if story != null:
 		story.plan()  # reserve the expedition sites before anything is planted
+	trails.build(self)  # v8: before planting, so nothing grows on them
+	terrain_material.set_shader_parameter("trail_map", trails.texture())
+	stamp("trails.build")
 	ecology.reserve_nursewood()
 	stamp("ecology.reserve_nursewood")
 	var grove: Array[Vector3] = [side*18.0 + axis*3.0, -side*25.0 + axis*18.0, swamps[0]+axis*(maxf(basin_sizes[0].x,basin_sizes[0].y)+6.0)]
@@ -751,8 +762,6 @@ func build_world() -> void:
 	stamp("add_leaves")
 	add_grass()
 	stamp("add_grass")
-	build_cliff_faces()
-	add_talus(rock)
 	dress_grove()
 	karst.dress_water()
 	stamp("karst.dress_water")
@@ -783,10 +792,14 @@ func build_world() -> void:
 			p.y = ground_surface_height(p)
 			if clear.call(p):
 				karst.add_boulder(p, rng.randf_range(0.9, 2.4), true)
+	karst.scatter_stones()
 	karst.skin_steep()
 	stamp("karst.skin_steep")
 	karst.flush_cobbles()
 	karst.flush_boulders()
+	paint_ground_shade()
+	clutter.build(self)
+	stamp("clutter.build")
 	stamp("karst.flush_cobbles")
 	refit_blocked_forks()
 	stamp("refit_blocked_forks")
@@ -1682,6 +1695,7 @@ func plant_outer_island() -> void:
 		var basis_y := Basis(Vector3.UP,rng.randf()*TAU)
 		if depth<8 and slope<.57 and rocks_placed<100:
 			var kind: String = coast_models[rocks_placed%6]
+			if kind == "Undercut Headland": kind = "Tidal Rock Shelf"  # v8: it stood on the beaches like a mushroom
 			var stone := place_flora(kind,Transform3D(basis_y,p-Vector3.UP*.22),230)
 			stone.create_convex_collision(true,false)  # world update: solid, so you can never end up inside a rock
 			rocks_placed += 1
@@ -1807,32 +1821,27 @@ func add_crossing(start: Vector3, end: Vector3) -> void:
 		var b := bridge.transform*Vector3(-14+28*next,6.2+0.85*sin(next*TAU),0.55*sin(next*TAU)+0.92)
 		place_flora("Curtain Vine",Transform3D(Basis((b-a)/6.0,Vector3.UP,bridge_basis.z),a),90.0)
 
-func add_talus(rock: Mesh) -> void:
-	for ridge in ridges:
-		for i in range(19):
-			var u := rng.randf_range(-28.0,28.0)
-			var front := -10.0 + 1.5*sin(u*0.17) + 0.72*sin(u*0.41)
-			var toe := Vector3(ridge.x,0,ridge.z)+axis*u+side*(front-rng.randf_range(1.8,9.5))
-			var size := rng.randf_range(0.45,2.5)
-			toe.y = elevation(toe)+size*0.13
-			var stone: String = OUTCROPS[i%5] if i%2==0 else STONES[i%5]
-			solid_rock(flora[stone],toe,Vector3(size*1.8,size*0.78,size))
-
-func build_cliff_faces() -> void:
-	# A bedded limestone wall along the steep front of each escarpment (the rear stays a walkable ramp).
-	for ridge in ridges:
-		var center := Vector3(ridge.x,0,ridge.z)
-		var feet := PackedVector3Array()
-		var tops := PackedFloat32Array()
-		var u := -27.0
-		while u <= 27.0:
-			var front := -10.0 + 1.5*sin(u*0.17) + 0.72*sin(u*0.41)
-			var foot := center+axis*u+side*(front-0.4)
-			foot.y = elevation(foot)
-			feet.append(foot)
-			tops.append(elevation(center+axis*u+side*(front+3.6)))
-			u += 2.7
-		karst.add_rock_body(karst.cliff_wall(feet,tops,-side,4.0),Transform3D.IDENTITY)
+# v8: soft shade on the ground round every trunk and under the towers (terrain.gdshader), the ambient
+# occlusion Medium has no screen-space pass for. One pixel per metre.
+func paint_ground_shade() -> void:
+	var image := Image.create(1024,1024,false,Image.FORMAT_R8)  # 2 m per pixel over the middle 2048 m
+	image.fill(Color.BLACK)
+	for site: Vector3 in tree_sites:
+		var reach := clampf(site.y*0.95,1.6,9.0)  # tree_sites: x, clearance radius, z
+		var cx := int((site.x+1024.0)*0.5)
+		var cz := int((site.z+1024.0)*0.5)
+		var span := ceili(reach*0.5)
+		for dz in range(-span,span+1):
+			for dx in range(-span,span+1):
+				var x := cx+dx
+				var z := cz+dz
+				if x<0 or z<0 or x>=1024 or z>=1024: continue
+				var d := Vector2(x*2.0-1023.0-site.x,z*2.0-1023.0-site.z).length()
+				var v := 1.0-smoothstep(reach*0.15,reach,d)
+				if v>0.004:
+					var had := image.get_pixel(x,z).r
+					image.set_pixel(x,z,Color(had+(1.0-had)*v*0.8,0,0))  # trees together shade more
+	terrain_material.set_shader_parameter("shade_map",ImageTexture.create_from_image(image))
 
 func batch_forest() -> void:
 	# Combine static tree parts by location and material, retaining their collision bodies.
@@ -1967,6 +1976,7 @@ func ground_grade(pos: Vector3) -> float:
 func build_terrain() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://terrain.gdshader")
+	terrain_material = mat
 	mat.set_shader_parameter("island_axis",Vector2(axis.x,axis.z))
 	var basins := PackedVector4Array()
 	for i in 8:
@@ -1996,6 +2006,7 @@ func build_terrain() -> void:
 			var vertices := PackedVector3Array()
 			var normals := PackedVector3Array()
 			var colors := PackedColorArray()
+			var marshes := PackedVector2Array()  # v8: UV.x = how much this is wetland (mud and moss between pools)
 			var habitats := PackedByteArray()
 			for z in range(CHUNK+1):
 				for x in range(CHUNK+1):
@@ -2033,6 +2044,7 @@ func build_terrain() -> void:
 						for f in gen.falls:
 							var foot: Vector3 = f.foot
 							pool = maxf(pool, 1.0-smoothstep(float(f.width)*0.5+4.0, float(f.width)*0.5+11.0, Vector2(p.x-foot.x, p.z-foot.z).length()))
+					marshes.append(Vector2(g_wet[gi]*w00+g_wet[gi+1]*w10+g_wet[gi+gn]*w01+g_wet[gi+gn+1]*w11, 0.0))
 					colors.append(Color(closure,1.0-smoothstep(2,16,wet),1.0-smoothstep(4,11,coast),1.0-pool))
 					if x%2==0 and z%2==0:
 						var rock := 0 if x==0 else int(absf(y-heights[heights.size()-2])>.5)
@@ -2053,6 +2065,7 @@ func build_terrain() -> void:
 			arrays[Mesh.ARRAY_VERTEX]=vertices
 			arrays[Mesh.ARRAY_NORMAL]=normals
 			arrays[Mesh.ARRAY_COLOR]=colors
+			arrays[Mesh.ARRAY_TEX_UV]=marshes
 			arrays[Mesh.ARRAY_INDEX]=indices
 			var tile := ArrayMesh.new()
 			tile.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
@@ -2222,24 +2235,14 @@ func add_water(pos: Vector3, size: Vector2, body: int, phase := Vector3.ZERO, wa
 	surface_view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	waters.append(mat)
 
+# A single chipped lump about 1 m across (cave walls, the mine, boulder rims), scaled by solid_rock.
 func rock_mesh() -> ArrayMesh:
-	var source := SphereMesh.new()
-	source.radial_segments = 14
-	source.rings = 7
-	var arrays := source.get_mesh_arrays()
-	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	for i in range(vertices.size()):
-		var p := vertices[i]
-		var chipped := 1.0+rock_noise.get_noise_3dv(p)*0.36+rock_noise.get_noise_3dv(p*3.7)*0.075
-		vertices[i] = p*chipped
-		vertices[i].y = clampf(vertices[i].y,-0.43,0.42+p.x*0.11-p.z*0.06)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	var raw := ArrayMesh.new()
-	raw.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-	var builder := SurfaceTool.new()
-	builder.create_from(raw,0)
-	builder.generate_normals()
-	return builder.commit()
+	var chips := RandomNumberGenerator.new()
+	chips.seed = int(rock_noise.seed)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	karst.RockMesh.chip(st, chips, Vector3.ZERO, Vector3.ONE*0.58, 3, 12, 3.4, -10.0)
+	return st.commit()
 
 func solid_rock(shape: Mesh, pos: Vector3, size: Vector3) -> void:
 	if shape.resource_path.begins_with("res://flora/"):
@@ -2248,7 +2251,7 @@ func solid_rock(shape: Mesh, pos: Vector3, size: Vector3) -> void:
 	var obj := mesh(self,shape,pos,Color("77746c"))
 	obj.add_to_group("rocks")
 	obj.scale = size
-	surface(obj,Color("77746c"),Vector3(13,17,13),0.62,true)
+	obj.material_override = karst.model_material if shape.resource_path.begins_with("res://flora/") else karst.material
 	obj.create_convex_collision(true,false)
 
 func build_treehouse() -> void:
@@ -2723,6 +2726,8 @@ func add_jungle_plant(plants: Dictionary, kind: String, pose: Transform3D) -> vo
 		var far_cell := Vector3i(floori(pose.origin.x/FAR_CELL), floori(pose.origin.z/FAR_CELL), 1)
 		if not far_crowns.has(far_cell): far_crowns[far_cell] = []
 		far_crowns[far_cell].append([pose, kind])
+	if trails.on(pose.origin) and pose.origin.y-ground_surface_height(pose.origin) < 1.2:
+		return  # worn bare (after the draws above, so planting elsewhere is unchanged)
 	var key := [kind,Vector2i(floori(pose.origin.x/56.0),floori(pose.origin.z/56.0))]  # speed pass: 56 m batches (were 28 m: about 70,000 tiny MultiMeshes)
 	if not plants.has(key):
 		plants[key] = []
@@ -2821,6 +2826,7 @@ func add_tree(pos: Vector3, height: float, landmark := false, species := 0, faci
 	if not landmark and facing==Vector3.ZERO and pos.distance_to(side*18+axis*3)>1 and on_forest_walk(pos): return false
 	if not landmark and facing==Vector3.ZERO and on_ridge_path(pos,5):return false
 	if not landmark and karst.in_rock(pos,1.5): return false
+	if not landmark and facing==Vector3.ZERO and trails.on(pos,1.6): return false
 	if not landmark and kind != "Stilt Mangrove" and freshwater_distance(pos) < 4.5: return false  # World v7: no trunks standing in rivers or lakes
 	if kind == "Stilt Mangrove" and (gen.water_kind_at(pos) == gen.RIVER or gen.water_level_at(pos)-gen.height_at(pos) > 1.0): return false  # stilt roots wade in shallow marsh and lake edges, not rivers
 	var scale_factor := height/native_height
@@ -3201,6 +3207,7 @@ func add_grass() -> void:
 		# rest of the island is generated exactly as before).
 		if spot.y < water.SEA_BASE+0.25 or (spot.y < 2.2 and Vector2(spot.x-water.lagoon_center.x,spot.z-water.lagoon_center.z).length() < 260.0 and water.lagoon_beach(spot) > 0.3):
 			continue
+		if trails.on(spot): continue
 		if bank:
 			var reeds := cattail_chunks if i % 9 == 0 else reed_chunks
 			add_vegetation(reeds,Transform3D(basis,spot),Color("44523c").lerp(Color("807c52"),grng.randf()))  # v8: the earlier straw-green reeds
@@ -3222,6 +3229,7 @@ func add_grass() -> void:
 			spot.y = ground_surface_height(spot)-.035
 			if spot.y<-.2: continue
 			var blade_basis := Basis(Vector3.UP,grng.randf()*TAU).scaled(Vector3(1.45,grng.randf_range(.58,1.02),1.45))
+			if trails.on(spot): continue
 			add_vegetation(chunks,Transform3D(rooted_grass_basis(blade_basis,spot),spot),grass_color)
 	build_vegetation(chunks,blender.commit(),grass_mat,55.0)
 	build_vegetation(reed_chunks,marsh_reed_mesh(false),grass_mat,55.0)
@@ -4037,24 +4045,29 @@ func update_light(clock := -1.0) -> void:
 		lunar_phase = minf(1.04,0.61 + clock/FIRST_DAWN*0.39)
 	var sun_dir := orbital_direction(solar_phase,1.14,0.0)
 	var moon_dir := orbital_direction(lunar_phase,0.73,0.58)
-	var horizon := Color("c4dcec").lerp(Color("e8b488"),warm).lerp(Color("1c2a42"),darkness).lerp(Color("4a5258").lerp(Color("141a22"),darkness),weather_dim*0.85)
-	var upper := Color("3d7cc0").lerp(Color("5b6aa0"),warm).lerp(Color("070e1e"),darkness).lerp(Color("39424a").lerp(Color("080c12"),darkness),weather_dim*0.85)
+	var horizon := Color("c4dcec").lerp(Color("f2a86a"),warm).lerp(Color("243754"),darkness).lerp(Color("4a5258").lerp(Color("141a22"),darkness),weather_dim*0.85)
+	var upper := Color("3576bd").lerp(Color("566098"),warm).lerp(Color("0a1530"),darkness).lerp(Color("39424a").lerp(Color("080c12"),darkness),weather_dim*0.85)
 	sky_material.set_shader_parameter("upper", upper)
 	sky_material.set_shader_parameter("horizon", horizon)
-	sky_material.set_shader_parameter("cloud_color",Color("fbfcff").lerp(Color("f4c49c"),warm).lerp(Color("1e2a3e"),darkness).lerp(Color("2c3238"),weather_dim*0.8))
+	sky_material.set_shader_parameter("cloud_color",Color("fbfcff").lerp(Color("ffc592"),warm).lerp(Color("2b3d5c"),darkness).lerp(Color("2c3238"),weather_dim*0.8))
 	sky_material.set_shader_parameter("night",darkness)
 	sky_material.set_shader_parameter("twilight",warm)
+	sky_material.set_shader_parameter("overcast",weather_dim)
 	sky_material.set_shader_parameter("sun_direction",sun_dir)
 	sky_material.set_shader_parameter("moon_direction",moon_dir)
 	# Under the jungle roof: dimmer, greener ambient, filtered sun and a thicker green-grey haze.
 	var shade := canopy_shade
-	atmosphere.ambient_light_color = Color("cfdde6").lerp(Color("7f9bcc"),darkness).lerp(Color("9fbfa4"),shade*0.5)
-	atmosphere.ambient_light_energy = lerpf(0.68-0.12*warm,0.22,darkness)*(1.0-0.40*shade)*(1.0-0.88*indoor)*(1.0-0.45*weather_dim)+flash*1.6*(1.0-indoor)
+	# v8: dark but readable nights (owner): a stronger moonlit-blue fill, so trunks, paths and silhouettes show
+	# without the flashlight; and less dimming under the canopy by day, where the sun's shadows already shade.
+	atmosphere.ambient_light_color = Color("cfdde6").lerp(Color("82a2e0"),darkness).lerp(Color("b4d4a8").lerp(Color("6f9cc4"),darkness),shade*0.5)
+	atmosphere.ambient_light_energy = lerpf(0.72-0.10*warm,1.0,darkness)*(1.0-lerpf(-0.22,-0.65,darkness)*shade)*(1.0-0.88*indoor)*(1.0-0.45*weather_dim)+flash*1.6*(1.0-indoor)
 	# v8: the old build's haze (694412c): the horizon colour, a little thicker under the canopy and in marshes.
-	atmosphere.fog_light_color = horizon.lerp(Color("3d5a48").lerp(Color("0f1a1c"),darkness),shade*0.6)
+	# Aerial perspective: distant land fades toward a deeper blue than the horizon, so far ridges keep their shape.
+	atmosphere.fog_light_color = horizon.lerp(upper,0.22*(1.0-warm)).lerp(Color("55745c").lerp(Color("2a4562"),darkness),shade*0.6)
+	atmosphere.fog_sun_scatter = 0.28*(1.0-darkness)*(1.0-weather_dim)
 	var marsh := swamp_weight(player.position)
-	atmosphere.fog_density = lerpf(0.0015,0.010,darkness)+marsh*lerpf(0.0022,0.012,darkness)+shade*lerpf(0.0048,0.0055,darkness)+weather_dim*0.008+fog_extra
-	atmosphere.fog_height_density = darkness*0.25 + marsh*lerpf(0.28,0.58,darkness)
+	atmosphere.fog_density = lerpf(0.0011,0.0062,darkness)+marsh*lerpf(0.0022,0.008,darkness)+shade*lerpf(0.0036,0.0075,darkness)+weather_dim*0.008+fog_extra
+	atmosphere.fog_height_density = darkness*0.12 + marsh*lerpf(0.24,0.4,darkness)
 	# Every water, terrain, rock and coral shader reads the sky and light from these globals.
 	RenderingServer.global_shader_parameter_set("sky_tint",horizon)
 	RenderingServer.global_shader_parameter_set("sky_zenith",upper)
@@ -4099,11 +4112,11 @@ func update_light(clock := -1.0) -> void:
 				beam.basis=Basis(right,sun_dir,right.cross(sun_dir))
 	sun.look_at(-sun_dir)
 	sun.light_color = Color("fff3de").lerp(Color("f4a468"),warm)
-	sun.light_energy = sunlight*(1.16-warm*0.27)*(1.0-0.50*shade)*(1.0-0.7*weather_dim)
+	sun.light_energy = sunlight*(1.2-warm*0.22)*(1.0-0.24*shade)*(1.0-0.7*weather_dim)
 	sun.visible = sunlight > 0.012
 	moon.look_at(-moon_dir)
 	moon.light_color = moon_tint
-	moon.light_energy = darkness*(0.20+0.52*maxf(moon_dir.y,0.0))*(1.0-0.68*shade)*(1.0-0.6*weather_dim)
+	moon.light_energy = darkness*(0.42+0.62*maxf(moon_dir.y,0.0))*(1.0-0.4*shade)*(1.0-0.6*weather_dim)
 	moon.visible = darkness > 0.02
 	population.set_glow(darkness)
 	RenderingServer.global_shader_parameter_set("sun_light",sun.light_color*sun.light_energy if sun.visible else Color.BLACK)

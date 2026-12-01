@@ -8,6 +8,7 @@ uniform sampler2DArray atlas : source_color, filter_linear_mipmap, repeat_disabl
 uniform int frames = 8;
 varying float v_frame;
 varying float v_layer;
+varying float v_own;
 
 void vertex() {
 	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
@@ -24,6 +25,7 @@ void vertex() {
 	float f = round((INSTANCE_CUSTOM.r * 6.2831853 - view_angle) / step);
 	v_frame = mod(f, float(frames));
 	v_layer = INSTANCE_CUSTOM.g;
+	v_own = fract(sin(dot(floor(origin.xz), vec2(12.9898, 78.233))) * 43758.5453);
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(world, 1.0)).xyz;
 	NORMAL = (inverse(MODEL_MATRIX) * vec4(normalize(to_cam * 0.6 + vec3(0.0, 0.8, 0.0)), 0.0)).xyz;
 }
@@ -33,7 +35,10 @@ void fragment() {
 	vec4 c = texture(atlas, vec3(uv, v_layer));
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.45;
-	ALBEDO = c.rgb;
+	// v8: each crown its own shade, darker below and brighter on top, so the far forest reads as many
+	// separate trees instead of one flat wash.
+	vec3 own_tint = mix(vec3(0.72, 0.82, 0.86), vec3(1.22, 1.14, 0.82), v_own);
+	ALBEDO = c.rgb * own_tint * mix(1.28, 0.55, smoothstep(0.12, 0.85, UV.y));
 	ALBEDO *= cloud_shade((INV_VIEW_MATRIX*vec4(VERTEX, 1.0)).xyz);  // world v7: cloud shadows
 	ROUGHNESS = 0.9;
 }

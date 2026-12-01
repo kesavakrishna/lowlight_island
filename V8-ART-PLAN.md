@@ -68,6 +68,39 @@ How each step was done so far (keep doing it this way):
 * `terrain.gdshader`: gradient noise with a sine-free hash replaces the value noise whose cells showed as square and diamond facets; bare patches use two warped octaves; forest floor and bank masks use broad vertex ramps cut by noise; the per-cell "water here" override on terrain colours is gone (it drew 4 m squares).
 * Checks: test-water 24/24, test-expedition 57/57, test-stuck passes, water fit 0.9% hanging.
 
+**Step 2, rocks and cliffs: done.**
+
+* Causes found: `limestone.gdshader` multiplied the stone by a photo texture and declared its colours `source_color` before the `pow(2.2)` (near-black rock); the karst models' `material_override` painted their trees grey; the slope "contour lines" were `fissure`/`layers` in `terrain.gdshader`.
+* `world/rock_mesh.gd` (new) builds all rock: chipped, bedded boulders, pebble clusters, and towers/sea stacks with stacked convex collision.
+* `karst.skin_steep` stands a layered shell over steep terrain (grade 1.1 and up): beds at island-wide heights, ledges, jointed blocks, convex collision where a walker can reach, fallen rock at the foot. It keeps clear of water, waterfalls, fords, story sites and rope climbs.
+* `karst.scatter_stones` (own RNG) adds outcrops and loose stones. Flora "Stone"/"Rock" surfaces use the limestone material.
+* `limestone.gdshader`: matte, no photo textures, gradient noise. Terrain rock paint matches it.
+* Checks: test-water 24/24, test-expedition 57/57, test-stuck passes (3 walks freed, same as the previous commit), water fit 0.91% hanging. Loading is about 5 s longer. Frame rate not yet measured.
+* Left for step 4: the waterfall sheet, now fully visible (the old blobs hid it).
+
+**Step 3, trees and forest: done.**
+
+* Cause of the flat leaf cards: `make_flora.gd` built each leaf as a rectangle for a photo texture to cut out, and v8 removed the textures. Leaves are now modelled (pointed blades; sprays of 11 small leaves with soft crown normals and shading), trunks bend, vary in girth and have surface roots, and `flora/` is rebuilt.
+* `world/bark.gdshader` on every "Wood" surface: furrows, lichen, moss, a tint per tree.
+* `world/trails.gd`: worn trails (AStarGrid2D on the generator grid) from the crash to the story sites and nearby fords; a 1 m mask read by `terrain.gdshader`; trees, plants, grass and stones keep off.
+* `world/clutter.gd` (own RNG, no collision): logs, branches, litter, surface roots; reed beds, lily pads and mangrove root spikes.
+* Marsh ground is mud and moss (terrain UV.x = wetland weight); fresh-water shore foam is much fainter.
+* Far forest: per-tree tint and top-to-bottom shading on the impostors, 192 px frames. The mushroom-shaped beach rock model is swapped out.
+* `capture_tour.gd`: keeps region spots out of trunks, picks a real boulder, adds a Trail view.
+* Checks: test-water 24/24, test-expedition 57/57, test-new-trees 3/3 (14/14 climbs), test-stuck passes, water fit 0.91% hanging. test-expedition-threats 30 pass, 1 fail ("the lit lamp brings hunters and wakes the Lowlight"), the same as commit 8a49920.
+* Frame rate, RTX 2060, 1080p Medium, commit 8a49920 → after steps 2 and 3: Crash 108→99, Jungle 105→107, Lake 179→146, Summit 119→106, Lighthouse night 227→208, Lagoon 188→167, Plain 110→99. Crash, Summit and Plain are below the ~110 target; optimising comes after the art pass (owner's budget decision).
+* Left for step 4: the dark forest floor, black nights and the haze over the far forest.
+
+**Step 4, sky and light: done.**
+
+* `sky.gdshader`: three cloud layers (warped cirrus, cumulus overhead, a heaped bank round the horizon), broader sun glare and haze toward the sun, gold/rose/violet sunsets, a `overcast` input from storms.
+* Night (`update_light`): brighter moonlit-blue ambient and moon, more fill and a bluer mist under the canopy, thinner night fog, so trunks, paths and silhouettes show without the flashlight. Creature sight rules are unchanged.
+* Day: less dimming under the canopy, a lighter forest-floor colour, thinner haze with a bluer distance and `fog_sun_scatter`.
+* Contact shade round trunks is painted into a map (`island.paint_ground_shade`, read by `terrain.gdshader`); SSAO presets are unchanged.
+* Waterfall: ragged strands with spray at the foot, fuller mist, and steep river water drawn as streaks that run down the fall and thin out over rock. The sheet's underlying 4 m geometry is unchanged.
+* Checks: test-water 24/24, test-expedition 57/57, test-stuck passes, water fit 0.91% hanging, test-expedition-threats 30 pass, 1 fail (the same one as 8a49920).
+* Frame rate, RTX 2060, 1080p Medium, after step 3 → after step 4: Crash 99→98, Jungle 107→106, Lake 146→141, Summit 106→105, Lagoon 167→163, Plain 99→96.
+
 ## Tour findings (1 December 2026, seed 1057)
 
 * Terrain: faceted pyramid hills and sharp creases from the 4 m generator grid; sharp "tent" ridges at the waterfall banks; no erosion detail.

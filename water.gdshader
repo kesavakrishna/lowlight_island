@@ -176,9 +176,11 @@ void fragment() {
 
 		// Foam: where the water is thin over the bed (shores), on breaking crests (shallows, the reef),
 		// river white water, and where the ripples are strongest.
-		float shore = 1.0 - smoothstep(0.05, body == 0 ? 0.5 : 0.4, thickness);
+		// v8: soft shorelines in fresh water: only a thin, faint rim on lakes and marshes (owner).
+		float shore = 1.0 - smoothstep(0.02, body == 0 ? 0.5 : (body == 3 ? 0.24 : 0.11), thickness);
 		float lace = texture(detail_map, p * 0.31 + vec2(water_time * 0.05, -water_time * 0.03)).r;
 		float foam = shore * smoothstep(0.35, 0.75, lace + 0.25 * sin(water_time * 1.7 + p.x * 0.9 + p.y * 0.7));
+		foam *= body == 0 ? 1.0 : (body == 3 ? 0.6 : 0.28);
 		if (body == 0) {
 			float breaking = smoothstep(0.55, 1.0, crest) * (reef * 0.9 + (1.0 - smoothstep(1.0, 3.5, thickness)) * 0.6) * exposure;
 			foam = max(foam, breaking * smoothstep(0.3, 0.7, lace));
@@ -197,9 +199,17 @@ void fragment() {
 
 		// A falling sheet (cascades and the waterfall lip) shows streaks instead of the flat surface.
 		vec3 face = normalize(cross(dFdx(world_pos), dFdy(world_pos)));
-		float cascade = 1.0 - smoothstep(0.55, 0.94, abs(face.y));
-		float streak = texture(detail_map, vec2(dot(world_pos.xz, vec2(0.47, 0.69)), world_pos.y * 0.09 + water_time * 0.46)).r;
-		col = mix(col, mix(sky_zenith.rgb, vec3(0.92), 0.6) * (0.55 + 0.6 * streak) * mix(1.0, 0.35, night_amount), cascade * 0.9);
+		float cascade = 1.0 - smoothstep(0.5, 0.88, abs(face.y));
+		// Streaks run down the fall: laid out across the face's own width, so they never turn into diagonals.
+		vec2 level = length(face.xz) > 0.05 ? normalize(face.xz) : vec2(1.0, 0.0);
+		float wide = dot(world_pos.xz, vec2(-level.y, level.x));
+		float streak = texture(detail_map, vec2(wide * 0.21, world_pos.y * 0.07 + water_time * 0.46)).r;
+		// v8: falling water is strands of white over green-blue, not one pale slab, and it thins to nothing
+		// where it barely covers the rock, which softens the jagged edge of the sheet.
+		float strand = texture(detail_map, vec2(wide * 0.57 + 0.31, world_pos.y * 0.13 + water_time * 0.9)).r;
+		float white = smoothstep(0.42, 0.68, streak * 0.55 + strand * 0.45);
+		vec3 falling = mix(vec3(0.13, 0.27, 0.27) + sky_zenith.rgb * 0.12, vec3(0.80, 0.87, 0.88), white) * mix(1.0, 0.32, night_amount);
+		col = mix(col, mix(floor_color, falling, smoothstep(0.02, 0.55, thickness) * (0.75 + 0.25 * white)), cascade);
 		ALBEDO = col;
 		ALPHA = 1.0;
 	}

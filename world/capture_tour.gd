@@ -25,7 +25,7 @@ func dry_land(p: Vector3) -> bool:
 func spot_in(r: int) -> Vector3:
 	for attempt in range(4000):
 		var p := Vector3(rng.randf_range(-900, 900), 0, rng.randf_range(-900, 900))
-		if g.gen.weight(p, r) > 0.7 and dry_land(p):
+		if g.gen.weight(p, r) > 0.7 and dry_land(p) and g.tree_clearance(p, 1.0):
 			return p
 	return Vector3.INF
 
@@ -120,14 +120,31 @@ func run() -> void:
 	var forest := spot_in(1)
 	if forest != Vector3.INF:
 		views["Tree close-up"] = [eye(forest, 1.2), eye(forest+Vector3(5, 0, 2), 6.0), DAY_TIME]
-	var boulder := Vector3.INF
-	for s in g.karst.rock_sites:
-		if s.y > 1.5 and s.y < 5.0:
-			boulder = Vector3(s.x, 0, s.z)
-			var p := boulder+Vector3(s.y+3.0, 0, 0)
-			views["Boulder close-up"] = [eye(p), eye(boulder, 0.8), DAY_TIME]
-			break
+	for many in g.find_children("*", "MultiMeshInstance3D", true, false):
+		if views.has("Boulder close-up"): break
+		var batch: MultiMesh = many.multimesh
+		if not batch.mesh is ArrayMesh or not g.karst.boulder_meshes.has(batch.mesh): continue
+		for i in range(batch.instance_count):
+			var pose: Transform3D = batch.get_instance_transform(i)
+			var size := pose.basis.get_scale().x
+			var boulder: Vector3 = many.position+pose.origin
+			var p := boulder+Vector3(size*2.0+2.0, 0, 0)
+			if size > 2.2 and dry_land(p) and g.tree_clearance(p, 1.0):
+				views["Boulder close-up"] = [eye(p), eye(boulder, 0.8), DAY_TIME]
+				break
 	views["Crash site"] = [eye(Vector3(6, 0, 4)), eye(Vector3(-40, 0, -30), 1.0), DAY_TIME]
+	# A trail, looking along it (the first stretch found beyond the crash).
+	if g.trails.built:
+		for k in range(400):
+			var a := k*0.7
+			var p := Vector3(cos(a), 0, sin(a))*(60.0+k*0.8)
+			if not g.trails.on(p) or not dry_land(p): continue
+			for n in range(24):
+				var q: Vector3 = p+Vector3(cos(n*TAU/24.0), 0, sin(n*TAU/24.0))*14.0
+				if g.trails.on(q) and g.trails.on(p.lerp(q, 0.5), 1.5):
+					views["Trail"] = [eye(p), eye(q, 0.3), DAY_TIME]
+					break
+			if views.has("Trail"): break
 	var plain := spot_in(0)
 	if plain != Vector3.INF:
 		views["Dusk plain"] = [eye(plain), eye(plain+Vector3(70, 0, 20), 2.0), DUSK_TIME]

@@ -147,9 +147,11 @@ func tube(name: String, pts: Array, radii: Array, sides: int, color: Color, flar
 				s.tri(last[k], row[k+1], row[k])
 		last = row
 
-# One leaf card: stalk at `base`, along `dir`, a gentle fold down the middle and a droop toward the tip.
-# The photo leaf decides the outline (habitat_wind.gdshader), so the card is a rectangle.
-func leaf(base: Vector3, dir: Vector3, length: float, width: float, droop: float, color: Color, name := "Foliage", spray := false) -> void:
+# One leaf: stalk at `base`, along `dir`, a pointed blade with a fold down the middle and a droop toward
+# the tip. With `spray`, a whole leafy twig: a dozen small pointed leaves along a short stem. v8: leaves are
+# modelled (they used to be rectangles that a photo texture cut out, and showed as flat cards without it).
+# `soft` bends the normals toward the crown's outward direction, so a crown shades as one soft mass.
+func leaf(base: Vector3, dir: Vector3, length: float, width: float, droop: float, color: Color, name := "Foliage", spray := false, soft := Vector3.ZERO) -> void:
 	if distant:
 		length *= 1.9
 		width *= 1.9
@@ -164,26 +166,55 @@ func leaf(base: Vector3, dir: Vector3, length: float, width: float, droop: float
 	if normal.y < 0.0:
 		normal = -normal
 	var pick := rng.randf()
+	if soft != Vector3.ZERO:
+		normal = normal.lerp(soft.normalized(), 0.72).normalized()
+	if spray:
+		sprig(s, base, dir, side, normal, length, droop, color, pick)
+		return
+	var along: Array = [0.0, 0.45, 1.0] if distant else [0.0, 0.28, 0.64, 1.0]
+	var broad: Array = [0.18, 1.0, 0.0] if distant else [0.16, 1.0, 0.8, 0.0]
 	var rows: Array = []
-	for k in range(3):
-		var t := k/2.0
+	for k in range(along.size()):
+		var t: float = along[k]
 		var mid := base+dir*length*t-Vector3.UP*droop*length*t*t
 		var row := PackedInt32Array()
 		for u in range(3):
-			var across := (u-1)*0.5*width
-			var lift := normal*width*0.12 if u == 1 else Vector3.ZERO
-			var shade := (0.82+0.32*t)*(1.06 if u == 1 else 1.0)
-			row.append(s.add(mid+side*across+lift, normal, Color(color.r*shade, color.g*shade, color.b*shade), Vector2(u*0.5, t), Vector2(pick, 3.0 if spray else width/length)))
+			var across: float = (u-1)*0.58*width*float(broad[k])
+			var lift := normal*width*0.14*float(broad[k]) if u == 1 else Vector3.ZERO
+			var shade := (0.82+0.32*t)*(1.08 if u == 1 else 0.97)
+			row.append(s.add(mid+side*across+lift, normal, Color(color.r*shade, color.g*shade, color.b*shade), Vector2(u*0.5, t), Vector2(pick, width/length)))
 		rows.append(row)
-	for k in range(2):
+	for k in range(along.size()-1):
 		for u in range(2):
 			s.tri(rows[k][u], rows[k+1][u], rows[k+1][u+1])
 			s.tri(rows[k][u], rows[k+1][u+1], rows[k][u+1])
 
+# The leafy twig of a spray. Its own draws (from `pick`), so crowns keep the shape they had.
+func sprig(s: Surf, base: Vector3, dir: Vector3, side: Vector3, normal: Vector3, length: float, droop: float, color: Color, pick: float) -> void:
+	var own := RandomNumberGenerator.new()
+	own.seed = int(pick*1000003.0)
+	var count := 4 if distant else 11
+	for i in range(count):
+		var last := i == count-1
+		var t := 0.78 if last else 0.04+0.76*float(i)/(count-1)
+		var turn := 1.0 if i%2 == 0 else -1.0
+		var root := base+dir*length*t-Vector3.UP*droop*length*t*t
+		var out: Vector3 = dir if last else (dir*own.randf_range(0.35, 0.75)+side*turn*own.randf_range(0.65, 1.0)+normal*own.randf_range(-0.4, 0.35)).normalized()
+		var l := length*(0.64 if distant else 0.45)*own.randf_range(0.78, 1.15)*(1.0-0.2*t)
+		var across := out.cross(normal).normalized()*l*(0.34 if distant else 0.28)
+		var fold := normal*l*0.07
+		var tone := color.lightened(own.randf_range(-0.07, 0.09))
+		var tip := root+out*l-Vector3.UP*l*0.12
+		var stalk := s.add(root, normal, Color(tone.r*0.78, tone.g*0.78, tone.b*0.78), Vector2(0.5, 0), Vector2(pick, 0.5))
+		var left := s.add(root+out*l*0.42-across+fold, normal, tone, Vector2(0.0, 0.45), Vector2(pick, 0.5))
+		var end := s.add(tip, normal, Color(tone.r*1.16, tone.g*1.16, tone.b*1.08), Vector2(0.5, 1), Vector2(pick, 0.5))
+		var right := s.add(root+out*l*0.42+across+fold, normal, Color(tone.r*0.9, tone.g*0.9, tone.b*0.9), Vector2(1.0, 0.45), Vector2(pick, 0.5))
+		s.tri(stalk, left, end)
+		s.tri(stalk, end, right)
+
 # A spray of leaves round a point: count leaves pointing outward and a little up, for crowns.
 func cluster(center: Vector3, radius: float, count: int, size: float, color: Color, flat := 0.0) -> void:
-	# Crowns read as solid masses of leaves: each card is a leafy spray (leaves_spray.png), 2.2x the cards
-	# a crown asked for.
+	# Crowns read as solid masses of leaves: each card is a leafy spray, 2.2x the cards a crown asked for.
 	count = int(count*2.2)
 	size *= 1.0
 	radius *= 1.1
@@ -195,8 +226,11 @@ func cluster(center: Vector3, radius: float, count: int, size: float, color: Col
 		var p := center+d*radius*sqrt(rng.randf())*Vector3(1.0, 1.0-flat*0.8, 1.0)
 		var out := (d+Vector3.UP*0.35).normalized()
 		var tone := color.lightened(rng.randf_range(-0.12, 0.12))
-		var card := size*rng.randf_range(3.2, 4.2)  # a whole leafy spray per card (leaves_spray.png)
-		leaf(p, out, card, card*0.78, rng.randf_range(0.05, 0.2), tone, "Foliage", true)
+		# Darker under and inside the clump, brighter on top: each clump reads as a soft rounded mass.
+		var depth_shade := lerpf(0.7, 1.32, clampf((d.y+0.45)/1.45, 0.0, 1.0))
+		tone = Color(tone.r*depth_shade, tone.g*depth_shade, tone.b*depth_shade*0.96)
+		var card := size*rng.randf_range(3.2, 4.2)  # a whole leafy spray per card
+		leaf(p, out, card, card*0.78, rng.randf_range(0.05, 0.2), tone, "Foliage", true, (p-center)/maxf(radius, 0.1)+Vector3.UP*0.55)
 
 # A branch from `start` toward `dir`: a tube, side twigs and leaf clusters near its end.
 func limb(start: Vector3, dir: Vector3, length: float, radius: float, color: Color, leaves: Color, clusters := 4, cluster_size := 1.6, leaf_size := 0.5, rise := 0.25) -> Array:
@@ -257,13 +291,32 @@ func radius_at(pts: Array, radii: Array, y: float) -> float:
 func trunk(height: float, base_r: float, top_r: float, lean: Vector3, color: Color, flare := 0.0, steps := 10) -> Array:
 	var pts: Array = []
 	var radii: Array = []
+	var own := RandomNumberGenerator.new()
+	own.seed = int(rng.seed)^int(height*97.0)
+	var phase := own.randf()*TAU
+	var sway := height*own.randf_range(0.012, 0.028)
 	for k in range(steps+1):
 		var t := float(k)/steps
-		pts.append(Vector3(lean.x*t*t*height, t*height, lean.z*t*t*height))
-		radii.append(lerpf(base_r, top_r, pow(t, 0.7)))
+		var bend := Vector3(sin(t*5.2+phase)-sin(phase), 0.0, sin(t*3.4+phase*1.7)-sin(phase*1.7))*sway*sin(minf(t*2.0, 1.0)*PI*0.5)
+		pts.append(Vector3(lean.x*t*t*height, t*height, lean.z*t*t*height)+bend)
+		radii.append(lerpf(base_r, top_r, pow(t, 0.7))*(1.0+(own.randf_range(-0.09, 0.11) if k > 0 and k < steps else 0.0)))
 	tube("Wood", pts, radii, 12, color, flare)
 	record_trunk(pts, radii, height)
+	if base_r > 0.4:
+		roots(base_r, own.randi_range(4, 7), color, own)
 	return [pts, radii]
+
+# Roots snaking out from the foot of a trunk, half buried.
+func roots(base_r: float, count: int, color: Color, own: RandomNumberGenerator) -> void:
+	for k in range(count):
+		var a := TAU*k/count+own.randf_range(-0.35, 0.35)
+		var d := Vector3(cos(a), 0, sin(a))
+		var across := Vector3(-d.z, 0, d.x)
+		var reach := base_r*own.randf_range(2.0, 3.4)
+		var wander := own.randf_range(-0.5, 0.5)*base_r
+		var pts := [d*base_r*0.35+Vector3.UP*base_r*own.randf_range(0.7, 1.2), d*base_r*1.15+across*wander*0.3+Vector3.UP*base_r*0.22,
+			d*reach*0.65+across*wander+Vector3.UP*0.06, d*reach+across*wander*0.4+Vector3.DOWN*0.35]
+		tube("Wood", pts, [base_r*0.34, base_r*0.26, base_r*0.14, 0.04], 6, color.darkened(own.randf_range(0.0, 0.18)))
 
 # Buttress fins: thin tall wedges radiating from the trunk foot, sunk into the ground.
 func buttresses(count: int, reach: float, tall: float, base_r: float, color: Color) -> void:

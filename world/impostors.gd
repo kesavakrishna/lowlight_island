@@ -7,7 +7,7 @@ extends Node
 # as the fallback until the impostors are ready (and in headless runs, where nothing renders).
 
 const FRAMES := 8
-const RES := 128
+const RES := 192
 
 var g
 var atlases := {}         # species -> [ImageTexture, span (m), centre height (m)]
