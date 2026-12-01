@@ -60,6 +60,7 @@ void fragment() {
 	float area = dot(edge_x, cross(edge_y, NORMAL));
 	NORMAL = normalize(NORMAL - clamp(0.02 * slope / max(abs(area), 0.0001), vec3(-0.3), vec3(0.3)) * sign(area));
 	ALBEDO = color;
+	ALBEDO = pow(max(ALBEDO, vec3(0.0)), vec3(2.2));  // v8: colours authored for the Compatibility renderer (see the v8 note where island.gd sets up the flora materials)
 	ROUGHNESS = mix(0.95, 0.45, wet * (0.55 + 0.45 * n));
 	SPECULAR = 0.15 + 0.35 * wet;
 	EMISSION = tint.rgb * luminous * max(glow, glow_floor) * 2.6;

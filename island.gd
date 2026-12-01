@@ -530,23 +530,17 @@ func build_world() -> void:
 	sky_material.shader = preload("res://sky.gdshader")
 	sky_material.set_shader_parameter("cloud_map",preload("res://weather_noise.res"))
 	atmosphere.sky.sky_material = sky_material
+	# v8: the look of the build the owner wants back (694412c, the Compatibility renderer): flat tinted ambient,
+	# plain distance fog, linear tone mapping, no colour adjustment. SSAO stays available to the presets but is
+	# switched off where the old look is matched (ui/settings.gd).
 	atmosphere.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	atmosphere.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	atmosphere.fog_enabled = true
 	atmosphere.fog_density = 0.006
 	atmosphere.fog_sky_affect = 0.0
 	atmosphere.fog_height = 0.5
-	# World update: layered haze. Far ground takes on the sky's colour (aerial perspective), the haze
-	# brightens toward the sun, and it pools in the valleys (height fog). AgX tone mapping keeps the bright,
-	# sunny greens from clipping; SSAO comes from the quality preset (ui/settings.gd).
-	atmosphere.fog_aerial_perspective = 0.55
-	atmosphere.fog_sun_scatter = 0.32
-	atmosphere.fog_height = 3.0
-	atmosphere.tonemap_mode = Environment.TONE_MAPPER_LINEAR  # the previous version's (owner preferred its ground colours)
+	atmosphere.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	atmosphere.tonemap_exposure = 1.0
-	atmosphere.adjustment_enabled = true
-	atmosphere.adjustment_saturation = 1.08
-	atmosphere.adjustment_contrast = 1.05
 	atmosphere.ssao_radius = 1.6
 	atmosphere.ssao_intensity = 1.6
 	atmosphere.ssao_light_affect = 0.15
@@ -617,7 +611,18 @@ func build_world() -> void:
 			mesh_data.surface_set_material(index,material)
 			glow_materials.append(material)
 			ecology.colors[name_key]=material.emission
-	dress_flora_materials()
+	# v8: dress_flora_materials() (photo bark, stone and leaves) is no longer called: the owner wants the
+	# matte modelled look of the earlier build back. That build ran on the Compatibility renderer, where the
+	# models' vertex colours read as display colours; Forward+ takes them as linear and they came out pale
+	# (the custom shaders convert their albedo the same way: "colours authored for the Compatibility renderer").
+	for key in flora:
+		var model = flora[key]
+		if not model is ArrayMesh:
+			continue
+		for i in model.get_surface_count():
+			var mat = model.surface_get_material(i)
+			if mat is StandardMaterial3D:
+				mat.vertex_color_is_srgb = true
 	night_basin = lake_outlet + axis*basin_sizes.back().x*1.14
 	night_grove_enabled = rng.randf()<.82
 	build_terrain()
@@ -805,7 +810,8 @@ func build_world() -> void:
 	stamp("build_far_forest")
 	grass_layer.setup(self)
 	add_child(grass_layer)
-	grass_layer.build()
+	# v8: v7's grass carpet and forest herbs (world/grass.gd) are not built: the owner wants the earlier build's
+	# sparse tufts back (add_grass). grass_layer stays as an empty node, so the presets' set_reach is a no-op.
 	stamp("grass_layer.build")
 
 var leaf_material: ShaderMaterial  # world update: the shared photo-leaf foliage material (habitat_wind.gdshader)
@@ -2066,54 +2072,59 @@ func build_terrain() -> void:
 	build_fresh_water()
 
 # World v7: rivers, lakes and wetland pools, drawn straight from the generator's water cells: one surface
-# per 128 m tile and kind. Each corner takes the water level of the water cells round it, and the surface
-# runs a cell past the shore so the banks cover its edge. Rivers carry their flow direction (vertex colour
+# per 128 m tile and kind. Each grid node takes its own height (see below), so the shore is where the
+# sheet meets the ground. Rivers carry their flow direction (vertex colour
 # b, a), their speed (r) and white water where they run steeply (g): rapids and falls.
 func build_fresh_water() -> void:
 	var size: int = gen.N
 	var cell: float = gen.CELL
-	var corner_level := PackedFloat32Array()
-	corner_level.resize(size*size)
-	corner_level.fill(-100.0)
-	# Speed pass: plain index arithmetic on local copies of the grids (no per-cell arrays or calls).
 	var kinds: PackedByteArray = gen.water_kind
 	var levels_grid: PackedFloat32Array = gen.water_level
-	for z in range(1, size):
-		for x in range(1, size):
-			var i: int = z*size+x
-			if kinds[i] == 0 and kinds[i-1] == 0 and kinds[i-size] == 0 and kinds[i-size-1] == 0:
-				continue
-			var total := 0.0
-			var count := 0
-			if kinds[i] != 0:
-				total += levels_grid[i]
-				count += 1
-			if kinds[i-1] != 0:
-				total += levels_grid[i-1]
-				count += 1
-			if kinds[i-size] != 0:
-				total += levels_grid[i-size]
-				count += 1
-			if kinds[i-size-1] != 0:
-				total += levels_grid[i-size-1]
-				count += 1
-			if count > 0:
-				corner_level[i] = total/count  # the average, so falls slope smoothly
-	var chunks := {}
+	# v8: each grid node carries its own height. A wet node sits at its own water level; a dry node beside
+	# water is pulled just under the real ground, so the surface dips into the bank. The waterline is then
+	# where the sheet meets the terrain (smooth, following the ground), and the water can never hang over
+	# dry land or overhang a drop (it used to average levels across a half-cell offset, and ran a whole
+	# cell past the shore at the water's height).
+	var node_level := PackedFloat32Array()
+	node_level.resize(size*size)
+	node_level.fill(-100.0)
 	for z in range(1, size-1):
 		for x in range(1, size-1):
 			var i: int = z*size+x
-			var kind: int = kinds[i]
+			if kinds[i] != 0:
+				node_level[i] = levels_grid[i]
+				continue
+			var near := -100.0
+			for o in [-size-1, -size, -size+1, -1, 1, size-1, size, size+1]:
+				if kinds[i+o] != 0:
+					near = maxf(near, levels_grid[i+o])
+			if near > -99.0:
+				var ground: float = elevation(Vector3(gen.ORIGIN+x*cell, 0, gen.ORIGIN+z*cell))
+				node_level[i] = minf(near, ground-0.15)
+	var chunks := {}
+	for z in range(1, size-2):
+		for x in range(1, size-2):
+			var corners := [Vector2i(x, z), Vector2i(x+1, z), Vector2i(x+1, z+1), Vector2i(x, z+1)]
+			var kind := 0
+			var src := -1
+			for c in corners:
+				var j: int = c.y*size+c.x
+				if kinds[j] != 0 and (kind == 0 or kinds[j] == gen.RIVER):
+					kind = kinds[j]
+					src = j
 			if kind == 0:
-				# One cell past the shore, at the neighbouring water's level.
-				if kinds[i+1] != 0: kind = kinds[i+1]
-				elif kinds[i-1] != 0: kind = kinds[i-1]
-				elif kinds[i+size] != 0: kind = kinds[i+size]
-				elif kinds[i-size] != 0: kind = kinds[i-size]
-				else: continue
-			# Speed pass fix: a river cell over the sea, at about sea level, is the sea's to draw (two surfaces there
-			# fought: the sea's waves and shore foam showed through as flat white patches).
-			if kind == gen.RIVER and gen.height[i] < gen.SEA+0.2 and gen.water_level[i] < gen.SEA+0.4:
+				continue
+			# A river cell over the sea, at about sea level, is the sea's to draw (two surfaces fought there).
+			if kind == gen.RIVER and gen.height[src] < gen.SEA+0.2 and levels_grid[src] < gen.SEA+0.4:
+				continue
+			var levels: Array[float] = []
+			var skip := false
+			for c in corners:
+				var l: float = node_level[c.y*size+c.x]
+				if l < -99.0:
+					skip = true
+				levels.append(l)
+			if skip:
 				continue
 			var key := Vector3i(floori(x*cell/128.0), floori(z*cell/128.0), kind)
 			if not chunks.has(key):
@@ -2121,33 +2132,26 @@ func build_fresh_water() -> void:
 				st.begin(Mesh.PRIMITIVE_TRIANGLES)
 				chunks[key] = st
 			var builder: SurfaceTool = chunks[key]
-			var corners := [Vector2i(x, z), Vector2i(x+1, z), Vector2i(x+1, z+1), Vector2i(x, z+1)]
-			var levels: Array[float] = []
-			var fallback := -100.0
-			for c in corners:
-				fallback = maxf(fallback, corner_level[gen.idx(c.x, c.y)])
-			if fallback < -99.0:
-				continue
-			for c in corners:
-				var l: float = corner_level[gen.idx(c.x, c.y)]
-				levels.append(l if l > -99.0 else fallback)
-			# A shore cell well below the water beside it (downhill of a fall) would leave the water hanging
-			# in the air: leave it out.
-			if gen.water_kind[i] == gen.NONE and gen.height[i] < minf(minf(levels[0], levels[1]), minf(levels[2], levels[3]))-0.4:
-				continue
 			var steep := maxf(absf(levels[0]-levels[2]), absf(levels[1]-levels[3]))/cell
 			var colour := Color(0.0, 0.0, 0.5, 1.0)
 			if kind == gen.RIVER:
-				var src: int = i if gen.water_kind[i] == gen.RIVER else gen.idx(x+1, z)
 				var dir := Vector2(gen.flow_x[src], gen.flow_z[src])
 				var speed := dir.length()
 				dir = dir.normalized() if speed > 0.01 else Vector2.ZERO
-				var foam := 0.0  # speed-pass fix: white water churning at the foot of every fall
+				# White water only where wet nodes really drop (the dip into a bank is not rapids).
+				var wet_steep := 0.0
+				for a in range(4):
+					for b in range(a+1, 4):
+						var ja: int = corners[a].y*size+corners[a].x
+						var jb: int = corners[b].y*size+corners[b].x
+						if kinds[ja] != 0 and kinds[jb] != 0:
+							wet_steep = maxf(wet_steep, absf(levels_grid[ja]-levels_grid[jb])/(cell*Vector2(corners[a]-corners[b]).length()))
+				var foam := 0.0  # white water churning at the foot of every fall
 				var here := Vector3(gen.ORIGIN+x*cell, 0, gen.ORIGIN+z*cell)
 				for f in gen.falls:
 					var foot: Vector3 = f.foot
 					foam = maxf(foam, 1.0-smoothstep(float(f.width)*0.5, float(f.width)*0.5+9.0, Vector2(here.x-foot.x-f.dir.x*2.0, here.z-foot.z-f.dir.z*2.0).length()))
-				colour = Color(clampf((speed-0.6)/3.0+steep+foam*0.6, 0.0, 1.0), maxf(smoothstep(0.45, 1.0, steep), foam*0.85), dir.x*0.5+0.5, clampf(dir.y*0.5+0.5, 0.0, 0.998))
+				colour = Color(clampf((speed-0.6)/3.0+wet_steep+foam*0.6, 0.0, 1.0), maxf(smoothstep(0.45, 1.0, wet_steep), foam*0.85), dir.x*0.5+0.5, clampf(dir.y*0.5+0.5, 0.0, 0.998))
 			for k in [0, 1, 2, 0, 2, 3]:
 				var c: Vector2i = corners[k]
 				builder.set_color(colour)
@@ -3153,6 +3157,8 @@ func rooted_grass_basis(b:Basis,p:Vector3)->Basis:
 	return b
 
 func add_grass() -> void:
+	var grng := RandomNumberGenerator.new()  # v8: its own draws, so the tufts never shift what is generated after them
+	grng.seed = world_seed+7031
 	var blender := SurfaceTool.new()
 	blender.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in range(24):
@@ -3167,7 +3173,7 @@ func add_grass() -> void:
 			blender.add_vertex(vertex)
 	var grass_mat := ShaderMaterial.new()
 	grass_mat.shader = preload("res://grass.gdshader")
-	var ordinary := 0  # world update: the land grass is world/grass.gd now; only the marsh reeds stay here
+	var ordinary := 110000  # v8: the earlier build's sparse tufts round the start (the owner wants that look back; v7's carpet is off)
 	var chunks := {}
 	var reed_chunks := {}
 	var cattail_chunks := {}
@@ -3175,24 +3181,24 @@ func add_grass() -> void:
 	for i in range(ordinary + cover.size() * 150):
 		var spot: Vector3
 		var bank := false
-		var scale_y := rng.randf_range(0.55,0.98)
+		var scale_y := grng.randf_range(0.55,0.98)
 		if i < ordinary:
-			var angle := rng.randf_range(0,TAU)
-			spot = Vector3(cos(angle),0,sin(angle)) * sqrt(rng.randf()) * (SHORE_RADIUS-2.0)
+			var angle := grng.randf_range(0,TAU)
+			spot = Vector3(cos(angle),0,sin(angle)) * sqrt(grng.randf()) * (SHORE_RADIUS-2.0)
 		else:
 			var patch := cover[floori(float(i-ordinary)/150.0)]
-			spot = patch + Vector3(rng.randf_range(-1.9,1.9),0,rng.randf_range(-1.9,1.9))
+			spot = patch + Vector3(grng.randf_range(-1.9,1.9),0,grng.randf_range(-1.9,1.9))
 			bank = swamp_weight(patch) > 0.01
-			scale_y = rng.randf_range(1.1,1.75)
+			scale_y = grng.randf_range(1.1,1.75)
 		var sector := Vector2i(floori(spot.x/3.0),floori(spot.z/3.0))
 		if i<ordinary and regional_cover(spot)>.65 and i%3!=0: continue
 		if not grades.has(sector):
 			grades[sector] = ground_grade(Vector3(sector.x*3.0+1.5,0,sector.y*3.0+1.5))
-		if (absf(spot.dot(side)) > river_origin(spot.dot(side))+9 and absf(spot.dot(axis)-river_center(spot.dot(side))) < 4.2) or grades[sector] > 0.95 or spot.distance_to(cave) < 4.0 or swamp_weight(spot) > (0.9 if bank else 0.61):
+		if (absf(spot.dot(side)) > river_origin(spot.dot(side))+9 and absf(spot.dot(axis)-river_center(spot.dot(side))) < 4.2) or grades[sector] > 0.95 or spot.distance_to(cave) < 4.0 or swamp_weight(spot) > (0.9 if bank else 0.61) or (not bank and freshwater_distance(spot) < 0.5):  # v8: not in v7's rivers
 			continue
 		spot.y = ground_surface_height(spot)-0.035
-		var width := rng.randf_range(0.65,1.25)
-		var basis := Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3(width,scale_y,width))
+		var width := grng.randf_range(0.65,1.25)
+		var basis := Basis(Vector3.UP,grng.randf_range(0,TAU)).scaled(Vector3(width,scale_y,width))
 		basis=rooted_grass_basis(basis,spot)
 		# Water update: no land grass under the sea or on the lagoon's white sand (after the draws, so the
 		# rest of the island is generated exactly as before).
@@ -3200,9 +3206,27 @@ func add_grass() -> void:
 			continue
 		if bank:
 			var reeds := cattail_chunks if i % 9 == 0 else reed_chunks
-			add_vegetation(reeds,Transform3D(basis,spot),Color("3a5a2a").lerp(Color("6e7a3a"),rng.randf()))  # world update: greener reeds
+			add_vegetation(reeds,Transform3D(basis,spot),Color("44523c").lerp(Color("807c52"),grng.randf()))  # v8: the earlier straw-green reeds
 		else:
-			add_vegetation(chunks,Transform3D(basis,spot),Color("496441").lerp(Color("77844f"),rng.randf()))
+			add_vegetation(chunks,Transform3D(basis,spot),Color("496441").lerp(Color("77844f"),grng.randf()))
+	# v8: the earlier build scattered the same tufts through its outer valleys in patches with irregular edges;
+	# here over all of v7's land (fewer under the forest, none on steep ground, rock, water or the beach).
+	for i in range(30000):
+		var a := grng.randf_range(0,TAU)
+		var center := Vector3(cos(a),0,sin(a))*sqrt(grng.randf())*(ISLAND_RADIUS-60.0)
+		if center.length() < SHORE_RADIUS: continue
+		if regional_cover(center)>.55 and i%4!=0: continue
+		if coast_depth(center)<6 or freshwater_distance(center)<3.0 or karst.in_rock(center,2.0): continue
+		if ground_grade(center)>.88 or ground_surface_height(center)<.2: continue
+		var grass_color := Color("496441").lerp(Color("77844f"),grng.randf())
+		for j in range(23):
+			var spot := center+Vector3(grng.randf_range(-8,8),0,grng.randf_range(-8,8))
+			if freshwater_distance(spot)<0.5: continue
+			spot.y = ground_surface_height(spot)-.035
+			if spot.y<-.2: continue
+			var blade_basis := Basis(Vector3.UP,grng.randf()*TAU).scaled(Vector3(1.45,grng.randf_range(.58,1.02),1.45))
+			add_vegetation(chunks,Transform3D(rooted_grass_basis(blade_basis,spot),spot),grass_color)
+	build_vegetation(chunks,blender.commit(),grass_mat,55.0)
 	build_vegetation(reed_chunks,marsh_reed_mesh(false),grass_mat,55.0)
 	build_vegetation(cattail_chunks,marsh_reed_mesh(true),grass_mat,50.0)
 
@@ -4029,22 +4053,18 @@ func update_light(clock := -1.0) -> void:
 	var shade := canopy_shade
 	atmosphere.ambient_light_color = Color("cfdde6").lerp(Color("7f9bcc"),darkness).lerp(Color("9fbfa4"),shade*0.5)
 	atmosphere.ambient_light_energy = lerpf(0.68-0.12*warm,0.22,darkness)*(1.0-0.40*shade)*(1.0-0.88*indoor)*(1.0-0.45*weather_dim)+flash*1.6*(1.0-indoor)
-	# World v7 (aerial perspective): by day the distance fades to a blue-green haze (lighter, bluer than the
-	# horizon sky alone); the sun scatter below brightens it toward the sun.
-	var day_haze: Color = horizon.lerp(Color("a9c9c4"), 0.35*(1.0-darkness))
-	atmosphere.fog_light_color = day_haze.lerp(Color("3d5a48").lerp(Color("0f1a1c"),darkness),shade*0.6)
+	# v8: the old build's haze (694412c): the horizon colour, a little thicker under the canopy and in marshes.
+	atmosphere.fog_light_color = horizon.lerp(Color("3d5a48").lerp(Color("0f1a1c"),darkness),shade*0.6)
 	var marsh := swamp_weight(player.position)
-	# World update: a thin, bright day haze that blues the distance, thicker in the valleys (height fog).
-	atmosphere.fog_density = lerpf(0.0009,0.010,darkness)+marsh*lerpf(0.0018,0.012,darkness)+shade*lerpf(0.0030,0.0055,darkness)+weather_dim*0.008+fog_extra
-	atmosphere.fog_height_density = lerpf(0.03,0.25,darkness) + marsh*lerpf(0.2,0.58,darkness)  # world v7: a little haze lies in the valleys by day
-	atmosphere.fog_sun_scatter = 0.32*(1.0-darkness)
+	atmosphere.fog_density = lerpf(0.0015,0.010,darkness)+marsh*lerpf(0.0022,0.012,darkness)+shade*lerpf(0.0048,0.0055,darkness)+weather_dim*0.008+fog_extra
+	atmosphere.fog_height_density = darkness*0.25 + marsh*lerpf(0.28,0.58,darkness)
 	# Every water, terrain, rock and coral shader reads the sky and light from these globals.
 	RenderingServer.global_shader_parameter_set("sky_tint",horizon)
 	RenderingServer.global_shader_parameter_set("sky_zenith",upper)
 	RenderingServer.global_shader_parameter_set("sun_dir",sun_dir)
 	RenderingServer.global_shader_parameter_set("moon_dir",moon_dir)
 	RenderingServer.global_shader_parameter_set("night_amount",darkness)
-	RenderingServer.global_shader_parameter_set("cloud_light",(1.0-darkness)*(1.0-weather_dim))  # world v7: cloud shadows by day
+	RenderingServer.global_shader_parameter_set("cloud_light",0.0)  # v8: off, as in the build the owner wants back (v7 had moving cloud shadows)
 	# A soft, tapered strip of scattered sunlight at each canopy opening.
 	if not shafts.is_inside_tree():
 		add_child(shafts)

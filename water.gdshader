@@ -64,7 +64,7 @@ void fragment() {
 		}
 	}
 	vec2 p = world_pos.xz;
-	float speed = body == 3 ? (0.6 + 2.2 * COLOR.r) : 1.0;
+	float speed = body == 3 ? (0.15 + 0.45 * COLOR.r) : 1.0;  // v8 (owner: too fast): a slow drift, 0.15-0.6 m/s (was 0.6 + 2.2 r)
 	// World v7: rivers carry their own flow direction in the vertex colour (b, a), one mesh for the whole network.
 	vec2 flow = (body == 3 && COLOR.a < 0.999) ? (vec2(COLOR.b, COLOR.a)*2.0-1.0)*speed : current * speed;
 	// Normal: sea waves, then drifting detail (scaled per body), then the ripple simulation.

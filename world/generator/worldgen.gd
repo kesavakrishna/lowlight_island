@@ -131,13 +131,13 @@ func build(seed_in: int) -> void:
 func build_island() -> void:
 	var land := PackedFloat32Array()
 	land.resize(N*N)
-	var centre := Vector2.from_angle(rng.randf()*TAU)*230.0
+	var centre := Vector2.from_angle(rng.randf()*TAU)*180.0  # v8: scaled with the smaller island
 	var lobes: Array = []
 	for k in range(rng.randi_range(3, 5)):  # headlands push the coast out, bays pull it in
-		lobes.append([rng.randf()*TAU, rng.randf_range(0.25, 0.6), rng.randf_range(-130.0, 120.0)])
+		lobes.append([rng.randf()*TAU, rng.randf_range(0.25, 0.6), rng.randf_range(-100.0, 95.0)])
 	for k in range(rng.randi_range(3, 5)):
 		var a := rng.randf()*TAU
-		var r := rng.randf_range(1010, 1060)
+		var r := rng.randf_range(830, 880)  # v8: the same gap beyond the smaller island's coast as before (was 1010-1060)
 		islets.append(Vector3(centre.x+cos(a)*r, rng.randf_range(35, 80), centre.y+sin(a)*r))
 	for z in range(N):
 		for x in range(N):
@@ -145,7 +145,7 @@ func build_island() -> void:
 			var w := Vector2(nz_warp.get_noise_2d(p.x, p.y), nz_warp.get_noise_2d(p.x+500, p.y-300))*90.0
 			var q := p+w-centre  # the island is off-centre, so the crash site (origin) is in the lowlands
 			var ang := atan2(q.y, q.x)
-			var radius := 840.0+90.0*nz_shape.get_noise_2d(cos(ang)*400.0, sin(ang)*400.0)
+			var radius := 650.0+70.0*nz_shape.get_noise_2d(cos(ang)*400.0, sin(ang)*400.0)  # v8 (owner): about 1.5 km of land (was 840 + 90: about 2 km)
 			for lobe in lobes:
 				var d := absf(angle_difference(ang, lobe[0]))
 				radius += float(lobe[2])*exp(-d*d/(float(lobe[1])*float(lobe[1])))
@@ -491,7 +491,7 @@ func build_water() -> void:
 		lakes.append({"center": Vector3(centre.x, filled[i]-0.15, centre.y), "radius": (hi-lo)*0.5+Vector2(6, 6), "cells": cells, "great": false})
 	carve_great_lake(h8, filled, down, acc)
 	# Rivers: cells draining at least `threshold` cells, from the source down to the sea or a lake.
-	var threshold := 80.0  # owner, round 3: a dense network of streams, never far from flowing water
+	var threshold := 300.0  # v8 (owner): far fewer streams (was 80: a dense network, too much water)
 	var is_river := PackedByteArray()
 	is_river.resize(HN*HN)
 	for i in range(HN*HN):
@@ -1041,6 +1041,46 @@ func fresh_distance_at(p: Vector3) -> float:
 
 func nearest(p: Vector3) -> int:
 	return idx(roundi((p.x-ORIGIN)/CELL), roundi((p.z-ORIGIN)/CELL))
+
+# v8: the drawn water reaches past its own cells into the bank (island.build_fresh_water), so a point whose
+# nearest node is dry can still be under water. This is the drawn surface itself: each wet node at its own
+# level, each dry node beside water at min(the highest wet neighbour, its ground - 0.15), the same triangle
+# split. Returns Vector2(kind, surface) where that surface stands above the ground at p, else kind NONE.
+func node_surface(i: int) -> float:
+	if water_kind[i] != NONE:
+		return water_level[i]
+	var near := -100.0
+	for o in [-N-1, -N, -N+1, -1, 1, N-1, N, N+1]:
+		if water_kind[i+o] != NONE:
+			near = maxf(near, water_level[i+o])
+	return minf(near, height[i]-0.15) if near > -99.0 else -100.0
+
+func edge_water(p: Vector3) -> Vector2:
+	var fx := (p.x-ORIGIN)/CELL
+	var fz := (p.z-ORIGIN)/CELL
+	var x := floori(fx)
+	var z := floori(fz)
+	if x < 1 or z < 1 or x >= N-2 or z >= N-2:
+		return Vector2(NONE, -100.0)
+	var corners := [z*N+x, z*N+x+1, (z+1)*N+x+1, (z+1)*N+x]
+	var kind := NONE
+	for j in corners:
+		if water_kind[j] != NONE and (kind == NONE or water_kind[j] == RIVER):
+			kind = water_kind[j]
+	if kind == NONE:
+		return Vector2(NONE, -100.0)
+	var h: Array[float] = []
+	for j in corners:
+		var s := node_surface(j)
+		if s < -99.0:
+			return Vector2(NONE, -100.0)
+		h.append(s)
+	var u := fx-x
+	var v := fz-z
+	var surface: float = h[0]+u*(h[1]-h[0])+v*(h[2]-h[1]) if u >= v else h[0]+v*(h[3]-h[0])+u*(h[2]-h[3])
+	if surface > height_at(p)+0.02:
+		return Vector2(kind, surface)
+	return Vector2(NONE, -100.0)
 
 func water_kind_at(p: Vector3) -> int:
 	return water_kind[nearest(p)]

@@ -127,13 +127,18 @@ func lake_level(i: int) -> float:
 func body_at(p: Vector3) -> Dictionary:
 	# World v7: rivers, lakes and wetland pools are the generator's water cells.
 	var kind: int = g.gen.water_kind_at(p)
+	var wet_level: float = g.gen.water_level_at(p)
+	if kind == g.gen.NONE:
+		var edge: Vector2 = g.gen.edge_water(p)  # v8: the water's edge reaches into the bank, as drawn
+		if int(edge.x) != g.gen.NONE:
+			kind = int(edge.x)
+			wet_level = edge.y
 	if kind != g.gen.NONE:
-		var level: float = g.gen.water_level_at(p)
 		if kind == g.gen.RIVER:
-			if level > SEA_BASE+g.sea_offset+0.05:
-				return {"type": RIVER, "surface": level, "flow": g.gen.flow_at(p)}
+			if wet_level > SEA_BASE+g.sea_offset+0.05:
+				return {"type": RIVER, "surface": wet_level, "flow": g.gen.flow_at(p)}
 		else:
-			return {"type": LAKE if kind == g.gen.LAKE else MARSH, "surface": level, "flow": Vector3.ZERO}
+			return {"type": LAKE if kind == g.gen.LAKE else MARSH, "surface": wet_level, "flow": Vector3.ZERO}
 	var i := lake_index(p)
 	if i >= 0 and false:  # (the old elliptical basins: replaced by the generator's lakes)
 		return {"type": LAKE if g.basin_sizes[i].x > 25.0 or i == g.swamps.size()-1 else MARSH, "surface": lake_level(i), "flow": Vector3.ZERO}
@@ -228,6 +233,13 @@ func plan_lagoon() -> void:
 		var open := true
 		for d in range(20, 280, 20):
 			if g.coast_depth(p+out*d) > -d*0.45:
+				open = false
+				break
+		# v8: and open water across the lagoon's width (on the smaller island a headland beside a curved bay
+		# could stand inside the lagoon's footprint).
+		var along := out.cross(Vector3.UP)
+		for b in range(-120, 121, 30):
+			if g.coast_depth(p+out*LAGOON_MID+along*b) > -4.0:
 				open = false
 				break
 		var reach := Vector2(p.x, p.z).length()

@@ -11,14 +11,17 @@ const PRESET_NAMES := ["Low", "Medium", "High", "Ultra"]
 # shadow_reach: how far the sun and moon cast shadows (m), lod: mesh LOD threshold (higher = coarser),
 # far: where trees hand over to the merged far forest (m), grass: how far real grass reaches (m),
 # ssao / ssil: screen-space ambient occlusion and indirect light.
+# v8: no preset uses MSAA. Its edge samples fall just outside leaf triangles, where the foliage colour
+# conversions (vertex colours read as display colours) gave invalid values that showed as bright green
+# specks on plants at night. FXAA instead.
 const PRESETS := {
 	"Low": {"msaa": 0, "scale": 0.77, "shadow": 2048, "shadow_reach": 70.0, "soft": 0, "lod": 2.0, "far": 90.0, "grass": 30.0, "plants": 0.65, "ssao": false, "ssil": false,
 		"ssr": 0, "sea_grid": 110, "ripple_res": 128, "caustics": false, "shafts": false},
 	"Medium": {"msaa": 0, "fxaa": true, "scale": 1.0, "shadow": 2048, "shadow_reach": 65.0, "soft": 1, "lod": 1.0, "far": 120.0, "grass": 40.0, "plants": 0.8, "ssao": false, "ssil": false,
 		"ssr": 10, "sea_grid": 170, "ripple_res": 256, "caustics": true, "shafts": true},
-	"High": {"msaa": 2, "scale": 1.0, "shadow": 4096, "shadow_reach": 140.0, "soft": 2, "lod": 1.0, "far": 170.0, "grass": 65.0, "ssao": true, "ssil": false,
+	"High": {"msaa": 0, "fxaa": true, "scale": 1.0, "shadow": 4096, "shadow_reach": 140.0, "soft": 2, "lod": 1.0, "far": 170.0, "grass": 65.0, "ssao": true, "ssil": false,
 		"ssr": 20, "sea_grid": 220, "ripple_res": 256, "caustics": true, "shafts": true},
-	"Ultra": {"msaa": 2, "scale": 1.0, "shadow": 8192, "shadow_reach": 180.0, "soft": 3, "lod": 0.75, "far": 220.0, "grass": 85.0, "ssao": true, "ssil": true,
+	"Ultra": {"msaa": 0, "fxaa": true, "scale": 1.0, "shadow": 8192, "shadow_reach": 180.0, "soft": 3, "lod": 0.75, "far": 220.0, "grass": 85.0, "ssao": true, "ssil": true,
 		"ssr": 32, "sea_grid": 256, "ripple_res": 512, "caustics": true, "shafts": true},
 }
 

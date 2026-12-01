@@ -318,6 +318,19 @@ func plan_lab() -> void:
 		if dry(hut, 3.0) and flat_span(hut, 2.0) < 1.0:
 			break
 		hut = ground(hut+lab_dir*1.0)
+	# v8: on the smaller island the straight walk inland can end in marsh; then the nearest dry, level
+	# spot in widening rings round the shore end.
+	if not (dry(hut, 3.0) and flat_span(hut, 2.0) < 1.0):
+		var found := false
+		for ring in range(2, 31):
+			for k in range(ring*6):
+				var q: Vector3 = ground(shore+Vector3(cos(k*TAU/(ring*6)), 0, sin(k*TAU/(ring*6)))*ring*2.0)
+				if dry(q, 3.0) and flat_span(q, 2.0) < 1.0:
+					hut = q
+					found = true
+					break
+			if found:
+				break
 	reserve(hut, 4.5)
 	reserve(shore, 3.0)
 

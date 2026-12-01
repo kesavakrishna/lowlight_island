@@ -64,6 +64,7 @@ void fragment() {
 	float fade = smoothstep(50.0, 200.0, length(VERTEX));
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(world_normal + nudge * (1.0 - fade)), 0.0)).xyz);
 	ALBEDO = mix(stone, moss_col, clamp(moss, 0.0, 1.0));
+	ALBEDO = pow(max(ALBEDO, vec3(0.0)), vec3(2.2));  // v8: colours authored for the Compatibility renderer (see the v8 note where island.gd sets up the flora materials)
 	EMISSION = underwater_light((INV_VIEW_MATRIX*vec4(VERTEX,1.0)).xyz, ALBEDO);  // caustics under water
 	// Speed-pass fix (night glow): the moss on rocks, cliffs and boulders glows teal at night, in broad
 	// patches (stable: whole moss surfaces, no specks), so the glow reads forest-wide, not as a trail stripe.
