@@ -1978,7 +1978,6 @@ func build_terrain() -> void:
 	var g_height: PackedFloat32Array = gen.height
 	var g_coast: PackedFloat32Array = gen.coast
 	var g_fresh: PackedFloat32Array = gen.fresh_dist
-	var g_kind: PackedByteArray = gen.water_kind
 	var g_forest: PackedFloat32Array = gen.weights[gen.FOREST]
 	var g_high: PackedFloat32Array = gen.weights[gen.HIGH]
 	var g_wet: PackedFloat32Array = gen.weights[gen.WET]
@@ -2021,16 +2020,14 @@ func build_terrain() -> void:
 					if coast < 8.0:
 						y = elevation(p)
 					else:
-						y = g_height[gi]*w00+g_height[gi+1]*w10+g_height[gi+gn]*w01+g_height[gi+gn+1]*w11
+						y = gen.smooth_height(p)  # v8: a smooth curve between grid points (was bilinear: a crease on every grid line)
 						var dry: float = smoothstep(3.0, 9.0, wet)*smoothstep(4.0, 20.0, coast)
 						if dry > 0.0:
 							y += terrain_noise.get_noise_2d(p.x*3.0, p.z*3.0)*0.22*dry
-					if g_kind[gi] != 0:
-						wet = -1.0
 					heights.append(y)
 					vertices.append(Vector3(x*GRID_STEP,y,z*GRID_STEP))
 					var cover: float = (g_forest[gi]*w00+g_forest[gi+1]*w10+g_forest[gi+gn]*w01+g_forest[gi+gn+1]*w11)+0.55*(g_high[gi]*w00+g_high[gi+1]*w10+g_high[gi+gn]*w01+g_high[gi+gn+1]*w11)+0.35*(g_wet[gi]*w00+g_wet[gi+1]*w10+g_wet[gi+gn]*w01+g_wet[gi+gn+1]*w11)
-					var closure := smoothstep(0.3, 0.7, cover)*smoothstep(4,22,coast)
+					var closure := smoothstep(0.1, 0.9, cover)*smoothstep(4,22,coast)  # v8: a broad ramp; terrain.gdshader cuts it with noise (a sharp one showed the 2 m triangles)
 					var pool := 0.0  # the plunge pools under the falls have a pale limestone bed (turquoise water)
 					if wet < 14.0:
 						for f in gen.falls:

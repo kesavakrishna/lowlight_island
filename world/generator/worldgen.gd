@@ -120,6 +120,7 @@ func build(seed_in: int) -> void:
 	steps["height"] = Time.get_ticks_msec()-tick; tick = Time.get_ticks_msec()
 	build_water()
 	steps["water"] = Time.get_ticks_msec()-tick; tick = Time.get_ticks_msec()
+	soften_land()  # v8
 	raise_banks()
 	crash_pad()
 	build_topology()
@@ -1028,7 +1029,31 @@ func sample_w(r: int, p: Vector2) -> float:
 	return sample(weights[r], p)
 
 func height_at(p: Vector3) -> float:
-	return sample(height, Vector2(p.x, p.z))
+	return smooth_height(p)
+
+# v8: the ground between grid points on a smooth curve (Catmull-Rom both ways), not straight lines: the
+# terrain mesh samples every 2 m, so bilinear heights left a crease along every 4 m grid line (the faceted,
+# pyramid-like hills). Clamped to the cell's corner heights, so it never dips below a bank or rises over a
+# ridge (the water's fit depends on that).
+func smooth_height(p: Vector3) -> float:
+	var fx := (p.x-ORIGIN)/CELL
+	var fz := (p.z-ORIGIN)/CELL
+	var x := clampi(int(floor(fx)), 1, N-3)
+	var z := clampi(int(floor(fz)), 1, N-3)
+	var tx := clampf(fx-x, 0.0, 1.0)
+	var tz := clampf(fz-z, 0.0, 1.0)
+	var rows: Array[float] = []
+	for j in range(-1, 3):
+		var i := (z+j)*N+x
+		rows.append(catmull(height[i-1], height[i], height[i+1], height[i+2], tx))
+	var h := catmull(rows[0], rows[1], rows[2], rows[3], tz)
+	var i0 := z*N+x
+	var lo := minf(minf(height[i0], height[i0+1]), minf(height[i0+N], height[i0+N+1]))
+	var hi := maxf(maxf(height[i0], height[i0+1]), maxf(height[i0+N], height[i0+N+1]))
+	return clampf(h, lo, hi)
+
+func catmull(a: float, b: float, c: float, d: float, t: float) -> float:
+	return b+0.5*t*(c-a+t*(2.0*a-5.0*b+4.0*c-d+t*(3.0*(b-c)+d-a)))
 
 func coast_at(p: Vector3) -> float:
 	return sample(coast, Vector2(p.x, p.z))
@@ -1124,15 +1149,43 @@ func crash_pad() -> void:
 # stepped, blocky edges on flat ground at the water's level).
 func raise_banks() -> void:
 	var lifted := PackedFloat32Array(height)
-	for z in range(1, N-1):
-		for x in range(1, N-1):
-			var i := z*N+x
-			if water_kind[i] != NONE or coast[i] <= 2.0:
+	# v8: an embankment, not a one-cell spike: full height on the four straight neighbours (as before), then
+	# falling 1 m per cell out to 3 cells, so banks slope away (the "tent" ridges beside falls and pools).
+	var reach := 3
+	for z in range(reach, N-reach):
+		for x in range(reach, N-reach):
+			var w := z*N+x
+			if water_kind[w] == NONE:
 				continue
-			var lvl := -100.0
-			for j in [i+1, i-1, i+N, i-N]:
-				if water_kind[j] != NONE:
-					lvl = maxf(lvl, water_level[j])
-			if lvl > -99.0 and height[i] < lvl+0.25:
-				lifted[i] = lvl+0.25
+			var top := water_level[w]+0.25
+			for dz in range(-reach, reach+1):
+				for dx in range(-reach, reach+1):
+					var j := w+dz*N+dx
+					if water_kind[j] != NONE or coast[j] <= 2.0:
+						continue
+					var d := sqrt(float(dx*dx+dz*dz))
+					var target := top-maxf(d-1.0, 0.0)*1.0
+					if lifted[j] < target:
+						lifted[j] = target
 	height = lifted
+
+# v8: rounds the sharp creases the valley carving leaves between channels (pyramid-like hills): two light
+# passes of a neighbour average on dry land. The ground near fresh water (its banks hold the water) and
+# steep risers (the limestone walls) are left as they are.
+func soften_land() -> void:
+	for pass_index in range(2):
+		var soft := PackedFloat32Array(height)
+		for z in range(1, N-1):
+			for x in range(1, N-1):
+				var i := z*N+x
+				if water_kind[i] != NONE or coast[i] <= 3.0 or fresh_dist[i] < 10.0:
+					continue
+				var h := height[i]
+				var a := height[i-1]
+				var b := height[i+1]
+				var c := height[i-N]
+				var d := height[i+N]
+				if maxf(maxf(absf(a-h), absf(b-h)), maxf(absf(c-h), absf(d-h))) > 3.6:  # steeper than about 42 degrees
+					continue
+				soft[i] = h*0.5+(a+b+c+d)*0.125
+		height = soft
