@@ -13,6 +13,7 @@ uniform float twilight;
 uniform float overcast;  // storms: heavier, greyer cloud and no glare
 uniform vec3 sun_direction = vec3(-0.75, 0.3, -0.55);
 uniform vec3 moon_direction = vec3(0.3, 0.35, -0.88);
+uniform vec3 ground_bounce = vec3(0.05, 0.07, 0.03);  // v9: light thrown up by sunlit ground and leaves (the ambient light's lower half)
 
 const float SUN_RADIUS = 0.0125;  // radians, a little larger than life so it reads in game
 const float MOON_RADIUS = 0.019;
@@ -90,7 +91,7 @@ void sky() {
 	// Sun: crisp disc, tight corona and a broad glare. Warmer and larger when low.
 	float sun_angle = acos(clamp(dot(dir, sun_direction), -1.0, 1.0));
 	float disc = 1.0 - smoothstep(SUN_RADIUS * 0.85, SUN_RADIUS, sun_angle);
-	tone += solar_strength * sun_tint * (disc * 2.4 + pow(sun, 900.0) * 0.7 + pow(sun, 90.0) * 0.24 + pow(sun, 12.0) * (0.09 + 0.14 * twilight) + pow(sun, 3.0) * (0.04 + 0.05 * twilight));
+	tone += solar_strength * sun_tint * ((AT_CUBEMAP_PASS ? 0.0 : disc * 2.4 + pow(sun, 900.0) * 0.7) + pow(sun, 90.0) * 0.24 + pow(sun, 12.0) * (0.09 + 0.14 * twilight) + pow(sun, 3.0) * (0.04 + 0.05 * twilight));
 
 	// Moon: soft-edged disc with darker maria and a cool halo.
 	float moon_angle = acos(clamp(dot(dir, moon_direction), -1.0, 1.0));
@@ -101,7 +102,9 @@ void sky() {
 	float maria = texture(cloud_map, m_uv * 0.11 + vec2(0.37, 0.61)).r;
 	float limb = sqrt(max(0.0, 1.0 - dot(m_uv, m_uv)));
 	vec3 moon_surface = vec3(0.86, 0.89, 0.94) * (0.72 + 0.28 * limb) * (1.0 - 0.35 * smoothstep(0.45, 0.62, maria));
-	tone = mix(tone, moon_surface * 1.15, moon_disc * lunar_strength);
+	if (!AT_CUBEMAP_PASS) {  // v9: the discs are direct light already; the ambient light (cubemap) leaves them out
+		tone = mix(tone, moon_surface * 1.15, moon_disc * lunar_strength);
+	}
 	tone += lunar_strength * vec3(0.45, 0.55, 0.75) * (pow(moon, 1500.0) * 0.22 + pow(moon, 90.0) * 0.09 + pow(moon, 10.0) * 0.04);
 
 	vec3 light_vec = mix(sun_direction, moon_direction, night);
@@ -165,6 +168,11 @@ void sky() {
 		// Distance: they sit in the haze, more so near the ground.
 		heaped = mix(heaped, tone, 0.62 - 0.4 * up);
 		tone = mix(tone, heaped, cover);
+	}
+	// v9: the sky is the ambient light. Its lower half is the bounce from the ground, so shade is lit blue
+	// from above and green from below instead of one flat colour.
+	if (AT_CUBEMAP_PASS) {
+		tone = mix(tone, ground_bounce, smoothstep(0.02, -0.25, dir.y));
 	}
 	COLOR = tone;
 }

@@ -39,6 +39,7 @@ engine/Godot_console.exe --headless --path . --script world/map_terrain.gd -- <s
 # Pictures (need a window). The tour covers every region, cliffs, water, close-ups, dusk and night.
 engine/Godot.exe --path . --windowed --resolution 1600x900 --script world/capture_tour.gd -- <seed>     # world/review/tour/<seed>/
 engine/Godot.exe --path . --windowed --resolution 1600x900 --script world/capture_look.gd -- <seed> <folder> [view names]
+engine/Godot.exe --path . --windowed --resolution 1600x900 --script world/capture_scenery.gd -- <seed> [spots]  # scenic coverage, best/worst views day and night: world/review/scenery/<seed>/
 
 # Frame rate per quality preset (window, vsync off); target: Medium at 60 fps on a GTX 1650 (~110 on an RTX 2060)
 engine/Godot.exe --path . --resolution 1920x1080 --script world/profile_expedition.gd -- <seed> [preset] [views]
@@ -60,7 +61,7 @@ engine/Godot.exe --path . --resolution 1920x1080 --script world/profile_expediti
 1. **Generator** (`world/generator/worldgen.gd`, `gen`). On a 4 m grid (`N`=640, `CELL`=4): island mask and signed coast distance → regions (grass, forest, wet, high, beach) → height → hydrology (priority flood, flow accumulation, rivers, lakes, falls; channels and beds carved) → `soften_land` → `raise_banks` (embankments) → `crash_pad` → topology flags. Queries: `height_at` (smooth Catmull-Rom, clamped to the cell's corners), `coast_at`, `weight`, `water_kind_at`/`water_level_at` (nearest node), `edge_water`, `fresh_distance_at`, `has(p, flag)`.
 2. **Adapters in island.gd.** Older code still calls `elevation()`, `coast_depth()`, `freshwater_distance()`, `swamps`/`basin_sizes`, `lake_outlet` and so on. They now wrap `gen`; several are stubs left from the old layout (`river_origin()` returns INF, so use `river_points()`). Placement code uses `ground_surface_height()`, which reads the real terrain triangles.
 3. **Terrain** (`build_terrain`): 128 m tiles on a 2 m grid with matching collision. Vertex `COLOR` carries r = forest closure, g = near fresh water, b = beach band, a = plunge pool; `terrain.gdshader` reads these.
-4. **Rocks** `world/karst.gd` (towers, boulders, cobbles, layered cliff walls, scattered stones; meshes from `world/rock_mesh.gd`; reserves footprints so trees avoid them) → **trails** `world/trails.gd` (planned after the story sites, before planting) → **forest and plants** (`grow_continuous_forest`, `plant_karst_jungle`, `world/ecosystem.gd`, `world/spawn_rules.gd`; models in `flora/*.res`, batched as MultiMeshes per cell) → grass tufts and reeds (`add_grass`) → water dressing → ground clutter and marsh planting (`world/clutter.gd`) → `refit_blocked_forks` → reef, critters, floaters, the crash-site creature, far forest and impostors.
+4. **Rocks** `world/karst.gd` (towers, boulders, cobbles, layered cliff walls, scattered stones; meshes from `world/rock_mesh.gd`; reserves footprints so trees avoid them) → **trails** `world/trails.gd` (planned after the story sites, before planting) → **giant trees** `world/giants.gd` → **forest and plants** (`grow_continuous_forest`, `plant_karst_jungle`, `world/ecosystem.gd`, `world/spawn_rules.gd`; models in `flora/*.res`, batched as MultiMeshes per cell) → grass tufts and reeds (`add_grass`) → water dressing → ground clutter and marsh planting (`world/clutter.gd`) → `refit_blocked_forks` → reef, critters, floaters, the crash-site creature, far forest and impostors.
 5. **Story** (`story/expedition.gd` plus `threats.gd`, `weather.gd`, `sites.gd`) hooks in via `story.plan()` (after rocks, reserving sites), `story.build()`, `story.populate()`, `story.action()/interact()/label()` ahead of the island's own actions, and `story.step()` in `step_world`. `creatures/population.gd` runs every creature except the crash-site Hollow.
 
 **Shared random generator:** most placement draws from the island's single `rng`. Adding or removing draws shifts everything generated after it, including story sites, and can break seed-based tests. Give new scatter its own `RandomNumberGenerator` (as `add_grass` does).
@@ -90,13 +91,14 @@ engine/Godot.exe --path . --resolution 1920x1080 --script world/profile_expediti
 * `ui/settings.gd`: the pause menu and the Low/Medium/High/Ultra presets (`PRESETS`).
 * `creatures/`: rigs and animations are built in code (`build_creatures.gd`, `animate_creatures.gd`); `MODEL-SWAP-SPEC.md` gives the rules for replacing models.
 * `world/make_flora.gd` / `world/bake_leaves.gd` / `flora/*.skeleton.json`: the flora pipeline. Climbable trees use their recorded skeletons for climbing routes and collision.
+* v9 forest pass: `world/make_leaf_atlas.gd` draws `flora/leaf_atlas.res` (painted leaf sprays: crown cards in make_flora, habitat leaves, the floor carpet); `world/leaf_cut.gdshader` cuts the baked canopy models' leaves into small leaves; `world/floor_cover.gd` is the 40 m forest-floor carpet that follows the camera; `world/overgrowth.gd` dresses branches (epiphytes, vines, night glow); `world/night_glow.gd` plants the glowing clusters, ground glow pools and spores. These placements use their own seeds and put the island's shared rng back.
 
 ## Working with the owner
 
 * Ask clickable multiple-choice questions before big changes. Show pictures after each step. Keep answers short and honest about time.
 * Commit or push only when asked:
   * identity `git -c user.name=tanoojyt -c user.email=tanoojyt@gmail.com commit …`; don't change the global git config;
-  * never commit `engine/` or the review pictures (`world/review/look/`, `world/review/tour/`).
+  * never commit `engine/` or the review pictures (`world/review/look/`, `world/review/tour/`, `world/review/scenery/`).
 * Assets: free CC0 only, original designs only.
 * F9 (test invisibility) must be removed before release.
 * `AGENTS.md` is the handoff for Codex/ChatGPT working in the same folder. Read the latest files on disk before editing, and never edit at the same time as another agent.

@@ -181,6 +181,11 @@ func build() -> void:
 			poses[kind].append(Transform3D(basis, Vector3(p.x, ground-0.05, p.z)))
 			var colour: Color = PALETTE[rng.randi()%PALETTE.size()]
 			var glows := 1.0 if (kind in ["fan", "sponge"] and rng.randf() < 0.55) or rng.randf() < 0.12 else 0.0
+			# v9: coral stays under the wave troughs at low tide (its tops broke the surface as coloured
+			# specks); checked after the draws, so everything placed later is unchanged.
+			if depth < 0.75+size*0.55:
+				poses[kind].pop_back()
+				continue
 			tints[kind].append(Color(colour.r, colour.g, colour.b, glows))
 		elif mask < 0.02 and a < w.REEF_AT-8.0 and g.terrain_noise.get_noise_2d(p.x*1.6+9.0, p.z*1.6) > 0.08 and grass_poses.size() < 9000:
 			for k in range(4):

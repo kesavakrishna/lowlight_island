@@ -7,6 +7,10 @@ uniform vec2 island_axis;
 uniform vec4 basins[8];
 uniform sampler2D trail_map : hint_default_black, filter_linear, repeat_disable;  // world/trails.gd, 1 m per pixel
 uniform sampler2D shade_map : hint_default_black, filter_linear, repeat_disable;  // island.paint_ground_shade, 2 m per pixel
+uniform sampler2D fresh_map : hint_default_black, filter_linear, repeat_disable;  // island.paint_fresh_levels: fresh-water level, 4 m grid
+uniform vec4 fresh_rect = vec4(-1280.0, -1280.0, 2560.0, 2560.0);
+uniform sampler2D glow_map : hint_default_black, filter_linear, repeat_disable;  // world/night_glow.gd: glow pools under the glowing plants, 1 m per pixel
+global uniform float night_glow;
 
 varying vec3 ground;
 varying float ground_up;
@@ -57,8 +61,15 @@ void fragment() {
 	// v8: the forest floor and the banks come from per-vertex values that blend in straight lines across each
 	// 2 m triangle; broad ramps cut by noise here give organic edges instead of polygons.
 	float edge_noise=(broad-0.5)*0.55+(noise2(p*0.6+23.0)-0.5)*0.35+(noise2(p*1.7+19.0)-0.5)*0.22;
+	// v9: how far this point stands above the nearest fresh water (large where there is none).
+	vec2 fresh_texel=vec2(textureSize(fresh_map,0));
+	float fresh_level=texture(fresh_map,(p-fresh_rect.xy)/fresh_rect.zw+0.5/fresh_texel).r;
+	float above=fresh_level>-50.0?ground.y-fresh_level:99.0;
 	float litter=max(smoothstep(0.3,0.7,COLOR.r+edge_noise),1.0-smoothstep(0.53,1.2,canopy))*(0.65+0.28*broad);
-	land=mix(land,mix(vec3(0.21,0.23,0.14),vec3(0.33,0.28,0.17),broad),litter);
+	// v9 (owner: lush forest floor): mostly moss, with patches of leaf litter.
+	vec3 litter_colour=mix(vec3(0.15,0.25,0.09),vec3(0.24,0.33,0.12),noise2(p*0.45+51.0));
+	litter_colour=mix(litter_colour,mix(vec3(0.27,0.24,0.14),vec3(0.34,0.28,0.17),broad),smoothstep(0.55,0.75,noise2(p*0.21+37.0)));
+	land=mix(land,litter_colour,litter);
 	float slope=1.0-clamp(ground_up,0.0,1.0);
 	// Rock shows where it is too steep to hold soil (about 48 degrees and up, where world/karst.gd stands its
 	// limestone walls), with ragged bare patches breaking through the turf a little below that.
@@ -69,8 +80,8 @@ void fragment() {
 	float level=ground.y+(noise2(p*0.05)-0.5)*2.4;
 	float along=dot(p,vec2(0.86,0.51));  // a sideways coordinate, so patterns on steep ground are not stretched
 	float layers=noise2(vec2(level*0.55,noise2(p*0.09)*1.6))*0.55+noise2(vec2(along*0.55,level*0.9))*0.45;
-	vec3 stone=mix(vec3(0.36,0.36,0.32),vec3(0.52,0.50,0.43),smoothstep(0.28,0.5,layers));
-	stone=mix(stone,vec3(0.64,0.61,0.52),smoothstep(0.52,0.72,layers));
+	vec3 stone=mix(vec3(0.31,0.31,0.28),vec3(0.45,0.44,0.37),smoothstep(0.28,0.5,layers));  // v9: matches the darker limestone
+	stone=mix(stone,vec3(0.56,0.53,0.45),smoothstep(0.52,0.72,layers));
 	stone=mix(stone,vec3(0.55,0.45,0.31),smoothstep(0.6,0.8,noise2(p*0.17+31.0))*0.5);
 	stone*=0.9+0.2*noise2(vec2(along*2.6,ground.y*3.1));
 	float moss=smoothstep(0.45,0.68,noise2(p*0.42))*smoothstep(0.35,0.84,ground_up);
@@ -90,6 +101,7 @@ void fragment() {
 	vec3 cobble=mix(gravel,mix(vec3(0.38,0.35,0.29),vec3(0.55,0.51,0.43),tone),pebble*0.85);
 	// A narrow band at the waterline, breaking up into moss and gravel patches further out.
 	float bank=max(wet,smoothstep(0.72,0.9,COLOR.g+edge_noise*0.7));
+	bank*=1.0-smoothstep(0.35,1.1,above+edge_noise*0.8);  // v9: gravel at the water's edge, soil and turf higher up the bank
 	float deposit=smoothstep(.26,.72,noise2(p*.32+4.)*.65+noise2(p*.91)*.35);
 	vec3 damp=mix(vec3(.16,.15,.115),vec3(.29,.27,.19),broad*.62+grain*.38);
 	land=mix(land,mix(damp,cobble,.13+.51*deposit),bank*(1.0-cliff));  // v8: cliffs stay rock down to the water
@@ -112,7 +124,11 @@ void fragment() {
 	// in patches), and plunge pools under waterfalls (COLOR.a below 1) have a pale bed so they read turquoise.
 	float bed=1.0-smoothstep(0.55,0.95,water_distance+(broad-0.5)*0.21);
 	land=mix(land,mix(vec3(.07,.075,.05),vec3(.12,.13,.08),broad),bed);
-	land=mix(land,mix(vec3(0.6,0.6,0.55),vec3(0.72,0.71,0.64),grain),(1.0-COLOR.a)*0.9*(1.0-smoothstep(0.06,0.2,slope)));  // v8: the bed, not the gorge walls
+	land=mix(land,mix(vec3(0.6,0.6,0.55),vec3(0.72,0.71,0.64),grain),(1.0-COLOR.a)*0.9*(1.0-smoothstep(0.06,0.2,slope))*(1.0-smoothstep(-0.2,0.3,above)));  // v8: the bed, not the gorge walls; v9: only under the pool
+	// v9: damp ground just above the waterline: darker and a little greener, fading out over half a metre
+	// with a ragged edge, so a shore reads as wet soil meeting the water rather than a pale rim.
+	float damp_edge=smoothstep(-0.45,-0.05,above)*(1.0-smoothstep(0.06,0.6,above+edge_noise*0.35));
+	land=mix(land,land*vec3(0.56,0.6,0.5),damp_edge*0.85*(1.0-cliff*0.6));
 	land=mix(land,vec3(0.54,0.47,0.33),(1.0-smoothstep(-0.55,0.5,ground.y))*(1.0-wet)*COLOR.b);
 	// Small fallen blades and fragments sit across the broader leaf-litter patches.
 	vec2 tile=p*7.6;
@@ -145,11 +161,21 @@ void fragment() {
 		sand=mix(sand,vec3(0.24,0.33,0.2),smoothstep(0.6,0.78,meadow)*0.6);
 		land=mix(land,sand,smoothstep(0.0,0.5,under));
 	}
+	// v9: wet sand: the band the swash runs over is darker, with a ragged upper edge (the last wave's reach).
+	float seaside=max(clamp(info.g*3.0,0.0,1.0),COLOR.b);
+	if(seaside>0.01){
+		float above_sea=ground.y-sea_level;
+		float reach=0.55+0.35*broad+(noise2(p*0.35+17.0)-0.5)*0.3;
+		float soaked=smoothstep(-0.35,-0.02,above_sea)*(1.0-smoothstep(reach*0.6,reach,above_sea));
+		land=mix(land,land*vec3(0.72,0.69,0.62),soaked*seaside*(1.0-cliff*0.5));
+	}
 	// v8: contact shade round trunks, broken up a little so it never reads as a disc.
 	float occlusion=texture(shade_map,(p+vec2(1024.0))/2048.0).r*(0.75+0.5*noise2(p*0.9+83.0));
 	land*=1.0-clamp(occlusion,0.0,1.0)*0.28;
 	ALBEDO=land*(0.91+mix(grain,0.5,cliff)*0.18);
 	ALBEDO = pow(max(ALBEDO, vec3(0.0)), vec3(2.2));  // v8: colours authored for the Compatibility renderer (see the v8 note where island.gd sets up the flora materials)
 	EMISSION=underwater_light(ground,ALBEDO);
+	// v9 (owner): a soft pool of each glowing plant's light on the ground round its foot, night only.
+	EMISSION+=texture(glow_map,(p+vec2(1024.0))/2048.0).rgb*night_glow*0.9*(1.0-cliff);
 	ROUGHNESS=0.92;
 }

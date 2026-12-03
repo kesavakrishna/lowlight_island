@@ -162,6 +162,10 @@ var terrain_material: ShaderMaterial
 var bark_material := ShaderMaterial.new()  # v8: every tree's wood, and the fallen wood (world/bark.gdshader)
 var trails := preload("res://world/trails.gd").new()  # v8: worn paths between the crash, story sites and fords
 var clutter := preload("res://world/clutter.gd").new()  # v8: forest floor litter and marsh planting
+var night_glow := preload("res://world/night_glow.gd").new()  # v9: Pandora-level glowing plants and moss at night
+var floor_cover := preload("res://world/floor_cover.gd").new()  # v9: the forest-floor carpet that follows the camera
+var overgrowth := preload("res://world/overgrowth.gd").new()  # v9: epiphytes, vines and glowing plants on the branches
+var giants := preload("res://world/giants.gd").new()  # v9: giant trees with great limbs, banyan arches and leaning giants
 var waters: Array[ShaderMaterial] = []
 var rock_noise := FastNoiseLite.new()
 var supply_caches: Array[Node3D] = []
@@ -537,24 +541,43 @@ func build_world() -> void:
 	# v8: the look of the build the owner wants back (694412c, the Compatibility renderer): flat tinted ambient,
 	# plain distance fog, linear tone mapping, no colour adjustment. SSAO stays available to the presets but is
 	# switched off where the old look is matched (ui/settings.gd).
-	atmosphere.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	# v9 lighting pass (owner: sunny days must read as sunny): the sky is the fill light (blue from above, the
+	# ground's green bounce from below: sky.gdshader's cubemap pass), blended with a tint colour for the
+	# canopy and the night (update_light), against a much stronger, warmer sun; a film tone curve (AgX)
+	# keeps the brighter sun from clipping and gives richer colour.
+	atmosphere.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	atmosphere.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	atmosphere.fog_enabled = true
 	atmosphere.fog_density = 0.006
 	atmosphere.fog_sky_affect = 0.0
 	atmosphere.fog_height = 0.5
-	atmosphere.tonemap_mode = Environment.TONE_MAPPER_LINEAR
-	atmosphere.tonemap_exposure = 1.0
+	atmosphere.tonemap_mode = Environment.TONE_MAPPER_AGX
+	atmosphere.tonemap_exposure = 1.1
+	atmosphere.adjustment_enabled = true
+	atmosphere.adjustment_saturation = 1.3
+	# v9 (owner: real light shafts on every preset): volumetric fog lit by the sun through the canopy's
+	# shadows; its density follows the canopy and the time of day (update_light).
+	atmosphere.volumetric_fog_enabled = true
+	atmosphere.volumetric_fog_density = 0.0
+	atmosphere.volumetric_fog_anisotropy = 0.62
+	atmosphere.volumetric_fog_length = 72.0
+	atmosphere.volumetric_fog_ambient_inject = 0.0
 	atmosphere.ssao_radius = 1.6
 	atmosphere.ssao_intensity = 1.6
 	atmosphere.ssao_light_affect = 0.15
-	# No bloom: it turned specks of sky between swaying leaves into flickering points of light.
+	# No bloom by day: it turned specks of sky between swaying leaves into flickering points of light.
+	# v9: night only (update_light), above an HDR threshold of 1, so only glowing plants, moss and the moon.
+	atmosphere.glow_hdr_threshold = 1.0
+	atmosphere.glow_bloom = 0.0
+	atmosphere.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	for level in range(7):
+		atmosphere.set_glow_level(level, [0.0, 0.0, 0.7, 1.0, 1.0, 0.8, 0.0][level])
 	add_child(world)
 	add_child(sun)
 	add_child(moon)
 	sun.shadow_enabled = true
 	moon.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS  # v9: crisper near, reaching further
 	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 105
 	moon.directional_shadow_max_distance = 96
@@ -578,6 +601,10 @@ func build_world() -> void:
 		flora[kind] = load("res://flora/"+kind+".res")
 		flora[kind+" distant"] = load("res://flora/"+kind+" distant.res")
 		skeletons[kind] = JSON.parse_string(FileAccess.get_file_as_string("res://flora/"+kind+".skeleton.json"))
+	for kind in giants.KINDS:  # v9: giant forms (world/giants.gd plants them; not in tree_kinds, so the forest mix is unchanged)
+		flora[kind] = load("res://flora/"+kind+".res")
+		flora[kind+" distant"] = load("res://flora/"+kind+" distant.res")
+		skeletons[kind] = JSON.parse_string(FileAccess.get_file_as_string("res://flora/"+kind+".skeleton.json"))
 	for kind in NEW_PLANTS:
 		flora[kind] = load("res://flora/"+kind+".res")
 	ecology.setup(self)
@@ -587,6 +614,7 @@ func build_world() -> void:
 	var breeze := ShaderMaterial.new()
 	breeze.resource_name="Foliage"
 	breeze.shader=preload("res://habitat_wind.gdshader")
+	breeze.set_shader_parameter("leaf_atlas",preload("res://flora/leaf_atlas.res"))  # v9: painted leaf sprays
 	breeze.set_shader_parameter("leaves_broad",preload("res://world/textures/leaves_broad.png"))
 	breeze.set_shader_parameter("leaves_slim",preload("res://world/textures/leaves_slim.png"))
 	breeze.set_shader_parameter("leaves_spray",preload("res://world/textures/leaves_spray.png"))
@@ -611,7 +639,8 @@ func build_world() -> void:
 		var material:=mesh_data.surface_get_material(index).duplicate() as StandardMaterial3D
 		if material:
 			material.emission_enabled=true
-			material.emission=Color("8f66cf") if name_key!="Amber Cup Cluster" else Color("d69e55")
+			material.emission={"Blue Bud Colony":Color("3f7dff"),"Amber Cup Cluster":Color("ffa23c"),"Luminous Shelf Fan":Color("9d4dff"),"Hanging Lantern Fungus":Color("ff58c8"),"Lantern Orchid":Color("ff7ad6")}[name_key]  # v9: saturated (were 8f66cf and d69e55)
+			material.set_meta("night_energy",2.8)
 			mesh_data.surface_set_material(index,material)
 			glow_materials.append(material)
 			ecology.colors[name_key]=material.emission
@@ -631,6 +660,33 @@ func build_world() -> void:
 				mat.vertex_color_is_srgb = true
 				if mat.resource_name == "Wood":
 					model.surface_set_material(i, bark_material)  # v8: furrows, moss and a tint per tree (world/bark.gdshader)
+	# v9 (owner: painted leaf cut-outs): broadleaf crowns read as masses of small leaves, not flat shards.
+	# Leaves with their own coordinates show our drawn sprays (habitat_wind.gdshader); the baked canopy models,
+	# whose leaves carry none, are cut into small leaves in world/leaf_cut.gdshader. Palms and tree ferns
+	# keep their fronds; world/make_flora.gd's trees have leaf cards already.
+	var cut := ShaderMaterial.new()
+	cut.resource_name = "Foliage"
+	cut.shader = preload("res://world/leaf_cut.gdshader")
+	# The distant models (drawn beyond 14-42 m, so most of any wide view) have bigger, coarser leaves: they are
+	# cut with bigger cells.
+	var cut_far := cut.duplicate() as ShaderMaterial
+	cut_far.set_shader_parameter("leaf_size", 0.42)
+	for kind in tree_kinds():
+		if not flora.has(kind) or "Palm" in kind or "Fern" in kind or kind in NEW_TREES+NEW_FILLERS:
+			continue
+		for far in [false, true]:
+			var model: ArrayMesh = flora.get(kind+(" distant" if far else ""))
+			if model == null:
+				continue
+			for i in model.get_surface_count():
+				var mat := model.surface_get_material(i)
+				if not (mat is StandardMaterial3D and mat.resource_name == "Foliage"):
+					continue
+				var format := model.surface_get_format(i)
+				if format & Mesh.ARRAY_FORMAT_TEX_UV2 and not far:
+					model.surface_set_material(i, leaf_material)
+				elif far or not format & Mesh.ARRAY_FORMAT_TEX_UV:
+					model.surface_set_material(i, cut_far if far else cut)
 	night_basin = lake_outlet + axis*basin_sizes.back().x*1.14
 	night_grove_enabled = rng.randf()<.82
 	build_terrain()
@@ -798,6 +854,12 @@ func build_world() -> void:
 	karst.flush_cobbles()
 	karst.flush_boulders()
 	paint_ground_shade()
+	paint_fresh_levels()
+	terrain_material.set_shader_parameter("glow_map", night_glow.paint_ground())  # v9: glow pools under the glowing plants
+	add_child(night_glow.build_spores())
+	floor_cover.build(self)
+	add_child(floor_cover)
+	stamp("floor_cover")
 	clutter.build(self)
 	stamp("clutter.build")
 	stamp("karst.flush_cobbles")
@@ -1141,6 +1203,10 @@ func skeleton_collision(kind: String) -> ConcavePolygonShape3D:
 				faces.append_array(PackedVector3Array([a, b, c, a, c, d]))
 	var shape := ConcavePolygonShape3D.new()
 	shape.set_faces(faces)
+	# v9: the tubes are open shells of one-sided faces; their winding depends on how each ring turns, so
+	# some walls faced inwards and a player could walk through them into the trunk and be trapped inside
+	# (test-stuck: every case stood at a Moss Titan's or Cloud Crown's own origin). Both sides collide now.
+	shape.backface_collision = true
 	return shape
 
 func tree_kinds() -> Array:
@@ -1658,6 +1724,7 @@ func set_far_distance(d: float) -> void:
 func plant_outer_island() -> void:
 	var plants := {}
 	var grove_bias := rng.randf_range(-.13,.13)
+	giants.plant(self)  # v9: before the forest, which grows round them
 	grow_continuous_forest(plants)
 	stamp("  grow_continuous_forest")
 	plant_mangroves()
@@ -1667,6 +1734,9 @@ func plant_outer_island() -> void:
 	plant_karst_jungle(plants)
 	stamp("  plant_karst_jungle")
 	ecology.dress(plants)
+	night_glow.plant(self, plants)  # v9: it puts the shared rng back, so later planting is unchanged
+	overgrowth.plant(self, plants)  # v9: likewise
+	giants.decorate(plants)
 	stamp("  ecology.dress")
 	var highest := -INF
 	for site in perches:
@@ -1842,6 +1912,36 @@ func paint_ground_shade() -> void:
 					var had := image.get_pixel(x,z).r
 					image.set_pixel(x,z,Color(had+(1.0-had)*v*0.8,0,0))  # trees together shade more
 	terrain_material.set_shader_parameter("shade_map",ImageTexture.create_from_image(image))
+
+# v9: the fresh-water level on the generator's 4 m grid, spread three cells onto the land (the highest water
+# nearby), so terrain.gdshader knows how far each point stands above the water: a damp, darker margin above
+# the waterline, and the pale plunge-pool bed only under the pool.
+func paint_fresh_levels() -> void:
+	var size: int = gen.N
+	var image := Image.create(size,size,false,Image.FORMAT_RF)
+	image.fill(Color(-100.0,0,0))
+	var levels := PackedFloat32Array()
+	levels.resize(size*size)
+	levels.fill(-100.0)
+	for z in range(3,size-3):
+		for x in range(3,size-3):
+			var i: int = z*size+x
+			if gen.water_kind[i] == 0: continue
+			var l: float = gen.water_level[i]
+			for dz in range(-3,4):
+				for dx in range(-3,4):
+					var j: int = i+dz*size+dx
+					if gen.water_kind[j] == 0:
+						levels[j] = maxf(levels[j],l)
+	for z in range(size):
+		for x in range(size):
+			var l: float = levels[z*size+x]
+			if gen.water_kind[z*size+x] != 0:
+				l = gen.water_level[z*size+x]
+			if l > -99.0:
+				image.set_pixel(x,z,Color(l,0,0))
+	terrain_material.set_shader_parameter("fresh_map",ImageTexture.create_from_image(image))
+	terrain_material.set_shader_parameter("fresh_rect",Vector4(gen.ORIGIN,gen.ORIGIN,gen.CELL*size,gen.CELL*size))
 
 func batch_forest() -> void:
 	# Combine static tree parts by location and material, retaining their collision bodies.
@@ -2162,15 +2262,31 @@ func build_fresh_water() -> void:
 					var foot: Vector3 = f.foot
 					foam = maxf(foam, 1.0-smoothstep(float(f.width)*0.5, float(f.width)*0.5+9.0, Vector2(here.x-foot.x-f.dir.x*2.0, here.z-foot.z-f.dir.z*2.0).length()))
 				colour = Color(clampf((speed-0.6)/3.0+wet_steep+foam*0.6, 0.0, 1.0), maxf(smoothstep(0.45, 1.0, wet_steep), foam*0.85), dir.x*0.5+0.5, clampf(dir.y*0.5+0.5, 0.0, 0.998))
-			for k in [0, 1, 2, 0, 2, 3]:
-				var c: Vector2i = corners[k]
-				builder.set_color(colour)
-				builder.set_normal(Vector3.UP)
-				builder.add_vertex(Vector3(gen.ORIGIN+c.x*cell, levels[k], gen.ORIGIN+c.y*cell))
+			for tri in [[0, 1, 2], [0, 2, 3]]:
+				# v9: a triangle pulled down to dry ground well below the water (beside a fall or a cascade)
+				# stood as a slanted "fin" of water over the bank; the bank shows there instead.
+				var wet_top := -100.0
+				var dry_low := 100.0
+				for k in tri:
+					var c: Vector2i = corners[k]
+					if kinds[c.y*size+c.x] != 0:
+						wet_top = maxf(wet_top, levels[k])
+					else:
+						dry_low = minf(dry_low, levels[k])
+				if dry_low < wet_top-0.6:
+					continue
+				for k in tri:
+					var c: Vector2i = corners[k]
+					builder.set_color(colour)
+					builder.set_normal(Vector3.UP)
+					builder.add_vertex(Vector3(gen.ORIGIN+c.x*cell, levels[k], gen.ORIGIN+c.y*cell))
 	for key: Vector3i in chunks:
 		var body_kind: int = {gen.LAKE: water.LAKE, gen.MARSH: water.MARSH, gen.RIVER: water.RIVER}[key.z]
+		var committed := (chunks[key] as SurfaceTool).commit()
+		if committed.get_surface_count() == 0:
+			continue  # v9: every triangle in it was a fin over a lower bank
 		var surface := MeshInstance3D.new()
-		surface.mesh = (chunks[key] as SurfaceTool).commit()
+		surface.mesh = committed
 		var mat: ShaderMaterial = water.make_material(body_kind)
 		surface.material_override = mat
 		surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -2735,7 +2851,8 @@ func add_jungle_plant(plants: Dictionary, kind: String, pose: Transform3D) -> vo
 
 # One MultiMesh per species per 28 m cell keeps thousands of floor plants to a few draw calls.
 func batch_jungle_plants(plants: Dictionary) -> void:
-	const REACH := {"Elephant Ear":78.0,"Creeper Mat":48.0,"Tide Fern":72.0,"Amethyst Rosette":60.0,"Lantern Shelves":64.0,"Lantern Orchid":64.0,"Curtain Vine":90.0}
+	const REACH := {"Elephant Ear":78.0,"Creeper Mat":48.0,"Tide Fern":72.0,"Amethyst Rosette":60.0,"Lantern Shelves":64.0,"Lantern Orchid":64.0,"Curtain Vine":60.0,
+		"Ledge Bromeliad":42.0,"Branch Rosette":42.0,"Cup Bromeliad":42.0,"Hanging Moss Strands":48.0,"Liana Loop":48.0}  # v9: branch overgrowth (thousands) drawn nearer
 	for key in plants:
 		var poses: Array = plants[key]
 		var center: Vector3 = poses[0].origin
@@ -3162,24 +3279,13 @@ func rooted_grass_basis(b:Basis,p:Vector3)->Basis:
 func add_grass() -> void:
 	var grng := RandomNumberGenerator.new()  # v8: its own draws, so the tufts never shift what is generated after them
 	grng.seed = world_seed+7031
-	var blender := SurfaceTool.new()
-	blender.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in range(24):
-		var angle := i*2.39996
-		var direction := Vector3(cos(angle),0,sin(angle))
-		var across := Vector3(-direction.z,0,direction.x)
-		var root := direction*(0.82*sqrt(float(i)/24.0))
-		var blade_height := 0.30+0.32*fmod(i*0.618,1.0)
-		var tip := root+direction*0.13+Vector3.UP*blade_height
-		for vertex in [root-across*0.023,tip,root+across*0.023]:
-			blender.set_normal(Vector3.UP)
-			blender.add_vertex(vertex)
 	var grass_mat := ShaderMaterial.new()
 	grass_mat.shader = preload("res://grass.gdshader")
 	var ordinary := 110000  # v8: the earlier build's sparse tufts round the start (the owner wants that look back; v7's carpet is off)
 	var chunks := {}
 	var reed_chunks := {}
 	var cattail_chunks := {}
+	var seeding := {}  # v9: clumps carrying a few seed stalks (open, sunny ground and banks)
 	var grades := {}
 	for i in range(ordinary + cover.size() * 150):
 		var spot: Vector3
@@ -3205,14 +3311,14 @@ func add_grass() -> void:
 		basis=rooted_grass_basis(basis,spot)
 		# Water update: no land grass under the sea or on the lagoon's white sand (after the draws, so the
 		# rest of the island is generated exactly as before).
-		if spot.y < water.SEA_BASE+0.25 or (spot.y < 2.2 and Vector2(spot.x-water.lagoon_center.x,spot.z-water.lagoon_center.z).length() < 260.0 and water.lagoon_beach(spot) > 0.3):
+		if spot.y < water.SEA_BASE+0.75 or (spot.y < 2.2 and Vector2(spot.x-water.lagoon_center.x,spot.z-water.lagoon_center.z).length() < 260.0 and water.lagoon_beach(spot) > 0.3):
 			continue
 		if trails.on(spot): continue
 		if bank:
 			var reeds := cattail_chunks if i % 9 == 0 else reed_chunks
 			add_vegetation(reeds,Transform3D(basis,spot),Color("44523c").lerp(Color("807c52"),grng.randf()))  # v8: the earlier straw-green reeds
 		else:
-			add_vegetation(chunks,Transform3D(basis,spot),Color("496441").lerp(Color("77844f"),grng.randf()))
+			add_vegetation(seeding if i%6==0 and regional_cover(spot)<.4 else chunks,Transform3D(basis,spot),Color("496441").lerp(Color("77844f"),grng.randf()))
 	# v8: the earlier build scattered the same tufts through its outer valleys in patches with irregular edges;
 	# here over all of v7's land (fewer under the forest, none on steep ground, rock, water or the beach).
 	for i in range(30000):
@@ -3230,10 +3336,80 @@ func add_grass() -> void:
 			if spot.y<-.2: continue
 			var blade_basis := Basis(Vector3.UP,grng.randf()*TAU).scaled(Vector3(1.45,grng.randf_range(.58,1.02),1.45))
 			if trails.on(spot): continue
-			add_vegetation(chunks,Transform3D(rooted_grass_basis(blade_basis,spot),spot),grass_color)
-	build_vegetation(chunks,blender.commit(),grass_mat,55.0)
+			add_vegetation(seeding if j%5==0 and regional_cover(center)<.4 else chunks,Transform3D(rooted_grass_basis(blade_basis,spot),spot),grass_color)
+	# v9 (owner: grass thicker by water and in sun): taller, lusher clumps along river and lake banks, drawn
+	# after every other draw so nothing placed before shifts.
+	var N: int = gen.N
+	for i in range(N+1,N*N-N-1,2):
+		var kind: int = gen.water_kind[i]
+		if kind != gen.RIVER and kind != gen.LAKE: continue
+		if grng.randf() > 0.3: continue
+		var c: Vector2 = gen.cell_pos(i%N,i/N)
+		var a := grng.randf_range(0,TAU)
+		var center := Vector3(c.x,0,c.y)+Vector3(cos(a),0,sin(a))*grng.randf_range(4.0,8.0)
+		var lush := Color("4c6a3f").lerp(Color("6f8a4a"),grng.randf())
+		for j in range(7):
+			var spot := center+Vector3(grng.randf_range(-2.5,2.5),0,grng.randf_range(-2.5,2.5))
+			var basis := Basis(Vector3.UP,grng.randf()*TAU).scaled(Vector3(1.2,grng.randf_range(0.95,1.45),1.2))
+			var from_water: float = freshwater_distance(spot)
+			if from_water < 0.6 or from_water > 8.0 or coast_depth(spot) < 4.0 or swamp_weight(spot) > 0.5: continue
+			if karst.in_rock(spot,1.0) or ground_grade(spot) > 0.85 or trails.on(spot): continue
+			spot.y = ground_surface_height(spot)-.035
+			if spot.y < water.SEA_BASE+0.4: continue
+			add_vegetation(seeding if j%3==0 else chunks,Transform3D(rooted_grass_basis(basis,spot),spot),lush)
+	build_vegetation(chunks,grass_tuft_mesh(false),grass_mat,55.0)
+	build_vegetation(seeding,grass_tuft_mesh(true),grass_mat,55.0)
 	build_vegetation(reed_chunks,marsh_reed_mesh(false),grass_mat,55.0)
 	build_vegetation(cattail_chunks,marsh_reed_mesh(true),grass_mat,50.0)
+
+# v9 (owner: fuller clumps, still no carpet): three clumps of arched, tapering blades of mixed heights in the
+# old tuft's footprint (it was 24 straight spikes spread evenly over it, which read as stubble). The seeding
+# variant adds two straw stalks with seed heads (UV.x tints them in grass.gdshader).
+func grass_tuft_mesh(seeds: bool) -> ArrayMesh:
+	var shape := RandomNumberGenerator.new()
+	shape.seed = 913 if seeds else 911
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var clumps := [[Vector3(0.0,0,0.0),1.0],[Vector3(0.42,0,0.18),0.72],[Vector3(-0.2,0,-0.44),0.58]]
+	for clump in clumps:
+		var centre: Vector3 = clump[0]
+		var tall: float = clump[1]
+		for b in range(6):
+			var out := Vector3.FORWARD.rotated(Vector3.UP,b*2.39996+shape.randf_range(-0.3,0.3))
+			var across := out.cross(Vector3.UP)
+			var lean := shape.randf_range(0.25,1.0)
+			var h := shape.randf_range(0.34,0.66)*tall
+			var root := centre+out*0.04
+			var mid := root+out*(0.04+0.14*lean)*h/0.5+Vector3.UP*h*0.55
+			var tip := root+out*(0.12+0.3*lean)*h/0.5+Vector3.UP*h*(0.95-0.28*lean)
+			var w := shape.randf_range(0.022,0.032)
+			var points := [root-across*w,root+across*w,mid-across*w*0.65,mid+across*w*0.65,tip]
+			var normal := (Vector3.UP+out*0.45).normalized()
+			for index in [0,2,1,1,2,3,2,4,3]:
+				st.set_uv(Vector2(0.0,[0.0,1.0,0.0,1.0,0.5][index]))
+				st.set_normal(normal)
+				st.add_vertex(points[index])
+	if seeds:
+		for s in range(2):
+			var out := Vector3.FORWARD.rotated(Vector3.UP,0.8+s*2.9)
+			var across := out.cross(Vector3.UP)
+			var root := out*0.06
+			var top := root+out*0.12+Vector3.UP*(0.78-0.12*s)
+			var head := top+out*0.05+Vector3.UP*0.16
+			var stem := [root-across*0.007,root+across*0.007,top-across*0.006,top+across*0.006]
+			for index in [0,2,1,1,2,3]:
+				st.set_uv(Vector2(0.45,float(index%2)))
+				st.set_normal(Vector3.UP)
+				st.add_vertex(stem[index])
+			# The head: a narrow spindle, two crossed diamonds.
+			for turn in [across,out]:
+				var side: Vector3 = turn*0.022
+				var mid := top.lerp(head,0.45)
+				for v in [top,mid-side,head,top,head,mid+side]:
+					st.set_uv(Vector2(1.0,0.5))
+					st.set_normal(Vector3.UP)
+					st.add_vertex(v)
+	return st.commit()
 
 func marsh_reed_mesh(seed_head: bool) -> ArrayMesh:
 	var blades := SurfaceTool.new()
@@ -3661,11 +3837,13 @@ func leaf_cover(site: TreePerch, at: Vector3) -> int:
 		var model: Mesh = flora[site.kind]
 		for i in range(model.get_surface_count()):
 			var mat := model.surface_get_material(i)
-			if mat == null or mat.resource_name != "Foliage":
+			if mat == null or not mat.resource_name in ["Foliage","Spray"]:
 				continue
+			# v9: crown sprays are leaf cards now, each standing for many modelled leaves (make_flora.gd).
+			var weight: int = roundi(float(model.get_meta("leaf_card_weight",1.0))) if mat.resource_name == "Spray" else 1
 			for v in model.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]:
 				var cell := Vector3i((v/LEAF_CELL).floor())
-				grid[cell] = grid.get(cell,0)+1
+				grid[cell] = grid.get(cell,0)+weight
 		leaf_grids[site.kind] = grid
 	var counts: Dictionary = leaf_grids[site.kind]
 	var centre := Vector3i((site.pose.affine_inverse()*at/LEAF_CELL).floor())
@@ -4036,8 +4214,13 @@ func update_light(clock := -1.0) -> void:
 	var glow := 1.0-smoothstep(FIRST_DAWN-12.0,FIRST_DAWN,clock) if clock < FIRST_DAWN else smoothstep(DAY,DAY+18.0,clock)*(1.0-smoothstep(NIGHT-14.0,NIGHT,clock))
 	# Night-glowing plants: bright enough at full dark to bloom (the glow threshold is 1.0, so ordinary
 	# leaves never bloom; that was the old flicker).
-	for material in glow_materials: material.emission_energy_multiplier=glow*2.2
+	for material in glow_materials: material.emission_energy_multiplier=glow*float(material.get_meta("night_energy",2.2))
 	ecology.light_nearby(player.position,glow)
+	# v9 (owner: Pandora-level nights): bloom at night only, above the HDR threshold, so just the glowing
+	# plants, moss and the moon halo (by day it caught sky specks between leaves and flickered).
+	atmosphere.glow_enabled = glow > 0.01
+	atmosphere.glow_intensity = 0.85*glow
+	RenderingServer.global_shader_parameter_set("night_glow",glow)
 	motes.visible = glow > 0.0
 	mote_material.set_shader_parameter("intensity",glow)
 	var lunar_phase := clampf((clock-DAY)/(NIGHT-DAY),-0.04,1.04)
@@ -4045,8 +4228,8 @@ func update_light(clock := -1.0) -> void:
 		lunar_phase = minf(1.04,0.61 + clock/FIRST_DAWN*0.39)
 	var sun_dir := orbital_direction(solar_phase,1.14,0.0)
 	var moon_dir := orbital_direction(lunar_phase,0.73,0.58)
-	var horizon := Color("c4dcec").lerp(Color("f2a86a"),warm).lerp(Color("243754"),darkness).lerp(Color("4a5258").lerp(Color("141a22"),darkness),weather_dim*0.85)
-	var upper := Color("3576bd").lerp(Color("566098"),warm).lerp(Color("0a1530"),darkness).lerp(Color("39424a").lerp(Color("080c12"),darkness),weather_dim*0.85)
+	var horizon := Color("b4d4ee").lerp(Color("f2a86a"),warm).lerp(Color("243754"),darkness).lerp(Color("4a5258").lerp(Color("141a22"),darkness),weather_dim*0.85)
+	var upper := Color("2a6cc8").lerp(Color("566098"),warm).lerp(Color("0a1530"),darkness).lerp(Color("39424a").lerp(Color("080c12"),darkness),weather_dim*0.85)
 	sky_material.set_shader_parameter("upper", upper)
 	sky_material.set_shader_parameter("horizon", horizon)
 	sky_material.set_shader_parameter("cloud_color",Color("fbfcff").lerp(Color("ffc592"),warm).lerp(Color("2b3d5c"),darkness).lerp(Color("2c3238"),weather_dim*0.8))
@@ -4059,15 +4242,22 @@ func update_light(clock := -1.0) -> void:
 	var shade := canopy_shade
 	# v8: dark but readable nights (owner): a stronger moonlit-blue fill, so trunks, paths and silhouettes show
 	# without the flashlight; and less dimming under the canopy by day, where the sun's shadows already shade.
-	atmosphere.ambient_light_color = Color("cfdde6").lerp(Color("82a2e0"),darkness).lerp(Color("b4d4a8").lerp(Color("6f9cc4"),darkness),shade*0.5)
-	atmosphere.ambient_light_energy = lerpf(0.72-0.10*warm,1.0,darkness)*(1.0-lerpf(-0.22,-0.65,darkness)*shade)*(1.0-0.88*indoor)*(1.0-0.45*weather_dim)+flash*1.6*(1.0-indoor)
+	atmosphere.ambient_light_color = Color("cfdde6").lerp(Color("82a2e0"),darkness).lerp(Color("b4d4a8").lerp(Color("7381d4"),darkness),shade*0.5)  # v9: violet-blue under the canopy at night
+	atmosphere.ambient_light_energy = lerpf(0.5-0.06*warm,1.0,darkness)*(1.0-lerpf(-0.22,-0.65,darkness)*shade)*(1.0-0.88*indoor)*(1.0-0.45*weather_dim)+flash*1.6*(1.0-indoor)
+	# v9: most of the fill comes from the sky (blue above, green bounce below); the tint colour above takes
+	# over under the canopy and at night.
+	atmosphere.ambient_light_sky_contribution = lerpf(0.85,0.3,darkness)*(1.0-0.45*shade)
+	sky_material.set_shader_parameter("ground_bounce",Vector3(0.07,0.09,0.035)*sunlight*(1.0-0.6*weather_dim)+Vector3(0.008,0.01,0.018)*darkness)
 	# v8: the old build's haze (694412c): the horizon colour, a little thicker under the canopy and in marshes.
 	# Aerial perspective: distant land fades toward a deeper blue than the horizon, so far ridges keep their shape.
-	atmosphere.fog_light_color = horizon.lerp(upper,0.22*(1.0-warm)).lerp(Color("55745c").lerp(Color("2a4562"),darkness),shade*0.6)
+	atmosphere.fog_light_color = horizon.lerp(upper,0.4*(1.0-warm)).lerp(Color("55745c").lerp(Color("332f6e"),darkness),shade*0.6)  # v9: indigo night haze in the forest
 	atmosphere.fog_sun_scatter = 0.28*(1.0-darkness)*(1.0-weather_dim)
 	var marsh := swamp_weight(player.position)
 	atmosphere.fog_density = lerpf(0.0011,0.0062,darkness)+marsh*lerpf(0.0022,0.008,darkness)+shade*lerpf(0.0036,0.0075,darkness)+weather_dim*0.008+fog_extra
 	atmosphere.fog_height_density = darkness*0.12 + marsh*lerpf(0.24,0.4,darkness)
+	# v9: light shafts: a thin volumetric haze by day, thicker under the canopy and at low sun; very thin at night.
+	atmosphere.volumetric_fog_density = (0.006+0.022*shade+0.01*warm)*(1.0-0.75*darkness)*(1.0-0.5*indoor)
+	atmosphere.volumetric_fog_albedo = Color("e8eef0").lerp(Color("ffd9a8"),warm)
 	# Every water, terrain, rock and coral shader reads the sky and light from these globals.
 	RenderingServer.global_shader_parameter_set("sky_tint",horizon)
 	RenderingServer.global_shader_parameter_set("sky_zenith",upper)
@@ -4111,8 +4301,8 @@ func update_light(clock := -1.0) -> void:
 				var right:=lateral.normalized()
 				beam.basis=Basis(right,sun_dir,right.cross(sun_dir))
 	sun.look_at(-sun_dir)
-	sun.light_color = Color("fff3de").lerp(Color("f4a468"),warm)
-	sun.light_energy = sunlight*(1.2-warm*0.22)*(1.0-0.24*shade)*(1.0-0.7*weather_dim)
+	sun.light_color = Color("ffeccc").lerp(Color("ff9e58"),warm)  # v9: warmer sun against the cool sky fill
+	sun.light_energy = sunlight*(2.4-warm*0.5)*(1.0-0.24*shade)*(1.0-0.7*weather_dim)  # v9: was 1.2: shade was 60% of sunlight
 	sun.visible = sunlight > 0.012
 	moon.look_at(-moon_dir)
 	moon.light_color = moon_tint

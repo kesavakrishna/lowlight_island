@@ -16,13 +16,13 @@ const PRESET_NAMES := ["Low", "Medium", "High", "Ultra"]
 # specks on plants at night. FXAA instead.
 const PRESETS := {
 	"Low": {"msaa": 0, "scale": 0.77, "shadow": 2048, "shadow_reach": 70.0, "soft": 0, "lod": 2.0, "far": 90.0, "grass": 30.0, "plants": 0.65, "ssao": false, "ssil": false,
-		"ssr": 0, "sea_grid": 110, "ripple_res": 128, "caustics": false, "shafts": false},
-	"Medium": {"msaa": 0, "fxaa": true, "scale": 1.0, "shadow": 2048, "shadow_reach": 65.0, "soft": 1, "lod": 1.0, "far": 120.0, "grass": 40.0, "plants": 0.8, "ssao": false, "ssil": false,
-		"ssr": 10, "sea_grid": 170, "ripple_res": 256, "caustics": true, "shafts": true},
-	"High": {"msaa": 0, "fxaa": true, "scale": 1.0, "shadow": 4096, "shadow_reach": 140.0, "soft": 2, "lod": 1.0, "far": 170.0, "grass": 65.0, "ssao": true, "ssil": false,
-		"ssr": 20, "sea_grid": 220, "ripple_res": 256, "caustics": true, "shafts": true},
-	"Ultra": {"msaa": 0, "fxaa": true, "scale": 1.0, "shadow": 8192, "shadow_reach": 180.0, "soft": 3, "lod": 0.75, "far": 220.0, "grass": 85.0, "ssao": true, "ssil": true,
-		"ssr": 32, "sea_grid": 256, "ripple_res": 512, "caustics": true, "shafts": true},
+		"ssr": 0, "sea_grid": 110, "ripple_res": 128, "caustics": false, "shafts": false, "splits": 2, "fog_volume": 32},
+	"Medium": {"msaa": 0, "fxaa": true, "scale": 1.0, "shadow": 2048, "shadow_reach": 100.0, "soft": 1, "lod": 1.0, "far": 120.0, "grass": 40.0, "plants": 0.8, "ssao": false, "ssil": false,
+		"ssr": 10, "sea_grid": 170, "ripple_res": 256, "caustics": true, "shafts": true, "splits": 2, "fog_volume": 48},
+	"High": {"msaa": 0, "fxaa": true, "scale": 1.0, "shadow": 4096, "shadow_reach": 170.0, "soft": 2, "lod": 1.0, "far": 170.0, "grass": 65.0, "ssao": true, "ssil": false,
+		"ssr": 20, "sea_grid": 220, "ripple_res": 256, "caustics": true, "shafts": true, "splits": 4, "fog_volume": 64},
+	"Ultra": {"msaa": 0, "fxaa": true, "scale": 1.0, "shadow": 8192, "shadow_reach": 240.0, "soft": 3, "lod": 0.75, "far": 220.0, "grass": 85.0, "ssao": true, "ssil": true,
+		"ssr": 32, "sea_grid": 256, "ripple_res": 512, "caustics": true, "shafts": true, "splits": 4, "fog_volume": 96},
 }
 
 var g  # island.gd
@@ -82,6 +82,10 @@ func apply() -> void:
 		RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, RenderingServer.SHADOW_QUALITY_SOFT_HIGH][p.soft])
 	g.sun.directional_shadow_max_distance = p.shadow_reach
 	g.moon.directional_shadow_max_distance = p.shadow_reach*0.9
+	# v9: four shadow cascades on High and Ultra, two on Medium and Low (about 5 fps in the forest); the
+	# volumetric light shafts at a resolution per preset.
+	g.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if p.get("splits", 2) == 4 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	RenderingServer.environment_set_volumetric_fog_volume_size(p.get("fog_volume", 64), 64)
 	g.atmosphere.ssao_enabled = p.ssao
 	g.atmosphere.ssil_enabled = p.ssil
 	g.set_far_distance(p.far)  # world update: where trees hand over to the far forest

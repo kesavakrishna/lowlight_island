@@ -1,0 +1,69 @@
+shader_type spatial;
+render_mode cull_disabled, diffuse_burley, specular_disabled;
+// v9 (owner: painted leaf cut-outs, our own art): crowns whose leaves carry no leaf coordinates (the baked
+// canopy models: Leaning River Myrtle, Forked Rainforest Giant, Umbrella Fig, Shelfwood, Veil Banyan...)
+// are cut into many small leaves here. Each face is tiled with leaf-shaped cells (pointed ellipses, each
+// turned and shaded its own way, with a midrib); the gaps are cut away, so a crown and its outline read as
+// masses of small leaves instead of big flat triangles. Where the cells would shrink to a few pixels (far
+// away) the cut fades out and the face goes solid, so distant crowns don't shimmer.
+uniform float leaf_size = 0.2;  // metres across one leaf cell
+uniform float breeze = 0.03;
+
+varying vec3 obj_pos;
+varying vec3 obj_normal;
+
+vec2 hash2(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+void vertex() {
+	obj_pos = VERTEX;
+	obj_normal = NORMAL;
+	vec3 p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float swing = sin(TIME * 0.78 + p.x * 0.13 + p.z * 0.09);
+	float flutter = sin(TIME * 2.4 + p.z * 1.46 + p.y * 1.13);
+	VERTEX.xz += vec2(0.85, 0.32) * breeze * min(max(VERTEX.y - 2.0, 0.0), 6.0) * 0.2 * (swing + 0.08 * flutter);
+}
+
+void fragment() {
+	vec3 a = abs(normalize(obj_normal));
+	vec2 q = (a.x > a.y && a.x > a.z) ? obj_pos.zy : ((a.y > a.z) ? obj_pos.xz : obj_pos.xy);
+	q /= leaf_size;
+	vec2 cell = floor(q);
+	vec2 f = fract(q);
+	float best = 9.0;
+	float tone = 0.5;
+	vec2 at = vec2(0.0);
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			vec2 o = vec2(float(x), float(y));
+			vec2 h = hash2(cell + o);
+			vec2 centre = o + 0.2 + 0.6 * h;
+			float turn = h.x * 6.2831853;
+			vec2 d = f - centre;
+			vec2 local = vec2(cos(turn) * d.x + sin(turn) * d.y, -sin(turn) * d.x + cos(turn) * d.y);
+			float along = local.x / 0.8;
+			float taper = sqrt(max(1.0 - along * along, 0.0));
+			float shape = length(vec2(along, local.y / (0.42 * max(taper, 0.05))));
+			if (shape < best) {
+				best = shape;
+				tone = h.y;
+				at = local;
+			}
+		}
+	}
+	// The cut fades out where a cell is under about five or six pixels.
+	float px = length(fwidth(q));
+	float solid = smoothstep(0.08, 0.2, px);
+	ALPHA = max(1.0 - smoothstep(0.92, 1.0, best), solid);
+	ALPHA_SCISSOR_THRESHOLD = 0.5;
+	float midrib = 1.0 - smoothstep(0.0, 0.05, abs(at.y));
+	vec3 leaf = COLOR.rgb * (0.8 + 0.34 * tone) * (1.0 - 0.22 * best * best) * (1.0 + 0.12 * midrib);
+	ALBEDO = mix(leaf, COLOR.rgb * 0.95, solid);
+	ALBEDO = pow(max(ALBEDO, vec3(0.0)), vec3(2.2));  // colours authored for the Compatibility renderer (v8)
+	BACKLIGHT = COLOR.rgb * vec3(0.35, 0.42, 0.18);
+	ROUGHNESS = 0.8;
+	if (!FRONT_FACING) { NORMAL = -NORMAL; }
+}

@@ -13,3 +13,4 @@ capture-v5.txt
 # Review contact sheets (large; regenerate with world/capture_look.gd)
 world/review/look/
 world/review/tour/
+world/review/scenery/

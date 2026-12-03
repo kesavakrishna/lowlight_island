@@ -6,10 +6,10 @@ render_mode diffuse_burley, specular_disabled;
 // so neighbouring rocks line up; dark wet streaks below ledges; thin cracks; shaded crevices and a damp
 // foot; moss on whatever faces up. COLOR.r = crevice shading, COLOR.g = height above the rock's foot.
 
-uniform vec3 stone_light = vec3(0.68, 0.65, 0.56);
-uniform vec3 stone_mid = vec3(0.54, 0.52, 0.46);
-uniform vec3 stone_dark = vec3(0.38, 0.38, 0.35);
-uniform vec3 stone_warm = vec3(0.62, 0.51, 0.36);
+uniform vec3 stone_light = vec3(0.59, 0.57, 0.49);  // v9: darker under the stronger sun (were 0.68 0.65 0.56 etc.)
+uniform vec3 stone_mid = vec3(0.47, 0.45, 0.4);
+uniform vec3 stone_dark = vec3(0.33, 0.33, 0.3);
+uniform vec3 stone_warm = vec3(0.54, 0.44, 0.31);
 uniform vec3 moss_light = vec3(0.33, 0.42, 0.18);
 uniform vec3 moss_dark = vec3(0.15, 0.23, 0.10);
 uniform float moss_amount = 1.0;
@@ -65,7 +65,7 @@ void fragment() {
 	// Warm iron stains and cool lichen blotches.
 	stone = mix(stone, stone_warm, smoothstep(0.58, 0.82, noise2(side * vec2(0.16, 0.22) + 31.0)) * 0.55);
 	stone = mix(stone, stone * vec3(0.74, 0.82, 0.74), smoothstep(0.56, 0.74, noise2(side * 0.9 + 4.0)) * 0.55);
-	stone = mix(stone, vec3(0.74, 0.74, 0.66), smoothstep(0.68, 0.8, noise2(side * 1.4 + 19.0)) * 0.3);
+	stone = mix(stone, vec3(0.64, 0.64, 0.57), smoothstep(0.68, 0.8, noise2(side * 1.4 + 19.0)) * 0.3);
 	stone *= 0.9 + 0.2 * noise2(side * 2.3);
 	stone *= 1.0 + (noise2(side * 9.0) - 0.5) * 0.14 * near;
 	// Cracks: thin, broken, mostly upright.

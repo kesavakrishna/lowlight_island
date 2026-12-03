@@ -22,6 +22,15 @@ const WET_STONES := ["Thumbprint River Pebble","Quartz-Ribbon Skipping Stone","S
 const NURSEWOOD := ["Fallen Giant Log A","Fallen Giant Log B","Root Arch","Mossy Root Stump"]
 const NIGHT := ["Glow Tendril Plant","Glow Fan Bromeliad","Magenta Glow Fern","Giant Glow Mushroom A","Giant Glow Mushroom B"]
 
+# v9: [colour, night strength] per glowing surface.
+const NIGHT_COLOURS := {
+	"Giant Glow Mushroom A": {"Glow": [Color("c24bff"), 3.2], "Cap": [Color("5b1fa8"), 1.3], "Spots": [Color("3fe8ff"), 3.6]},
+	"Giant Glow Mushroom B": {"Glow": [Color("2bd6ff"), 3.2], "Cap": [Color("0e5d80"), 1.3], "Spots": [Color("ff4fd6"), 3.6]},
+	"Glow Fan Bromeliad": {"Glow": [Color("38b4ff"), 3.0]},
+	"Magenta Glow Fern": {"Glow": [Color("ff3ccf"), 3.0]},
+	"Glow Tendril Plant": {"Glow": [Color("3cffb1"), 3.0]},
+}
+
 func setup(game) -> void:
 	g=game
 	random.seed=g.world_seed ^ 728045
@@ -31,8 +40,17 @@ func setup(game) -> void:
 		for i in mesh.get_surface_count():
 			var mat=mesh.surface_get_material(i)
 			if mat is StandardMaterial3D and mat.emission_enabled:
+				# v9 (owner: Pandora-level nights): saturated glow colours, caps that glow too, and a night
+				# strength per surface (island.update_light). Every surface has emission switched on, most of
+				# them black: the plant's light colour is now its brightest glow, not its last surface (the
+				# mushrooms' was the black spots, so their glow lights were black).
+				var tint: Dictionary=NIGHT_COLOURS.get(kind,{})
+				if tint.has(mat.resource_name):
+					mat.emission=tint[mat.resource_name][0]
+					mat.set_meta("night_energy",tint[mat.resource_name][1])
 				g.glow_materials.append(mat)
-				colors[kind]=mat.emission
+				if mat.emission.get_luminance()>0.05 and (not colors.has(kind) or mat.emission.get_luminance()>colors[kind].get_luminance()):
+					colors[kind]=mat.emission
 	for kind in ["Giant Fan Palm A","Giant Fan Palm B"]:
 		var h:=10.0 if kind.ends_with("A") else 8.0
 		var lean:=.95 if kind.ends_with("A") else 2.5
@@ -263,9 +281,9 @@ func record_glow(kind:String,p:Vector3)->void:
 	cells[cell].append([p+Vector3.UP*.9,colors[kind]])
 
 func light_nearby(p:Vector3,night:float)->void:
-	while lamps.size()<6:
+	while lamps.size()<8:  # v9: more, brighter, wider glow lights (Pandora-level nights)
 		var lamp:=OmniLight3D.new()
-		lamp.omni_range=4.6
+		lamp.omni_range=6.5
 		g.add_child(lamp)
 		lamps.append(lamp)
 	var cell:=Vector2i(floori(p.x/12),floori(p.z/12))
@@ -281,4 +299,4 @@ func light_nearby(p:Vector3,night:float)->void:
 		if lamp.visible:
 			lamp.position=nearby[i][0]
 			lamp.light_color=nearby[i][1]
-			lamp.light_energy=.58*night*(1.0-smoothstep(9,15,p.distance_to(lamp.position)))
+			lamp.light_energy=1.5*night*(1.0-smoothstep(12,20,p.distance_to(lamp.position)))

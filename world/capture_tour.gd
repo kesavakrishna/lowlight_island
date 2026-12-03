@@ -145,6 +145,15 @@ func run() -> void:
 					views["Trail"] = [eye(p), eye(q, 0.3), DAY_TIME]
 					break
 			if views.has("Trail"): break
+	# v9: a giant tree (world/giants.gd), from 24 m, looking up into its limbs.
+	for s in g.giants.sites:
+		var base: Vector3 = s[0].origin
+		for k in range(12):
+			var p := base+Vector3(cos(k*TAU/12.0), 0, sin(k*TAU/12.0))*24.0
+			if dry_land(p) and g.tree_clearance(p, 1.0):
+				views["Giant"] = [eye(p), base+Vector3.UP*9.0, DAY_TIME]
+				break
+		if views.has("Giant"): break
 	var plain := spot_in(0)
 	if plain != Vector3.INF:
 		views["Dusk plain"] = [eye(plain), eye(plain+Vector3(70, 0, 20), 2.0), DUSK_TIME]

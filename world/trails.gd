@@ -11,6 +11,7 @@ var g
 var mask := Image.create(SIZE, SIZE, false, Image.FORMAT_R8)
 var built := false
 var length := 0.0
+var lines: Array = []  # v9: each trail's smoothed centre line (night_glow.gd lines them with glowing plants)
 
 func build(game) -> void:
 	g = game
@@ -102,6 +103,7 @@ func paint(line: PackedVector2Array) -> void:
 	for turn in range(4):  # round off the grid's corners
 		for k in range(1, line.size()-1):
 			line[k] = line[k]*0.5+(line[k-1]+line[k+1])*0.25
+	lines.append(line)
 	var wobble := FastNoiseLite.new()
 	wobble.seed = int(g.world_seed)+5077
 	wobble.frequency = 0.09

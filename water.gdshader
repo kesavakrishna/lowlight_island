@@ -110,7 +110,7 @@ void fragment() {
 		vec3 inside = scatter_color.rgb * 0.7;
 		vec3 col = mix(inside, sky, window);
 		col += sun_light.rgb * pow(max(dot(-bounce, sun_dir), 0.0), 120.0) * 0.6 * window;
-		col += vec3(0.25, 0.85, 0.95) * abs(ripple) * plankton_glow * night_amount * 3.0 * (body == 0 ? 1.0 : 0.15);
+		col += vec3(0.25, 0.85, 0.95) * abs(ripple) * plankton_glow * night_amount * 3.0 * (body == 0 ? 1.0 : 0.04);
 		ALBEDO = col;
 		ALPHA = 1.0;
 	} else {
@@ -171,7 +171,7 @@ void fragment() {
 		float glint = pow(max(dot(bounce, sun_dir), 0.0), 900.0) * 7.0 + pow(max(dot(bounce, sun_dir), 0.0), 120.0) * 0.35;
 		glint *= smoothstep(-0.02, 0.08, sun_dir.y);
 		col += sun_light.rgb * glint * (0.35 + fresnel);
-		float moon_path = pow(max(dot(bounce, moon_dir), 0.0), 260.0) * 3.0 * night_amount * smoothstep(0.0, 0.1, moon_dir.y);
+		float moon_path = pow(max(dot(bounce, moon_dir), 0.0), 260.0) * 1.5 * night_amount * smoothstep(0.0, 0.1, moon_dir.y);
 		col += vec3(0.55, 0.7, 0.95) * moon_path;
 
 		// Foam: where the water is thin over the bed (shores), on breaking crests (shallows, the reef),
@@ -180,14 +180,27 @@ void fragment() {
 		float shore = 1.0 - smoothstep(0.02, body == 0 ? 0.5 : (body == 3 ? 0.24 : 0.11), thickness);
 		float lace = texture(detail_map, p * 0.31 + vec2(water_time * 0.05, -water_time * 0.03)).r;
 		float foam = shore * smoothstep(0.35, 0.75, lace + 0.25 * sin(water_time * 1.7 + p.x * 0.9 + p.y * 0.7));
-		foam *= body == 0 ? 1.0 : (body == 3 ? 0.6 : 0.28);
+		foam *= body == 0 ? 1.0 : 0.0;  // v9: no white rim round fresh water (streams churn white where they drop, below)
 		if (body == 0) {
 			float breaking = smoothstep(0.55, 1.0, crest) * (reef * 0.9 + (1.0 - smoothstep(1.0, 3.5, thickness)) * 0.6) * exposure;
 			foam = max(foam, breaking * smoothstep(0.3, 0.7, lace));
+			// v9: surf. Each wave runs up the beach and draws back: a band of lacy foam whose reach breathes
+			// with a slow surge, brightest at its leading edge, broken by the lace so it never reads as a stripe.
+			// Measured as the water's vertical depth (the view-ray thickness grows at grazing angles).
+			float vdepth = thickness * max(view_dir.y, 0.03);
+			float surge = 0.5 + 0.5 * sin(water_time * 0.62 + dot(p, vec2(0.031, 0.022)) + lace * 0.8);
+			float front = 0.025 + 0.2 * surge * (0.5 + 0.5 * exposure);
+			float wash = 1.0 - smoothstep(front * 0.5, front, vdepth);
+			float lip = 1.0 - smoothstep(0.0, 0.015 + 0.02 * surge, abs(vdepth - front * 0.85));
+			float fizz = texture(detail_map, p * 0.9 + vec2(-water_time * 0.03, water_time * 0.05)).r;
+			foam = max(foam, (wash * 0.45 * smoothstep(0.3, 0.65, fizz) + lip * smoothstep(0.25, 0.6, lace)) * (1.0 - night_amount * 0.3));
 		}
 		if (body == 3) {
-			float streaks = texture(detail_map, vec2(dot(q, vec2(0.21, 0.13)), dot(q, vec2(-0.13, 0.21)) * 3.0)).r;
-			foam = max(foam, COLOR.g * smoothstep(0.42, 0.7, streaks));
+			// v9: white water churns in soft, drifting clouds of bubbles (hard-thresholded streaks read as a
+			// black-and-white print).
+			float churn = texture(detail_map, q * 0.21 + vec2(water_time * 0.035, 0.0)).r * 0.55
+				+ texture(detail_map, q.yx * 0.47 - vec2(0.0, water_time * 0.06)).r * 0.45;
+			foam = max(foam, COLOR.g * smoothstep(0.2, 0.75, churn + COLOR.g * 0.2) * 0.9);
 		}
 		foam = max(foam, smoothstep(0.05, 0.25, abs(ripple)) * 0.6);
 		vec3 foam_color = vec3(0.9, 0.95, 0.96) * mix(1.0, 0.16, night_amount);
@@ -195,7 +208,12 @@ void fragment() {
 		// Plankton: moving water glows blue-green at night, bright enough to bloom.
 		// Moving water glows most: ripples, wakes and breaking crests; the still shore line only a little.
 		float stir = clamp(foam * 0.4 + abs(ripple) * 4.0, 0.0, 1.5);
-		col += vec3(0.18, 0.95, 0.88) * stir * plankton_glow * night_amount * 2.4 * (body == 0 ? 1.0 : 0.15);  // world update: plankton is a sea thing; fresh water barely glows
+		col += vec3(0.18, 0.95, 0.88) * stir * plankton_glow * night_amount * 2.4 * (body == 0 ? 1.0 : 0.04);  // world update: plankton is a sea thing; fresh water barely glows
+		// v9: fresh water thins to nothing at its edge (the bed and damp bank show through), so the shore has
+		// no hard line where the sheet meets the ground.
+		if (body != 0) {
+			col = mix(floor_color, col, smoothstep(0.0, 0.07, thickness * max(view_dir.y, 0.03)));
+		}
 
 		// A falling sheet (cascades and the waterfall lip) shows streaks instead of the flat surface.
 		vec3 face = normalize(cross(dFdx(world_pos), dFdy(world_pos)));
@@ -203,13 +221,15 @@ void fragment() {
 		// Streaks run down the fall: laid out across the face's own width, so they never turn into diagonals.
 		vec2 level = length(face.xz) > 0.05 ? normalize(face.xz) : vec2(1.0, 0.0);
 		float wide = dot(world_pos.xz, vec2(-level.y, level.x));
-		float streak = texture(detail_map, vec2(wide * 0.21, world_pos.y * 0.07 + water_time * 0.46)).r;
-		// v8: falling water is strands of white over green-blue, not one pale slab, and it thins to nothing
-		// where it barely covers the rock, which softens the jagged edge of the sheet.
-		float strand = texture(detail_map, vec2(wide * 0.57 + 0.31, world_pos.y * 0.13 + water_time * 0.9)).r;
-		float white = smoothstep(0.42, 0.68, streak * 0.55 + strand * 0.45);
+		// v9: tumbling water: short, rounded churn sliding down (long streaks read as a glass ramp), and on a
+		// stream it starts on gentler slopes too, so a steep reach reads as rapids, not a tilted slab.
+		float tumble = texture(detail_map, vec2(wide * 0.33, world_pos.y * 0.31 + water_time * 0.7)).r * 0.6
+			+ texture(detail_map, vec2(wide * 0.8 + 0.31, world_pos.y * 0.55 + water_time * 1.1)).r * 0.4;
+		// v8: white over green-blue, thinning to nothing where it barely covers the rock (softens the edge).
+		float white = smoothstep(0.36, 0.64, tumble);
+		float rapids = body == 3 ? max(cascade, (1.0 - smoothstep(0.86, 0.985, abs(face.y))) * 0.9) : cascade;
 		vec3 falling = mix(vec3(0.13, 0.27, 0.27) + sky_zenith.rgb * 0.12, vec3(0.80, 0.87, 0.88), white) * mix(1.0, 0.32, night_amount);
-		col = mix(col, mix(floor_color, falling, smoothstep(0.02, 0.55, thickness) * (0.75 + 0.25 * white)), cascade);
+		col = mix(col, mix(floor_color, falling, smoothstep(0.02, 0.45, thickness) * (0.7 + 0.3 * white)), rapids);
 		ALBEDO = col;
 		ALPHA = 1.0;
 	}

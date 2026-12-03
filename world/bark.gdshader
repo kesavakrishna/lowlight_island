@@ -66,6 +66,12 @@ void fragment() {
 	float moss = smoothstep(0.35, 0.8, up + (ragged - 0.5) * 0.9);
 	float side = smoothstep(-0.2, 0.7, dot(vec2(n.x, n.z), vec2(0.8, -0.6)));
 	moss = max(moss, side * (1.0 - smoothstep(1.0, 7.0 + own * 6.0, local.y)) * smoothstep(0.46, 0.66, ragged) * 0.8);
+	// v9 (owner: heavy overgrowth in the forest): moss higher up the wet side, wrapping the lower trunk all
+	// round in ragged patches, and in streaks running up the bark where water runs down.
+	moss = max(moss, side * (1.0 - smoothstep(6.0, 12.0 + own * 12.0, local.y)) * smoothstep(0.38, 0.58, ragged));
+	moss = max(moss, (1.0 - smoothstep(1.5, 4.0 + own * 3.0, local.y)) * smoothstep(0.32, 0.5, ragged));
+	float streak = noise2(vec2((local.x + local.z) * 3.4 + own * 20.0, local.y * 0.25));
+	moss = max(moss, smoothstep(0.62, 0.74, streak) * (1.0 - smoothstep(4.0, 16.0, local.y)) * 0.85);
 	vec3 green = mix(vec3(0.13, 0.20, 0.07), vec3(0.30, 0.39, 0.15), noise2(vec2(world.x + world.y, world.z - world.y) * 3.1));
 	ALBEDO = mix(bark, green, moss * 0.9);
 	ALBEDO = pow(max(ALBEDO, vec3(0.0)), vec3(2.2));  // v8: colours authored for the Compatibility renderer

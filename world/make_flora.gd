@@ -10,7 +10,7 @@ extends SceneTree
 
 const TREES := ["Moss Titan", "Cloud Crown A", "Cloud Crown B", "Terrace Tree", "Bonsai Cedar", "Shelf Giant",
 	"Sky Palm", "Fan Palm", "Spinefrond", "Stilt Mangrove", "Strangler Fig", "Tall Tree Fern", "Rough Tree Fern",
-	"Golden Bamboo", "Black Bamboo", "Arch Root"]
+	"Golden Bamboo", "Black Bamboo", "Arch Root", "Great Limb Giant", "Banyan Arch", "Leaning Giant"]
 const PLANTS := ["Split Leaf", "Giant Elephant Ear", "Nest Fern", "Lace Fern", "Tall Sword Fern", "Tiger Leaf",
 	"Pink Plume Grass", "Violet Spike", "Cup Bromeliad", "Lobster Claw", "Moss Mound", "Creeping Carpet",
 	"Mossy Stump", "Bracket Mushrooms", "Pitcher Plant", "Reed Clump", "Water Fern", "Shallows Anemone",
@@ -21,6 +21,10 @@ var surfaces := {}       # name -> Surf
 var distant := false     # building the coarse far version
 var skeleton := {}
 var materials := {}
+var leaf_row := 2  # v9: which row of flora/leaf_atlas.res the crown's sprays use (0 broad, 1 narrow, 2 small, 3 fern)
+const LEAF_ROWS := {"Moss Titan": 0, "Cloud Crown A": 2, "Cloud Crown B": 0, "Terrace Tree": 2, "Bonsai Cedar": 1,
+	"Shelf Giant": 0, "Stilt Mangrove": 1, "Strangler Fig": 0, "Bank Shrub": 2, "Great Limb Giant": 0, "Banyan Arch": 2,
+	"Leaning Giant": 1}
 
 class Surf:
 	var v := PackedVector3Array()
@@ -45,6 +49,7 @@ func _initialize() -> void:
 		for far in [false, true]:
 			distant = far
 			rng.seed = hash(name)
+			leaf_row = LEAF_ROWS.get(name, 2)
 			surfaces.clear()
 			skeleton = {"height": 0.0, "trunk": [], "trunkRadii": [], "branches": []}
 			call("tree_"+name.to_snake_case())
@@ -57,6 +62,7 @@ func _initialize() -> void:
 	for name in PLANTS:
 		distant = false
 		rng.seed = hash(name)
+		leaf_row = LEAF_ROWS.get(name, 2)
 		surfaces.clear()
 		call("plant_"+name.to_snake_case())
 		save(name, false)
@@ -78,6 +84,20 @@ func make_materials() -> void:
 			m.uv1_scale = Vector3(0.8, 0.8, 0.8)
 			m.albedo_color = Color(1.25, 1.35, 1.0)
 		materials[name] = m
+	# v9 (owner: painted leaf cut-outs): crown sprays are crossed cards showing flora/leaf_atlas.res (our own
+	# drawn sprays, world/make_leaf_atlas.gd), cut out, lit through from behind, tinted by vertex colour.
+	var spray := StandardMaterial3D.new()
+	spray.resource_name = "Spray"
+	spray.vertex_color_use_as_albedo = true
+	spray.albedo_texture = load("res://flora/leaf_atlas.res")
+	spray.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	spray.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	spray.alpha_scissor_threshold = 0.5
+	spray.cull_mode = BaseMaterial3D.CULL_DISABLED
+	spray.roughness = 0.8
+	spray.backlight_enabled = true
+	spray.backlight = Color(0.42, 0.5, 0.2)
+	materials["Spray"] = spray
 
 func surf(name: String) -> Surf:
 	if not surfaces.has(name):
@@ -86,7 +106,7 @@ func surf(name: String) -> Surf:
 
 func save(name: String, tree: bool) -> void:
 	var mesh := ArrayMesh.new()
-	var order: Array = ["Wood", "Culm", "Moss", "Foliage", "Shelf", "Cap", "Petals"]
+	var order: Array = ["Wood", "Culm", "Moss", "Foliage", "Spray", "Shelf", "Cap", "Petals"]
 	var first := "Culm" if surfaces.has("Culm") and not surfaces.has("Wood") else "Wood"
 	order.erase(first)
 	order.push_front(first)
@@ -112,6 +132,8 @@ func save(name: String, tree: bool) -> void:
 		mesh.surface_set_material(mesh.get_surface_count()-1, materials[key])
 		mesh.surface_set_name(mesh.get_surface_count()-1, key)
 	mesh.resource_name = name
+	if surfaces.has("Spray"):
+		mesh.set_meta("leaf_card_weight", 5.5)  # v9: a card stands for ~11 modelled leaves (island.leaf_cover counts vertices)
 	ResourceSaver.save(mesh, "res://flora/%s.res" % name)
 
 # ---- building blocks ----------------------------------------------------------------------------------
@@ -189,28 +211,28 @@ func leaf(base: Vector3, dir: Vector3, length: float, width: float, droop: float
 			s.tri(rows[k][u], rows[k+1][u], rows[k+1][u+1])
 			s.tri(rows[k][u], rows[k+1][u+1], rows[k][u+1])
 
-# The leafy twig of a spray. Its own draws (from `pick`), so crowns keep the shape they had.
+# The leafy twig of a spray. v9 (owner: painted leaf cut-outs): two crossed cards carrying one of the drawn
+# sprays in flora/leaf_atlas.res (its row is the species' leaf shape, the column picked from `pick`), in
+# place of eleven modelled leaves. The twig enters at the card's base; it is darker there and brighter at
+# the tip; the crown's soft normal keeps each clump shading as one rounded mass. Far models: one card.
 func sprig(s: Surf, base: Vector3, dir: Vector3, side: Vector3, normal: Vector3, length: float, droop: float, color: Color, pick: float) -> void:
-	var own := RandomNumberGenerator.new()
-	own.seed = int(pick*1000003.0)
-	var count := 4 if distant else 11
-	for i in range(count):
-		var last := i == count-1
-		var t := 0.78 if last else 0.04+0.76*float(i)/(count-1)
-		var turn := 1.0 if i%2 == 0 else -1.0
-		var root := base+dir*length*t-Vector3.UP*droop*length*t*t
-		var out: Vector3 = dir if last else (dir*own.randf_range(0.35, 0.75)+side*turn*own.randf_range(0.65, 1.0)+normal*own.randf_range(-0.4, 0.35)).normalized()
-		var l := length*(0.64 if distant else 0.45)*own.randf_range(0.78, 1.15)*(1.0-0.2*t)
-		var across := out.cross(normal).normalized()*l*(0.34 if distant else 0.28)
-		var fold := normal*l*0.07
-		var tone := color.lightened(own.randf_range(-0.07, 0.09))
-		var tip := root+out*l-Vector3.UP*l*0.12
-		var stalk := s.add(root, normal, Color(tone.r*0.78, tone.g*0.78, tone.b*0.78), Vector2(0.5, 0), Vector2(pick, 0.5))
-		var left := s.add(root+out*l*0.42-across+fold, normal, tone, Vector2(0.0, 0.45), Vector2(pick, 0.5))
-		var end := s.add(tip, normal, Color(tone.r*1.16, tone.g*1.16, tone.b*1.08), Vector2(0.5, 1), Vector2(pick, 0.5))
-		var right := s.add(root+out*l*0.42+across+fold, normal, Color(tone.r*0.9, tone.g*0.9, tone.b*0.9), Vector2(1.0, 0.45), Vector2(pick, 0.5))
-		s.tri(stalk, left, end)
-		s.tri(stalk, end, right)
+	var cards := surf("Spray")
+	var col := int(pick*4.0)%4
+	var u0 := col*0.25
+	var v0 := leaf_row*0.25
+	var reach := length*1.15
+	var tip := base+dir*reach-Vector3.UP*droop*reach*0.35
+	var half := reach*0.5
+	var planes: Array = [side] if distant else [side, dir.cross(side).normalized()]
+	for across: Vector3 in planes:
+		var dark := Color(color.r*0.8, color.g*0.8, color.b*0.8)
+		var light := Color(color.r*1.12, color.g*1.12, color.b*1.05)
+		var a := cards.add(base-across*half, normal, dark, Vector2(u0, v0+0.25))
+		var b := cards.add(base+across*half, normal, dark, Vector2(u0+0.25, v0+0.25))
+		var c := cards.add(tip+across*half, normal, light, Vector2(u0+0.25, v0))
+		var d := cards.add(tip-across*half, normal, light, Vector2(u0, v0))
+		cards.tri(a, b, c)
+		cards.tri(a, c, d)
 
 # A spray of leaves round a point: count leaves pointing outward and a little up, for crowns.
 func cluster(center: Vector3, radius: float, count: int, size: float, color: Color, flat := 0.0) -> void:
@@ -788,3 +810,80 @@ func plant_star_lily() -> void:
 	for k in range(8):
 		var a := TAU*k/8.0
 		leaf(top, Vector3(cos(a), 0.5, sin(a)).normalized(), 0.18, 0.07, 0.1, Color(0.95, 0.85, 0.95).lerp(Color(0.8, 0.4, 0.8), float(k%2)), "Petals")
+
+# ---- v9 giants (owner: new giant forms that frame the view) ------------------------------------------
+# A great limb: thick and nearly level, rising a little and drooping at the end, with moss along its top,
+# leafy clusters on its outer half and curtains of aerial roots hanging from it. Five points (the skeleton
+# format), recorded for collision.
+func great_limb(start: Vector3, dir: Vector3, length: float, radius: float, h: float, leaves: Color, curtains: int) -> Array:
+	var pts: Array = []
+	var radii: Array = []
+	for k in range(5):
+		var t := k/4.0
+		pts.append(start+dir*length*t+Vector3.UP*length*(0.12*t-0.16*t*t))
+		radii.append(radius*(1.0-0.7*t))
+	tube("Wood", pts, radii, 9, BARK)
+	moss_on(pts, radii, 0.0, 0.85, 0.05)
+	record_branch(pts, radius, h)
+	for k in range(4):
+		var t := rng.randf_range(0.45, 1.0)
+		cluster(along_path(pts, t)+Vector3.UP*0.6, 3.2, 30, 0.62, leaves)
+	for k in range(curtains):
+		curtain(along_path(pts, rng.randf_range(0.3, 0.9)), rng.randf_range(4.0, 8.0), 6, MOSS)
+	return pts
+
+# Great Limb Giant: a broad trunk with five or six massive limbs spreading almost level from 9-14 m, so its
+# crown roofs a wide clearing; buttresses and moss at the foot.
+func tree_great_limb_giant() -> void:
+	var h := 34.0
+	var t: Array = trunk(h, 2.4, 0.8, Vector3(0.03, 0, 0.02), BARK, 0.55, 14)
+	buttresses(8, 6.0, 6.5, 2.4, BARK)
+	moss_on(t[0], t[1], 0.0, 0.6, 0.07)
+	var count := rng.randi_range(5, 6)
+	for k in range(count):
+		var a := TAU*k/count+rng.randf_range(-0.25, 0.25)
+		var y := rng.randf_range(9.0, 14.0)
+		great_limb(along(t[0], y), Vector3(cos(a), 0.08, sin(a)).normalized(), rng.randf_range(15.0, 21.0), 0.95, h, GREEN, 2)
+	for k in range(5):
+		var a := rng.randf()*TAU
+		var pts := limb(along(t[0], h*rng.randf_range(0.7, 0.9)), Vector3(cos(a), 0.4, sin(a)).normalized(), rng.randf_range(7, 10), 0.5, BARK, GREEN, 5, 2.8, 0.62, 0.2)
+		record_branch(pts, 0.5, h)
+	cluster(Vector3(0, h, 0), 6.5, 80, 0.62, GREEN)
+
+# Banyan Arch: a trunk with long limbs whose prop roots drop to the ground, standing as arches round it.
+func tree_banyan_arch() -> void:
+	var h := 26.0
+	var t: Array = trunk(h, 1.9, 0.7, Vector3(-0.02, 0, 0.04), BARK.lightened(0.04), 0.4, 12)
+	moss_on(t[0], t[1], 0.0, 0.5, 0.05)
+	var count := rng.randi_range(6, 8)
+	for k in range(count):
+		var a := TAU*k/count+rng.randf_range(-0.2, 0.2)
+		var y := rng.randf_range(8.0, 13.0)
+		var pts := great_limb(along(t[0], y), Vector3(cos(a), 0.05, sin(a)).normalized(), rng.randf_range(10.0, 15.0), 0.7, h, GREEN, 1)
+		# Two prop roots from each limb down to the ground: thick at the foot, a slight bow.
+		for j in range(2):
+			var top: Vector3 = along_path(pts, rng.randf_range(0.45, 0.9))
+			var foot := Vector3(top.x+rng.randf_range(-0.6, 0.6), -0.3, top.z+rng.randf_range(-0.6, 0.6))
+			var bow := Vector3(rng.randf_range(-0.6, 0.6), 0, rng.randf_range(-0.6, 0.6))
+			var root: Array = []
+			for i in range(5):
+				var s := i/4.0
+				root.append(top.lerp(foot, s)+bow*sin(PI*s))
+			tube("Wood", root, [0.16, 0.2, 0.24, 0.3, 0.42], 7, BARK.darkened(0.05))
+			moss_on(root, [0.16, 0.2, 0.24, 0.3, 0.42], 0.55, 1.0, 0.04)
+			record_branch([root[4], root[3], root[2], root[1], root[0]], 0.42, h)
+	cluster(Vector3(0, h, 0), 7.0, 90, 0.5, GREEN.lightened(0.05))
+
+# Leaning Giant: a big trunk leaning well over, with one long low limb reaching out across the ground.
+func tree_leaning_giant() -> void:
+	var h := 30.0
+	var t: Array = trunk(h, 2.0, 0.7, Vector3(0.32, 0, 0.08), BARK, 0.5, 14)
+	buttresses(6, 5.0, 5.0, 2.0, BARK)
+	moss_on(t[0], t[1], 0.0, 0.85, 0.07)
+	great_limb(along(t[0], 7.0), Vector3(-0.95, 0.02, 0.3).normalized(), 18.0, 0.85, h, GREEN, 3)
+	for k in range(7):
+		var a := rng.randf()*TAU
+		var pts := limb(along(t[0], h*rng.randf_range(0.55, 0.9)), Vector3(cos(a), 0.25, sin(a)).normalized(), rng.randf_range(8, 12), 0.5, BARK, GREEN, 5, 2.8, 0.55, 0.15)
+		record_branch(pts, 0.5, h)
+		curtain(pts[3], rng.randf_range(3.0, 6.0), 4, MOSS)
+	cluster(along(t[0], h)+Vector3.UP*1.0, 6.0, 70, 0.55, GREEN)

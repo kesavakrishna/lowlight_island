@@ -49,6 +49,10 @@ cloud_light={
 "type": "float",
 "value": 1.0
 }
+night_glow={
+"type": "float",
+"value": 0.0
+}
 night_amount={
 "type": "float",
 "value": 0.0

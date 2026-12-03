@@ -26,6 +26,9 @@ func setup(game) -> void:
 	material.shader = preload("res://world/limestone.gdshader")
 	model_material.shader = material.shader
 	model_material.set_shader_parameter("from_model", true)
+	# v9 (owner: heavy overgrowth): thicker moss on boulders, towers and cliff tops (pebbles stay mostly bare).
+	material.set_shader_parameter("moss_amount", 1.6)
+	model_material.set_shader_parameter("moss_amount", 1.6)
 	pebble_material.shader = material.shader
 	pebble_material.set_shader_parameter("moss_amount", 0.15)
 	for i in range(6):
@@ -347,6 +350,28 @@ func dress_water() -> void:
 					add_cobble(c, rng.randf_range(0.14, 0.4))
 			elif rng.randf() < 0.55:
 				add_boulder(q, rng.randf_range(0.8, 2.6), true)
+	# v9: wherever a stream steps down a metre or more between neighbouring cells (a cascade without a
+	# waterfall curtain), boulders break the falling water. Drawn from their own seed, and the shared rng is
+	# put back afterwards, so nothing placed later changes.
+	var saved := rng.state
+	rng.seed = int(g.world_seed)+5153
+	var gen = g.gen
+	var n: int = gen.N
+	for i in range(n+1, n*n-n-1):
+		if gen.water_kind[i] != gen.RIVER:
+			continue
+		for o in [1, n]:
+			var j: int = i+o
+			if gen.water_kind[j] == 0 or absf(gen.water_level[i]-gen.water_level[j]) < 1.0 or rng.randf() > 0.7:
+				continue
+			var a: Vector2 = gen.cell_pos(i%n, i/n)
+			var b: Vector2 = gen.cell_pos(j%n, j/n)
+			var q := Vector3(lerpf(a.x, b.x, 0.5)+rng.randf_range(-1.6, 1.6), 0, lerpf(a.y, b.y, 0.5)+rng.randf_range(-1.6, 1.6))
+			if keep_open(q) or near_fall(q, 2.0):
+				continue
+			q.y = g.ground_surface_height(q)
+			add_boulder(q, rng.randf_range(0.6, 1.25), true)
+	rng.state = saved
 
 # ---- Cliff walls ----
 # Wherever the terrain is steep enough to be cliff, a shell of layered limestone follows it: the ground

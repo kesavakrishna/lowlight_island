@@ -353,7 +353,8 @@ func build_height() -> void:
 			var p := cell_pos(x, z)
 			var c := coast[i]
 			if c <= 0.0:
-				height[i] = maxf(-1.6+c*0.11-0.0004*c*c, -32.0)  # the shelf drops away offshore
+				# The shelf drops away offshore; v9: gently for the first 20 m, where the waves break and run up.
+				height[i] = maxf(lerpf(-1.3+c*0.06, -1.6+c*0.11-0.0004*c*c, smoothstep(0.0, 20.0, -c)), -32.0)
 				continue
 			var base := 0.6+minf(c*0.035, 5.0)
 			var wg := weights[GRASS][i]
@@ -377,7 +378,10 @@ func build_height() -> void:
 			# The land meets the sea gently: never more than a slope of 1 in 12 in the first 40 m.
 			# ... except under the highlands, where the land drops to the sea in cliffs (owner, round 3).
 			var cliff := smoothstep(0.35, 0.7, wh)
-			h = minf(h, 0.3+c*lerpf(0.09, 1.6, cliff)+maxf(c-40.0, 0.0)*0.6)
+			# v9: the shore starts at the sea's level (it started 1.5 m above it, a step down into the water at
+			# every beach, so waves had no slope to run up) and rejoins the old profile 25 m inland.
+			var shore := lerpf(SEA+0.08, 0.3, smoothstep(0.0, 25.0, c)*(1.0-cliff)+cliff)
+			h = minf(h, shore+c*lerpf(0.09, 1.6, cliff)+maxf(c-40.0, 0.0)*0.6)
 			height[i] = h
 	# Flatten the crash site (the expedition starts at the origin).
 	for z in range(N):
@@ -1144,29 +1148,89 @@ func crash_pad() -> void:
 				water_kind[i] = NONE
 				water_level[i] = -100.0
 
-# Banks (speed-pass fix): a dry cell beside fresh water stands at least 0.25 m above it, so the shoreline is
-# where the water meets the rising ground, not the square edge of the 4 m water cells (they showed as
-# stepped, blocky edges on flat ground at the water's level).
+# Banks (speed-pass fix): a dry cell beside fresh water stands above it, so the shoreline is where the water
+# meets the rising ground, not the square edge of the 4 m water cells.
 func raise_banks() -> void:
-	var lifted := PackedFloat32Array(height)
-	# v8: an embankment, not a one-cell spike: full height on the four straight neighbours (as before), then
-	# falling 1 m per cell out to 3 cells, so banks slope away (the "tent" ridges beside falls and pools).
+	# v9 (owner: no sharp-edged banks): the shoreline is where the ground crosses the water level between a
+	# wet and a dry node, so it used to follow the 4 m grid (straight runs and stair steps, and a 0.25 m lip
+	# on the first dry ring). Now both sides of every shore follow one smooth signed distance: the water mask
+	# blurred over two cells and wandered by noise. Wet margins shelve up towards it, dry ground rises
+	# gently away from it, so the waterline is a smooth curve and banks are low and rounded.
 	var reach := 3
+	var level := PackedFloat32Array()  # the water level each node belongs to (its own, or the highest within 3 cells)
+	level.resize(N*N)
+	level.fill(-100.0)
+	var dist := PackedFloat32Array()  # metres to the nearest wet node (within 3 cells)
+	dist.resize(N*N)
+	dist.fill(99.0)
+	var wet := PackedFloat32Array()
+	wet.resize(N*N)
 	for z in range(reach, N-reach):
 		for x in range(reach, N-reach):
 			var w := z*N+x
 			if water_kind[w] == NONE:
 				continue
-			var top := water_level[w]+0.25
+			wet[w] = 1.0
 			for dz in range(-reach, reach+1):
 				for dx in range(-reach, reach+1):
 					var j := w+dz*N+dx
-					if water_kind[j] != NONE or coast[j] <= 2.0:
+					if water_kind[j] != NONE:
 						continue
-					var d := sqrt(float(dx*dx+dz*dz))
-					var target := top-maxf(d-1.0, 0.0)*1.0
-					if lifted[j] < target:
-						lifted[j] = target
+					level[j] = maxf(level[j], water_level[w])
+					dist[j] = minf(dist[j], sqrt(float(dx*dx+dz*dz))*CELL)
+	var taps := [1.0/16.0, 4.0/16.0, 6.0/16.0, 4.0/16.0, 1.0/16.0]
+	var across := PackedFloat32Array(wet)
+	for z in range(N):
+		for x in range(2, N-2):
+			var s := 0.0
+			for k in range(5):
+				s += wet[z*N+x+k-2]*taps[k]
+			across[z*N+x] = s
+	var blurred := PackedFloat32Array(across)
+	for z in range(2, N-2):
+		for x in range(N):
+			var s := 0.0
+			for k in range(5):
+				s += across[(z+k-2)*N+x]*taps[k]
+			blurred[z*N+x] = s
+	var wander := FastNoiseLite.new()  # its own seed, no draw from rng: nothing generated later shifts
+	wander.seed = seed_value+4409
+	wander.frequency = 0.045
+	wander.fractal_octaves = 2
+	var lifted := PackedFloat32Array(height)
+	for z in range(reach, N-reach):
+		for x in range(reach, N-reach):
+			var i := z*N+x
+			if coast[i] <= 2.0:
+				continue
+			var own := water_kind[i] != NONE
+			var l: float = water_level[i] if own else level[i]
+			if l < -99.0:
+				continue
+			var p := cell_pos(x, z)
+			# Metres from the smoothed shoreline, positive on land (the blur reaches two cells; beyond it,
+			# the plain distance to the water).
+			var sd := (0.5-blurred[i]-wander.get_noise_2d(p.x, p.y)*0.2)*10.0
+			if not own:
+				sd = maxf(sd, dist[i]-2.0)  # continuous where the blur runs out (a jump there left a step)
+			if not own:
+				# A low bank: just above the water at the shore, rising 6 cm per metre, then the embankment's
+				# back falls 25 cm per metre to the ground beyond (was a 0.25 m step, falling 1 m per cell).
+				var target := l+0.08+0.06*clampf(sd, 0.0, 4.0)-0.25*maxf(sd-4.5, 0.0)
+				if lifted[i] < target:
+					lifted[i] = target
+				continue
+			# Shelving margins; the deep middle and the waterfall pools and lips keep their beds.
+			if sd < -6.0:
+				continue
+			var near_fall := false
+			for f in falls:
+				if Vector2(p.x-f.foot.x, p.y-f.foot.z).length() < float(f.width)*0.5+14.0 or Vector2(p.x-f.top.x, p.y-f.top.z).length() < 10.0:
+					near_fall = true
+					break
+			if near_fall:
+				continue
+			lifted[i] = minf(maxf(lifted[i], l-0.1+0.22*sd), l-0.08)
 	height = lifted
 
 # v8: rounds the sharp creases the valley carving leaves between channels (pyramid-like hills): two light
