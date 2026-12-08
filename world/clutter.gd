@@ -21,6 +21,9 @@ func build(game) -> void:
 	g = game
 	rng.seed = int(g.world_seed) ^ 0x434c5554
 	make_meshes()
+	for group in [logs, sticks, litter, roots, spikes, pads]:  # cohesion pass: the leaves onto the shared plant material
+		for mesh in group:
+			g.nature.unify_mesh(mesh)
 	forest_floor()
 	marsh()
 	flush()
@@ -279,7 +282,9 @@ func flush() -> void:
 		many.transform_format = MultiMesh.TRANSFORM_3D
 		many.mesh = mesh
 		many.instance_count = poses.size()
-		var centre: Vector3 = poses[0].origin
+		# v9 pop-in fix: the batch sits at its cell's centre and reaches its distance plus the cell's half
+		# diagonal (so nothing vanishes nearer than its reach), fading out instead of popping.
+		var centre := Vector3((key[1].x+0.5)*CELL, poses[0].origin.y, (key[1].y+0.5)*CELL)
 		for i in range(poses.size()):
 			var t: Transform3D = poses[i]
 			t.origin -= centre
@@ -287,12 +292,15 @@ func flush() -> void:
 		var view := MultiMeshInstance3D.new()
 		view.multimesh = many
 		view.position = centre
-		view.visibility_range_end = reaches[mesh]+20.0
-		view.visibility_range_end_margin = 8.0
+		# Cohesion pass: each piece fades by its own distance with the shared dither (world/nature.gd).
+		var end: float = reaches[mesh]*g.plant_share+CELL*0.35
+		g.nature.fade(view, end-8.0, end)
 		if reaches[mesh] < 70.0:
 			view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		view.set_meta("reach", view.visibility_range_end)
+		view.set_meta("reach", reaches[mesh])
+		view.set_meta("cell", CELL*0.35)
+		view.set_meta("spread", CELL*0.7071)
+		view.set_meta("margin", 8.0)
 		g.plant_chunks.append(view)  # scaled with the preset's plant distance
-		view.visibility_range_end *= g.plant_share
 		g.add_child(view)
 	batches.clear()

@@ -73,7 +73,7 @@ func build(game) -> void:
 		paint(line)
 	built = true
 
-# The places worth walking to: the crash, the story's sites and the river crossings near the middle.
+# The places worth walking to: the crash and the story's sites.
 func stops_to_link() -> Array:
 	var stops: Array = [Vector3(0, 0, 0)]
 	var story = g.story
@@ -83,9 +83,8 @@ func stops_to_link() -> Array:
 				stops.append(p)
 		if not story.mine_cells.is_empty():
 			stops.append(story.cell_center(story.mine_cells.back())+story.mine_dir*4.0)
-	for ford: Vector3 in g.river_points([0.52]):
-		if Vector2(ford.x, ford.z).length() < 520.0:
-			stops.append(ford)
+	# Verdant pass (owner: fewer trails): only the story's sites are linked; the river fords no longer get
+	# trails of their own.
 	return stops
 
 func open_cell(grid: AStarGrid2D, p: Vector3) -> Vector2i:
@@ -116,7 +115,7 @@ func paint(line: PackedVector2Array) -> void:
 		for s in range(steps):
 			var q := a.lerp(b, float(s)/steps)
 			q += across*wobble.get_noise_2d(q.x, q.y)*1.5
-			stamp(q, 1.5+wobble.get_noise_2d(q.y+200.0, q.x)*0.5)
+			stamp(q, 1.1+wobble.get_noise_2d(q.y+200.0, q.x)*0.35)  # Verdant pass: narrower (was 1.5 +- 0.5)
 
 func stamp(q: Vector2, radius: float) -> void:
 	var cx := int(q.x+HALF)

@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode diffuse_burley, specular_disabled;
 
 #include "res://water_common.gdshaderinc"
+#define NATURE_LOD  // rock models in plant batches fade with them
+#include "res://world/nature.gdshaderinc"  // cohesion pass: the shared palette
 // v8: matte, hand-modelled limestone (no photo textures). Pale warm-grey beds that follow world height,
 // so neighbouring rocks line up; dark wet streaks below ledges; thin cracks; shaded crevices and a damp
 // foot; moss on whatever faces up. COLOR.r = crevice shading, COLOR.g = height above the rock's foot.
@@ -41,13 +43,16 @@ float noise2(vec2 p) {
 }
 
 void vertex() {
+	NATURE_LOD_VERTEX
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	open_light = from_model ? 1.0 : COLOR.r;
 	foot = from_model ? clamp(VERTEX.y * length(MODEL_MATRIX[1].xyz) / 0.45, 0.0, 1.0) : COLOR.g;
+	NATURE_LOD_COLLAPSE(vec3(0.0))
 }
 
 void fragment() {
+	NATURE_LOD_FRAGMENT
 	vec3 n = normalize(world_normal);
 	float distance_to = length(VERTEX);
 	float near = 1.0 - smoothstep(25.0, 90.0, distance_to);
@@ -90,7 +95,7 @@ void fragment() {
 	vec3 moss_col = mix(moss_dark, moss_light, smoothstep(0.3, 0.72, noise2(mix(side * 1.1, world.xz * 1.1, step(0.6, n.y)))));
 	moss_col *= 0.88 + 0.24 * noise2(mix(side * 6.0, world.xz * 6.0, step(0.6, n.y)));
 	ALBEDO = mix(stone, moss_col, moss);
-	ALBEDO = pow(max(ALBEDO, vec3(0.0)), vec3(2.2));  // v8: colours authored for the Compatibility renderer (see the v8 note where island.gd sets up the flora materials)
+	ALBEDO = nature_linear(nature_palette(ALBEDO, 0.0));  // v8: colours authored for the Compatibility renderer; cohesion pass: the shared palette
 	EMISSION = underwater_light((INV_VIEW_MATRIX*vec4(VERTEX,1.0)).xyz, ALBEDO);  // caustics under water
 	// Speed-pass fix (night glow): the moss on rocks, cliffs and boulders glows teal at night, in broad
 	// patches (stable: whole moss surfaces, no specks), so the glow reads forest-wide, not as a trail stripe.

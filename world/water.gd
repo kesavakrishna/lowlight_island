@@ -30,8 +30,8 @@ const LAGOON_HALF := 150.0          # half the lagoon's length along the coast
 const LAGOON_MID := 50.0            # metres offshore to the middle of the lagoon oval
 const LAGOON_OUT := 64.0            # half its depth out to sea (the reef crest sits near 0.9 of this out)
 const REEF_AT := 108.0              # about how far offshore the reef crest is, straight out from the middle
-const CLARITY := {SEA: 30.0, LAKE: 15.0, MARSH: 5.0, RIVER: 5.0, POOL: 9.0}
-const SCATTER := {SEA: Color(0.02, 0.13, 0.27), LAKE: Color(0.03, 0.17, 0.14), MARSH: Color(0.08, 0.12, 0.06),
+const CLARITY := {SEA: 30.0, LAKE: 15.0, MARSH: 3.5, RIVER: 5.0, POOL: 9.0}  # v9 swamp: murky green water over a muddy bed
+const SCATTER := {SEA: Color(0.02, 0.13, 0.27), LAKE: Color(0.03, 0.17, 0.14), MARSH: Color(0.10, 0.17, 0.09),
 	RIVER: Color(0.07, 0.13, 0.09), POOL: Color(0.04, 0.16, 0.15)}
 # The haze you swim through (lighter than the colour the deep water shows from above).
 const UNDER_FOG := {SEA: Color(0.07, 0.34, 0.52), LAKE: Color(0.08, 0.3, 0.25), MARSH: Color(0.13, 0.16, 0.08),
@@ -39,7 +39,7 @@ const UNDER_FOG := {SEA: Color(0.07, 0.34, 0.52), LAKE: Color(0.08, 0.3, 0.25), 
 
 var g  # island.gd
 var time := 0.0
-var sea_state := 1.0
+var sea_state := 0.65  # cohesion pass: a calm sea on a fair day (see _process)
 var map_origin := Vector2(-MAP_SIZE*0.5, -MAP_SIZE*0.5)
 var map_image: Image
 var materials: Array[ShaderMaterial] = []
@@ -94,11 +94,15 @@ func exposure_at(p: Vector3) -> float:
 		return 1.0
 	var i := Vector2i(floori(uv.x), floori(uv.y))
 	var f := uv-Vector2(i)
-	var a := map_image.get_pixel(i.x, i.y).b
-	var b := map_image.get_pixel(i.x+1, i.y).b
-	var c := map_image.get_pixel(i.x, i.y+1).b
-	var d := map_image.get_pixel(i.x+1, i.y+1).b
-	return lerpf(lerpf(a, b, f.x), lerpf(c, d, f.x), f.y)
+	var a := map_image.get_pixel(i.x, i.y)
+	var b := map_image.get_pixel(i.x+1, i.y)
+	var c := map_image.get_pixel(i.x, i.y+1)
+	var d := map_image.get_pixel(i.x+1, i.y+1)
+	var m := a.lerp(b, f.x).lerp(c.lerp(d, f.x), f.y)
+	# The swell only where the map says sea (G), as in water.gdshader: rivers and pools at sea level below the
+	# coastal falls used to heave with it (owner, 4 Dec 2026: "the water downstream of a waterfall moves like
+	# a wave").
+	return minf(m.b, 1.0)*smoothstep(0.0, 0.5, m.g)
 
 func wave_height(p: Vector3, scale: float) -> float:
 	var h := 0.0
@@ -397,6 +401,7 @@ func bake_map() -> void:
 				var fresh: int = g.gen.water_kind_at(p)  # world v7: the generator's rivers, lakes and pools
 				if fresh != g.gen.NONE:
 					surface = g.gen.water_level_at(p)
+					exposure = 0.0  # fresh water never takes the sea's swell
 				elif g.fall_height > 0.0 and Vector2(p.x-g.plunge_pool.x, p.z-g.plunge_pool.z).length() < 12.5:
 					surface = g.plunge_pool.y
 				elif g.cascade_at(p) >= 0:
@@ -561,7 +566,7 @@ func _process(delta: float) -> void:
 	if g == null or sea_mat == null:
 		return
 	time += delta
-	sea_state = lerpf(1.0, 2.5, g.weather_dim)
+	sea_state = lerpf(0.65, 2.5, g.weather_dim)  # cohesion pass (owner: calm water): a gentler swell on a fair day
 	var cam: Vector3 = g.camera.global_position
 	RenderingServer.global_shader_parameter_set("water_time", time)
 	RenderingServer.global_shader_parameter_set("sea_level", SEA_BASE+g.sea_offset)

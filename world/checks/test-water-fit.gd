@@ -24,7 +24,7 @@ func run() -> void:
 	var worst_at := Vector3.ZERO
 	var examples: Array[Vector3] = []
 	for child in g.get_children():
-		if not (child is MeshInstance3D) or not (child.material_override is ShaderMaterial) or not g.waters.has(child.material_override):
+		if not (child is MeshInstance3D) or not (child.material_override is ShaderMaterial) or not g.waters.has(child.material_override) or child.has_meta("decor_water"):  # v9: the small forest streams and puddles are decoration
 			continue
 		var arrays: Array = (child as MeshInstance3D).mesh.surface_get_arrays(0)
 		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]

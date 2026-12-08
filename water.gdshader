@@ -44,7 +44,10 @@ void vertex() {
 	crest = 0.0;
 	if (body == 0) {
 		vec4 info = water_info(world_pos.xz);
-		exposure = info.b;
+		// The swell only where the map says sea (G): the sea's grid runs under the whole island, and where a
+		// river or pool lies at sea level (below the coastal falls) it heaved up through the fresh water
+		// (owner, 4 Dec 2026). Land (B above 2) counts as 1. Must match water.gd exposure_at.
+		exposure = min(info.b, 1.0) * smoothstep(0.0, 0.5, info.g);
 		reef = info.a;
 		float scale = sea_state * exposure;
 		float h = wave_height(world_pos.xz, scale);
@@ -52,6 +55,22 @@ void vertex() {
 		world_pos.y = sea_level + h;
 		VERTEX.y = (inverse(MODEL_MATRIX) * vec4(world_pos, 1.0)).y;
 	}
+}
+
+// v9 (owner: waves come in to the edge, like on a beach): two laps at a time. Each lip starts in deeper
+// water (`reach` metres of vertical depth), rolls in to the waterline and fades out there; a little broken
+// foam trails behind it on the deep side. Measured in vertical water depth, so it follows any shore shape.
+float shore_laps(vec2 p, float vdepth, float lace, float reach, float strength) {
+	float result = 0.0;
+	for (int k = 0; k < 2; k++) {
+		float phase = fract(water_time * 0.06 + float(k) * 0.5 + dot(p, vec2(0.013, 0.009)) + lace * 0.05);
+		float lip_depth = reach * (1.0 - phase);
+		float life = smoothstep(0.0, 0.25, phase) * (1.0 - smoothstep(0.7, 1.0, phase));
+		float lip = 1.0 - smoothstep(0.0, 0.008 + reach * 0.05, abs(vdepth - lip_depth));
+		float trail = smoothstep(lip_depth, lip_depth + 0.004, vdepth) * (1.0 - smoothstep(lip_depth, lip_depth + reach * 0.35, vdepth));
+		result = max(result, life * (lip * smoothstep(0.2, 0.6, lace) + trail * 0.3 * smoothstep(0.4, 0.75, lace)));
+	}
+	return result * strength;
 }
 
 void fragment() {
@@ -64,7 +83,7 @@ void fragment() {
 		}
 	}
 	vec2 p = world_pos.xz;
-	float speed = body == 3 ? (0.15 + 0.45 * COLOR.r) : 1.0;  // v8 (owner: too fast): a slow drift, 0.15-0.6 m/s (was 0.6 + 2.2 r)
+	float speed = body == 3 ? (0.1 + 0.3 * COLOR.r) : 1.0;  // v9 (owner: big rivers too wild): slower again  // v8 (owner: too fast): a slow drift, 0.15-0.6 m/s (was 0.6 + 2.2 r)
 	// World v7: rivers carry their own flow direction in the vertex colour (b, a), one mesh for the whole network.
 	vec2 flow = (body == 3 && COLOR.a < 0.999) ? (vec2(COLOR.b, COLOR.a)*2.0-1.0)*speed : current * speed;
 	// Normal: sea waves, then drifting detail (scaled per body), then the ripple simulation.
@@ -73,9 +92,13 @@ void fragment() {
 		slope = wave_slope(p, sea_state * exposure);
 	}
 	vec2 q = p - flow * water_time;
-	vec2 detail = texture(detail_map, q * vec2(0.043, 0.102) + vec2(water_time * 0.004, 0.0)).gb - 0.5;
-	detail += (texture(detail_map, q.yx * vec2(0.12, 0.068) - vec2(0.0, water_time * 0.006)).bg - 0.5) * 0.55;
-	float roughness = body == 0 ? 0.28 + 0.3 * exposure : (body == 3 ? 1.0 : (body == 2 ? 0.3 : 0.42));
+	// v9 (owner: rivers looked like ocean swell): a stream's ripples are small and gentle; the detail was
+	// 10-23 m long at full strength, so a river read as big open-sea waves.
+	float dscale = body == 3 ? 2.8 : 1.0;
+	vec2 detail = texture(detail_map, q * vec2(0.043, 0.102) * dscale + vec2(water_time * 0.004, 0.0)).gb - 0.5;
+	detail += (texture(detail_map, q.yx * vec2(0.12, 0.068) * dscale - vec2(0.0, water_time * 0.006)).bg - 0.5) * 0.55;
+	// Cohesion pass (owner: the water moved far too much): softer ripples on every body of water.
+	float roughness = body == 0 ? 0.18 + 0.2 * exposure : (body == 3 ? 0.22 : (body == 2 ? 0.2 : 0.26));
 	slope += detail * roughness;
 	float ripple = 0.0;
 	vec2 ruv = (p - ripple_rect.xy) / ripple_rect.zw;
@@ -89,7 +112,12 @@ void fragment() {
 		ripple *= edge;
 	}
 	vec3 world_normal = normalize(vec3(-slope.x, 1.0, -slope.y));
-	bool from_above = FRONT_FACING;
+	// v9: the underside view only when the camera really is under this water (the back of a sloping stretch
+	// seen from the bank drew as dark navy "underwater" patches).
+	// A steep face (water pouring from one pool to the next) is always seen as falling water, from any side
+	// (from below it drew as a smooth blue "underwater" slab hanging in the air).
+	vec3 face_dir = normalize(cross(dFdx(world_pos), dFdy(world_pos)));
+	bool from_above = FRONT_FACING || CAMERA_POSITION_WORLD.y > world_pos.y + 0.02 || abs(face_dir.y) < 0.8;
 	if (!from_above) {
 		world_normal = -world_normal;
 	}
@@ -158,7 +186,8 @@ void fragment() {
 				if (suv.x < 0.0 || suv.y < 0.0 || suv.x > 1.0 || suv.y > 1.0) break;
 				float scene = linear_depth(suv, texture(scene_depth, suv).r, INV_PROJECTION_MATRIX);
 				float diff = -pos.z - scene;
-				if (diff > 0.0 && diff < step_len * 2.5) {
+				// (Nothing nearer than 1.2 m: that is the player's own arms, player/arms.gd.)
+				if (diff > 0.0 && diff < step_len * 2.5 && scene > 1.2) {
 					float edge = smoothstep(0.0, 0.08, min(min(suv.x, suv.y), min(1.0 - suv.x, 1.0 - suv.y)));
 					reflection = mix(reflection, texture(scene_color, suv).rgb, edge * 0.9);
 					break;
@@ -177,9 +206,9 @@ void fragment() {
 		// Foam: where the water is thin over the bed (shores), on breaking crests (shallows, the reef),
 		// river white water, and where the ripples are strongest.
 		// v8: soft shorelines in fresh water: only a thin, faint rim on lakes and marshes (owner).
-		float shore = 1.0 - smoothstep(0.02, body == 0 ? 0.5 : (body == 3 ? 0.24 : 0.11), thickness);
-		float lace = texture(detail_map, p * 0.31 + vec2(water_time * 0.05, -water_time * 0.03)).r;
-		float foam = shore * smoothstep(0.35, 0.75, lace + 0.25 * sin(water_time * 1.7 + p.x * 0.9 + p.y * 0.7));
+		float shore = 1.0 - smoothstep(0.02, body == 0 ? 0.22 : (body == 3 ? 0.24 : 0.11), thickness);  // v9: a narrower lace rim at sea
+		float lace = texture(detail_map, p * 0.31 + vec2(water_time * 0.035, -water_time * 0.02)).r;
+		float foam = shore * smoothstep(0.35, 0.75, lace + 0.25 * sin(water_time * 0.9 + p.x * 0.9 + p.y * 0.7));
 		foam *= body == 0 ? 1.0 : 0.0;  // v9: no white rim round fresh water (streams churn white where they drop, below)
 		if (body == 0) {
 			float breaking = smoothstep(0.55, 1.0, crest) * (reef * 0.9 + (1.0 - smoothstep(1.0, 3.5, thickness)) * 0.6) * exposure;
@@ -187,13 +216,14 @@ void fragment() {
 			// v9: surf. Each wave runs up the beach and draws back: a band of lacy foam whose reach breathes
 			// with a slow surge, brightest at its leading edge, broken by the lace so it never reads as a stripe.
 			// Measured as the water's vertical depth (the view-ray thickness grows at grazing angles).
+			// v9 (owner: the water ran from the edge outwards, and too much of it): each wave's lip only ever
+			// travels in, from deeper water to the shore, and fades out on the sand; then the next one comes.
 			float vdepth = thickness * max(view_dir.y, 0.03);
-			float surge = 0.5 + 0.5 * sin(water_time * 0.62 + dot(p, vec2(0.031, 0.022)) + lace * 0.8);
-			float front = 0.025 + 0.2 * surge * (0.5 + 0.5 * exposure);
-			float wash = 1.0 - smoothstep(front * 0.5, front, vdepth);
-			float lip = 1.0 - smoothstep(0.0, 0.015 + 0.02 * surge, abs(vdepth - front * 0.85));
-			float fizz = texture(detail_map, p * 0.9 + vec2(-water_time * 0.03, water_time * 0.05)).r;
-			foam = max(foam, (wash * 0.45 * smoothstep(0.3, 0.65, fizz) + lip * smoothstep(0.25, 0.6, lace)) * (1.0 - night_amount * 0.3));
+			foam = max(foam, shore_laps(p, vdepth, lace, 0.16 * (0.5 + 0.5 * exposure), 1.0) * (1.0 - night_amount * 0.3));
+		} else if (body == 1 || body == 4) {
+			// v9: lakes and pools lap at their shore too: small, faint, always rolling in.
+			float vdepth = thickness * max(view_dir.y, 0.03);
+			foam = max(foam, shore_laps(p, vdepth, lace, 0.06, 0.35));
 		}
 		if (body == 3) {
 			// v9: white water churns in soft, drifting clouds of bubbles (hard-thresholded streaks read as a
@@ -223,11 +253,15 @@ void fragment() {
 		float wide = dot(world_pos.xz, vec2(-level.y, level.x));
 		// v9: tumbling water: short, rounded churn sliding down (long streaks read as a glass ramp), and on a
 		// stream it starts on gentler slopes too, so a steep reach reads as rapids, not a tilted slab.
-		float tumble = texture(detail_map, vec2(wide * 0.33, world_pos.y * 0.31 + water_time * 0.7)).r * 0.6
-			+ texture(detail_map, vec2(wide * 0.8 + 0.31, world_pos.y * 0.55 + water_time * 1.1)).r * 0.4;
+		float tumble = texture(detail_map, vec2(wide * 0.33, world_pos.y * 0.31 + water_time * 0.45)).r * 0.6
+			+ texture(detail_map, vec2(wide * 0.8 + 0.31, world_pos.y * 0.55 + water_time * 0.7)).r * 0.4;  // calmer (owner, 4 Dec 2026): was 0.7 and 1.1
 		// v8: white over green-blue, thinning to nothing where it barely covers the rock (softens the edge).
 		float white = smoothstep(0.36, 0.64, tumble);
-		float rapids = body == 3 ? max(cascade, (1.0 - smoothstep(0.86, 0.985, abs(face.y))) * 0.9) : cascade;
+		// v9: only real drops churn (COLOR.g: steep wet-to-wet water); the dip at every bank is not rapids.
+		// v9 (owner: calm streams in their bed): on rivers only real drops tumble white, from the per-vertex
+		// drop (soft edges); a sloping stretch stays clear flowing water (the per-triangle face slope gave
+		// hard-edged white slabs).
+		float rapids = body == 3 ? max(smoothstep(0.2, 0.7, COLOR.g) * 0.8, 1.0 - smoothstep(0.55, 0.82, abs(face.y))) : cascade;  // (a near-vertical face is a real drop: it pours white)
 		vec3 falling = mix(vec3(0.13, 0.27, 0.27) + sky_zenith.rgb * 0.12, vec3(0.80, 0.87, 0.88), white) * mix(1.0, 0.32, night_amount);
 		col = mix(col, mix(floor_color, falling, smoothstep(0.02, 0.45, thickness) * (0.7 + 0.3 * white)), rapids);
 		ALBEDO = col;

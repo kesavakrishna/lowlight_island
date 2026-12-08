@@ -58,7 +58,13 @@ func decorate(game, plants: Dictionary, kind_of_tree: String, pose: Transform3D,
 				var kind: String = glowing[rng.randi()%glowing.size()]
 				var hangs: bool = kind.begins_with("Hanging")
 				var spot := at+(Vector3.DOWN*0.2 if hangs else Vector3.UP*0.15)
-				g.add_jungle_plant(plants, kind, Transform3D(turn.scaled(Vector3.ONE*rng.randf_range(0.7, 1.1)), spot))
+				var size := rng.randf_range(0.7, 1.1)
+				var basis := turn.scaled(Vector3.ONE*size)
+				if hangs:
+					# v9: hanging things end well above the ground (the glow roots are 9 m long).
+					var room: float = at.y-g.ground_surface_height(at)-1.0
+					basis = turn.scaled(Vector3(size, clampf(room/(g.flora[kind].get_aabb().size.y), 0.15, size), size))
+				g.add_jungle_plant(plants, kind, Transform3D(basis, spot))
 				counts.glowing += 1
 			elif rng.randf() < 0.55 and not on_top.is_empty():
 				var kind: String = on_top[rng.randi()%on_top.size()]
@@ -66,7 +72,35 @@ func decorate(game, plants: Dictionary, kind_of_tree: String, pose: Transform3D,
 				counts.epiphytes += 1
 			elif not hanging.is_empty():
 				var kind: String = hanging[rng.randi()%hanging.size()]
+				# Cohesion pass (owner: moss on some trees, placed beautifully, not at random): moss strands hang
+				# only where the bark is mossy too (the island's moss field, world/nature.gd); elsewhere a vine.
+				if kind == "Hanging Moss Strands" and g.nature.moss_at(p) < 0.3:
+					kind = "Curtain Vine" if g.flora.has("Curtain Vine") and k % 2 == 0 else ("Liana Loop" if g.flora.has("Liana Loop") else kind)
+				if kind == "Hanging Moss Strands" and g.nature.moss_at(p) < 0.3:
+					continue
 				var length := rng.randf_range(0.8, 1.6)
-				g.add_jungle_plant(plants, kind, Transform3D(turn.scaled(Vector3(1.0, length, 1.0)), at-Vector3.UP*0.1))
+				var model: AABB = g.flora[kind].get_aabb()
+				var room: float = at.y-g.ground_surface_height(at)-1.2
+				var drop: float = clampf(room/model.size.y, 0.2, length)
+				var basis := turn.scaled(Vector3(1.0, drop, 1.0))
+				if model.size.x > 3.0:
+					# v9 (owner: vines hanging in the air; keep a loop only where both ends touch wood): the
+					# wide vines (curtain, liana loop) are fitted end to end between two points of their branch
+					# (the model's top ends land exactly on them, the rise of the branch included); a stretch
+					# too short for a loop gets no loop.
+					var end_point: Vector3 = pose*g.sk_point(points[mini(k+2, points.size()-1)])
+					var span := end_point-at
+					if span.length() < 1.6 or Vector2(span.x, span.z).length() < 1.0:
+						continue  # too short, or the branch climbs too steeply to hang a loop from
+					var low: float = minf(at.y-g.ground_surface_height(at), end_point.y-g.ground_surface_height(end_point))-1.2
+					var sag: float = clampf(minf(span.length()/model.size.x*1.6, low/model.size.y), 0.12, length)
+					var x_axis := span/model.size.x
+					var z_axis := x_axis.normalized().cross(Vector3.UP).normalized()
+					var fitted := Basis(x_axis, Vector3.UP*sag, z_axis)
+					var left := Vector3(model.position.x, 0, 0)  # the model's top ends lie on its x axis
+					g.add_jungle_plant(plants, kind, Transform3D(fitted, at-Vector3.UP*0.08-fitted*left))
+					counts.hanging += 1
+					continue
+				g.add_jungle_plant(plants, kind, Transform3D(basis, at-Vector3.UP*0.1))
 				counts.hanging += 1
 	g.rng.state = saved

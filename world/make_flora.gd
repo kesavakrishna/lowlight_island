@@ -45,7 +45,10 @@ class Surf:
 
 func _initialize() -> void:
 	make_materials()
+	var only := OS.get_cmdline_user_args()  # v9: optional model names: rebuild just those
 	for name in TREES:
+		if not only.is_empty() and not name in only:
+			continue
 		for far in [false, true]:
 			distant = far
 			rng.seed = hash(name)
@@ -60,6 +63,8 @@ func _initialize() -> void:
 				file.close()
 				print(name, ": ", skeleton.branches.size(), " branches, ", surfaces.size(), " surfaces")
 	for name in PLANTS:
+		if not only.is_empty() and not name in only:
+			continue
 		distant = false
 		rng.seed = hash(name)
 		leaf_row = LEAF_ROWS.get(name, 2)
@@ -144,10 +149,19 @@ func frame(axis: Vector3) -> Array:
 	return [side, axis.cross(side).normalized()]
 
 # A tube along points (bark, roots, stems, culms). Colour darkens slightly toward the base.
+# Cohesion pass (owner: smooth the outliers' shapes, to match the older trees): about half as many sides
+# again, and the path drawn as a smooth curve through the points (Catmull-Rom), so stems, roots and strands
+# bend instead of kinking at each point; a straight two-point stem gets a slight natural bow. The points
+# themselves (and so the skeletons and climbing routes recorded from them) are unchanged.
 func tube(name: String, pts: Array, radii: Array, sides: int, color: Color, flare := 0.0) -> void:
 	var s := surf(name)
 	if distant:
 		sides = maxi(4, sides/2)
+	else:
+		sides = mini(maxi(sides+3, roundi(sides*1.5)), 18)
+		var smooth := smooth_path(pts, radii)
+		pts = smooth[0]
+		radii = smooth[1]
 	var last := PackedInt32Array()
 	var basis := frame((pts[1]-pts[0]).normalized())
 	var side: Vector3 = basis[0]
@@ -168,6 +182,37 @@ func tube(name: String, pts: Array, radii: Array, sides: int, color: Color, flar
 				s.tri(last[k], last[k+1], row[k+1])
 				s.tri(last[k], row[k+1], row[k])
 		last = row
+
+# The tube's path as a smooth curve through its points, about one ring every 0.35 m (up to four between two
+# points), radii eased along it. A two-point stem bows a little to one side (chosen from its ends, not the
+# shared rng, so nothing generated after it shifts).
+func smooth_path(pts: Array, radii: Array) -> Array:
+	var p: Array = pts.duplicate()
+	var r: Array = radii.duplicate()
+	if p.size() == 2:
+		var span: Vector3 = p[1]-p[0]
+		if span.length() > 0.25:
+			var side: Vector3 = span.cross(Vector3(0.31, 0.12, 0.94))
+			side = side.normalized() if side.length_squared() > 1e-6 else span.cross(Vector3.RIGHT).normalized()
+			var turn: float = fposmod((p[0].x+p[1].z)*7.31+(p[1].x-p[0].z)*3.17, TAU)
+			side = side.rotated(span.normalized(), turn)
+			p.insert(1, (p[0]+p[1])*0.5+side*span.length()*0.05)
+			r.insert(1, (float(r[0])+float(r[1]))*0.5)
+	var out_p: Array = []
+	var out_r: Array = []
+	for j in range(p.size()-1):
+		var a: Vector3 = p[maxi(j-1, 0)]
+		var b: Vector3 = p[j]
+		var c: Vector3 = p[j+1]
+		var d: Vector3 = p[mini(j+2, p.size()-1)]
+		var steps := clampi(ceili(b.distance_to(c)/0.35), 1, 4)
+		for k in range(steps):
+			var t := float(k)/steps
+			out_p.append(0.5*((2.0*b)+(-a+c)*t+(2.0*a-5.0*b+4.0*c-d)*t*t+(-a+3.0*b-3.0*c+d)*t*t*t))
+			out_r.append(lerpf(float(r[j]), float(r[j+1]), t))
+	out_p.append(p.back())
+	out_r.append(r.back())
+	return [out_p, out_r]
 
 # One leaf: stalk at `base`, along `dir`, a pointed blade with a fold down the middle and a droop toward
 # the tip. With `spray`, a whole leafy twig: a dozen small pointed leaves along a short stem. v8: leaves are
@@ -556,10 +601,21 @@ func tree_stilt_mangrove() -> void:
 	tube("Wood", pts, radii, 9, Color(0.24, 0.2, 0.15))
 	for k in range(11):
 		var a := TAU*k/11.0+rng.randf_range(-0.2, 0.2)
-		var foot := Vector3(cos(a), 0, sin(a))*rng.randf_range(2.2, 3.6)+Vector3.DOWN*0.5
-		var top := base+Vector3(cos(a), 0, sin(a))*0.25+Vector3.UP*rng.randf_range(0.0, 1.0)
-		var mid := top.lerp(foot, 0.5)+Vector3(cos(a), 0, sin(a))*0.6+Vector3.UP*0.9
-		tube("Wood", [top, mid, foot], [0.13, 0.11, 0.09], 6, Color(0.27, 0.22, 0.17))
+		var out := Vector3(cos(a), 0, sin(a))
+		var foot := out*rng.randf_range(2.2, 3.6)+Vector3.DOWN*0.5
+		var top := base+out*0.25+Vector3.UP*rng.randf_range(0.0, 1.0)
+		# v9 (owner: mangroves looked like they float): each prop root arches out from the trunk and curves
+		# down into the mud (its tip sunk 0.9 m), a smooth bow instead of a bent stick, thicker where it leaves
+		# the trunk. The same random draws as before.
+		var bend := top+out*1.5+Vector3.UP*0.5
+		var sunk := foot+Vector3.DOWN*0.4
+		var bow: Array = []
+		var bow_r: Array = []
+		for j in range(7):
+			var t := j/6.0
+			bow.append(top.lerp(bend, t).lerp(bend.lerp(sunk, t), t))
+			bow_r.append(lerpf(0.16, 0.08, t))
+		tube("Wood", bow, bow_r, 6, Color(0.27, 0.22, 0.17))
 	var trunk_pts: Array = [Vector3.ZERO]
 	var trunk_r: Array = [0.4]
 	trunk_pts.append_array(pts)
@@ -571,7 +627,7 @@ func tree_stilt_mangrove() -> void:
 
 func tree_strangler_fig() -> void:
 	var h := 24.0
-	var strands := 14
+	var strands := 20  # v9: more, thicker strands, so no deep dark crevices show between them
 	for k in range(strands):
 		var a := TAU*k/strands
 		var pts: Array = []
@@ -581,7 +637,7 @@ func tree_strangler_fig() -> void:
 			var twist := a+t*2.2*(1.0 if k%2 == 0 else -1.0)
 			var r := lerpf(2.0, 0.9, t)
 			pts.append(Vector3(cos(twist)*r, t*h*0.8, sin(twist)*r))
-			radii.append(lerpf(0.26, 0.14, t))
+			radii.append(lerpf(0.36, 0.19, t))
 		tube("Wood", pts, radii, 6, Color(0.3, 0.26, 0.2))
 	var core := [Vector3.ZERO, Vector3(0, h*0.8, 0), Vector3(0, h, 0)]
 	record_trunk(core, [2.0, 0.9, 0.6], h)
@@ -591,6 +647,17 @@ func tree_strangler_fig() -> void:
 		var dir := Vector3(cos(a), rng.randf_range(0.15, 0.35), sin(a)).normalized()
 		var pts := limb(Vector3(0, h*rng.randf_range(0.72, 0.85), 0)+dir*0.8, dir, rng.randf_range(7, 10), 0.4, Color(0.3, 0.26, 0.2), GREEN.lightened(0.04), 5, 2.6, 0.5, 0.15)
 		record_branch(pts, 0.4, h)
+	# v9 (owner: no hollow trees): a solid trunk inside the strangling roots, just under the ring of strands,
+	# so the roots read as wrapped tightly round one solid tree (no dark gaps or empty middle). Built last so
+	# the random draws above (the crown and branches) stay as they were.
+	var core_pts: Array = []
+	var core_r: Array = []
+	for j in range(9):
+		var t := j/8.0
+		core_pts.append(Vector3(0, -0.4+t*(h*0.86+0.4), 0))
+		core_r.append(lerpf(2.0, 0.9, t) if t < 0.93 else 0.62)
+	tube("Wood", core_pts, core_r, 14, Color(0.3, 0.26, 0.2))
+	moss_on(core_pts, core_r, 0.0, 0.35, 0.03)
 
 func tree_fern(h: float, fronds: int, rough: bool) -> void:
 	var pts: Array = []

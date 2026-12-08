@@ -1,22 +1,31 @@
 shader_type spatial;
 render_mode cull_disabled, specular_disabled;
+// Grass tufts, reeds and cattails (island.add_grass, world/clutter.gd). Cohesion pass: the shared palette,
+// wind and distance fade (world/nature.gdshaderinc).
+#define NATURE_LOD
+#include "res://world/nature.gdshaderinc"
 
 varying float height;
 varying vec3 tint;
 
 void vertex() {
+	NATURE_LOD_VERTEX
 	height = VERTEX.y;
-	tint = COLOR.rgb;
+	tint = nature_palette(COLOR.rgb, 0.0);
 	tint *= mix(vec3(1.0),vec3(0.58,0.40,0.28),UV.x);
-	vec2 world = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xz;
-	float gust = sin(TIME * 1.7 + dot(world, vec2(0.31, 0.22)));
-	VERTEX.x += height * height * gust * 0.083;
+	vec3 origin = MODEL_MATRIX[3].xyz;
+	float lever = max(height, 0.0) * max(height, 0.0) * 1.6 * length(MODEL_MATRIX[1].xyz);
+	vec3 push = nature_wind(origin, lever, 0.5);
+	mat3 turn_scale = mat3(MODEL_MATRIX[0].xyz, MODEL_MATRIX[1].xyz, MODEL_MATRIX[2].xyz);
+	VERTEX += inverse(turn_scale) * push;
+	NATURE_LOD_COLLAPSE(vec3(0.0))
 }
 
 void fragment() {
+	NATURE_LOD_FRAGMENT
 	float fold = 1.0 - 0.21*sin(UV.y*3.14159) + 0.075*UV.y;
 	ALBEDO = tint * mix(0.50, 1.06, clamp(height * 1.3, 0.0, 1.0))*fold;
-	ALBEDO = pow(max(ALBEDO, vec3(0.0)), vec3(2.2));  // v8: colours authored for the Compatibility renderer (see the v8 note where island.gd sets up the flora materials)
+	ALBEDO = nature_linear(ALBEDO);  // v8: colours authored for the Compatibility renderer (see the v8 note where island.gd sets up the flora materials)
 	ROUGHNESS = 1.0;
 	NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(0, 1, 0, 0)).xyz, 0.7));
 }

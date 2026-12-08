@@ -1,0 +1,397 @@
+{
+ "_note": "Output path (under audio/) -> source Freesound ids (audio/raw/<id>.wav) and how to cut them. See process.mjs.",
+ "steps/grass": {
+  "src": 556042,
+  "mono": true,
+  "slice": {
+   "count": 10,
+   "max": 0.6
+  },
+  "rms": -20
+ },
+ "steps/forest": {
+  "src": [
+   530383,
+   530384
+  ],
+  "mono": true,
+  "slice": {
+   "count": 6,
+   "max": 0.6
+  },
+  "rms": -20
+ },
+ "steps/leaves": {
+  "src": 496420,
+  "mono": true,
+  "slice": {
+   "count": 8,
+   "max": 0.6
+  },
+  "rms": -21
+ },
+ "steps/gravel": {
+  "src": 556002,
+  "mono": true,
+  "slice": {
+   "count": 10,
+   "max": 0.6
+  },
+  "rms": -20
+ },
+ "steps/pebbles": {
+  "src": 543806,
+  "mono": true,
+  "slice": {
+   "count": 8,
+   "max": 0.6
+  },
+  "rms": -20
+ },
+ "steps/mud": {
+  "src": 548384,
+  "mono": true,
+  "slice": {
+   "count": 8,
+   "max": 0.7
+  },
+  "rms": -20
+ },
+ "steps/wetsand": {
+  "src": 564893,
+  "mono": true,
+  "slice": {
+   "count": 10,
+   "max": 0.6
+  },
+  "rms": -21
+ },
+ "steps/rock": {
+  "src": 558472,
+  "mono": true,
+  "slice": {
+   "count": 10,
+   "max": 0.5
+  },
+  "rms": -20
+ },
+ "steps/rock_run": {
+  "src": [
+   558471,
+   558468
+  ],
+  "mono": true,
+  "slice": {
+   "count": 6,
+   "max": 0.4,
+   "gap": 0.2
+  },
+  "rms": -19
+ },
+ "steps/wood": {
+  "src": [
+   543685,
+   533044
+  ],
+  "mono": true,
+  "slice": {
+   "count": 6,
+   "max": 0.6
+  },
+  "rms": -20
+ },
+ "steps/shallow": {
+  "src": 861369,
+  "mono": true,
+  "slice": {
+   "count": 8,
+   "max": 0.7
+  },
+  "rms": -20
+ },
+ "move/land_rock": {
+  "src": 558477,
+  "mono": true,
+  "slice": {
+   "count": 6,
+   "max": 0.7,
+   "gap": 0.5
+  },
+  "rms": -17
+ },
+ "move/bush": {
+  "src": [
+   106114,
+   445788,
+   559082
+  ],
+  "mono": true,
+  "slice": {
+   "count": 5,
+   "max": 1,
+   "gap": 0.6,
+   "threshold": 0.3
+  },
+  "rms": -24
+ },
+ "move/wade": {
+  "src": 576593,
+  "mono": true,
+  "slice": {
+   "count": 12,
+   "max": 1,
+   "gap": 0.6
+  },
+  "rms": -22
+ },
+ "move/splash": {
+  "src": 585744,
+  "mono": true,
+  "slice": {
+   "count": 4,
+   "max": 2.5,
+   "gap": 1.5,
+   "threshold": 0.4
+  },
+  "rms": -16
+ },
+ "move/cloth": {
+  "src": 555307,
+  "mono": true,
+  "slice": {
+   "count": 8,
+   "max": 0.6,
+   "gap": 0.5
+  },
+  "rms": -26
+ },
+ "move/climb": {
+  "src": 558380,
+  "mono": true,
+  "slice": {
+   "count": 8,
+   "max": 0.7,
+   "gap": 0.5
+  },
+  "rms": -24
+ },
+ "move/gasp": {
+  "src": 169931,
+  "mono": true,
+  "cut": [
+   [
+    0,
+    2
+   ]
+  ],
+  "rms": -22
+ },
+ "move/click": {
+  "src": 557509,
+  "mono": true,
+  "cut": [
+   [
+    0,
+    0.5
+   ]
+  ],
+  "rms": -24
+ },
+ "move/breath": {
+  "src": 456037,
+  "loop": {
+   "start": 4,
+   "length": 24,
+   "crossfade": 2
+  },
+  "mono": true,
+  "rms": -26
+ },
+ "amb/forest_day": {
+  "src": 669226,
+  "loop": {
+   "start": 10,
+   "length": 60
+  }
+ },
+ "amb/open_day": {
+  "src": 669607,
+  "loop": {
+   "start": 40,
+   "length": 60
+  },
+  "lowpass": 9000
+ },
+ "amb/night": {
+  "src": 670327,
+  "loop": {
+   "start": 20,
+   "length": 60
+  }
+ },
+ "amb/night_open": {
+  "src": 522298,
+  "loop": {
+   "start": 20,
+   "length": 55
+  }
+ },
+ "amb/marsh_night": {
+  "src": 868746,
+  "loop": {
+   "start": 10,
+   "length": 50
+  }
+ },
+ "amb/cicadas": {
+  "src": 268962,
+  "loop": {
+   "start": 2,
+   "length": 34,
+   "crossfade": 3
+  }
+ },
+ "amb/wind_leaves": {
+  "src": 469280,
+  "loop": {
+   "start": 0,
+   "length": 75,
+   "crossfade": 4
+  }
+ },
+ "amb/wind_open": {
+  "src": 139337,
+  "loop": {
+   "start": 40,
+   "length": 60,
+   "crossfade": 4
+  }
+ },
+ "amb/wind_strong": {
+  "src": 861757,
+  "loop": {
+   "start": 5,
+   "length": 60,
+   "crossfade": 4
+  }
+ },
+ "amb/surf": {
+  "src": 848039,
+  "loop": {
+   "start": 80,
+   "length": 60,
+   "crossfade": 4
+  }
+ },
+ "amb/surf_big": {
+  "src": 848040,
+  "loop": {
+   "start": 2,
+   "length": 58,
+   "crossfade": 4
+  }
+ },
+ "amb/rain_leaves": {
+  "src": 865323,
+  "loop": {
+   "start": 20,
+   "length": 50
+  }
+ },
+ "amb/rain_open": {
+  "src": 200272,
+  "loop": {
+   "start": 2,
+   "length": 36
+  }
+ },
+ "amb/underwater": {
+  "src": 482167,
+  "loop": {
+   "start": 10,
+   "length": 50
+  }
+ },
+ "amb/drips": {
+  "src": 177958,
+  "loop": {
+   "start": 20,
+   "length": 50
+  }
+ },
+ "amb/river": {
+  "src": 588178,
+  "loop": {
+   "start": 2,
+   "length": 36
+  },
+  "mono": true,
+  "rms": -24
+ },
+ "amb/stream": {
+  "src": 197023,
+  "loop": {
+   "start": 10,
+   "length": 45
+  },
+  "mono": true,
+  "rms": -24
+ },
+ "amb/waterfall": {
+  "src": 650699,
+  "loop": {
+   "start": 10,
+   "length": 50
+  },
+  "mono": true,
+  "rms": -22
+ },
+ "amb/birds": {
+  "src": [
+   376669,
+   376827
+  ],
+  "slice": {
+   "count": 8,
+   "max": 2.5,
+   "gap": 2.5,
+   "threshold": 0.35
+  },
+  "rms": -20
+ },
+ "amb/creak": {
+  "src": 95262,
+  "slice": {
+   "count": 5,
+   "max": 2.5,
+   "gap": 1.5,
+   "threshold": 0.3
+  },
+  "mono": true,
+  "rms": -22
+ },
+ "amb/thunder": {
+  "src": [
+   581122,
+   581124,
+   581125,
+   613274
+  ],
+  "cut": [
+   [
+    0,
+    8
+   ]
+  ],
+  "rms": -18
+ },
+ "music/menu": {
+  "src": 882819,
+  "loop": {
+   "start": 0,
+   "length": 13.5,
+   "crossfade": 1.5
+  },
+  "rms": -22
+ }
+}

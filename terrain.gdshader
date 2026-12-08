@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode diffuse_burley, specular_disabled;
 // v8: the earlier build's ground (694412c, the look the owner wants back), plus only what the water needs.
 #include "res://water_common.gdshaderinc"
+#include "res://world/nature.gdshaderinc"  // cohesion pass: the shared palette
 
 uniform vec2 island_axis;
 uniform vec4 basins[8];
@@ -10,6 +11,7 @@ uniform sampler2D shade_map : hint_default_black, filter_linear, repeat_disable;
 uniform sampler2D fresh_map : hint_default_black, filter_linear, repeat_disable;  // island.paint_fresh_levels: fresh-water level, 4 m grid
 uniform vec4 fresh_rect = vec4(-1280.0, -1280.0, 2560.0, 2560.0);
 uniform sampler2D glow_map : hint_default_black, filter_linear, repeat_disable;  // world/night_glow.gd: glow pools under the glowing plants, 1 m per pixel
+uniform sampler2D brook_map : hint_default_black, filter_linear, repeat_disable;  // world/forest_features.gd: small streams and puddles, 1 m per pixel
 global uniform float night_glow;
 
 varying vec3 ground;
@@ -44,18 +46,25 @@ void fragment() {
 	vec2 p=ground.xz;
 	float broad=noise2(p*0.24)*0.7+noise2(p*0.89)*0.3;
 	float grain=noise2(p*12.0)*0.6+noise2(p*34.0)*0.4;
+	// Cohesion pass (owner: ground detail calm, not busy): the fine detail (grain, pebbles, fallen leaves,
+	// trail stones) is full up close and eases to its own average beyond ~30 m, so far ground keeps its
+	// colour but no longer shimmers as you move; up close it is a little softer than before.
+	float near=1.0-smoothstep(24.0,42.0,length(VERTEX));
+	grain=mix(0.5,grain,near);
 	float water_distance=99.0;
 	for(int i=0;i<8;i++){water_distance=min(water_distance,length((p-basins[i].xy)/basins[i].zw));}
 	float wet=1.0-smoothstep(0.9,1.06,water_distance+(broad-0.5)*0.21);
 	// Ground colours of the earlier build (owner prefers them), with patchy dry and lush grass.
-	vec3 green=mix(vec3(0.18,0.25,0.17),vec3(0.32,0.38,0.24),broad);
+	// Verdant pass (owner, 4 Dec 2026: lush, matching the new plants): a warmer, livelier green, from deep meadow
+	// to sunlit grass in broad soft drifts.
+	vec3 green=mix(vec3(0.17,0.27,0.12),vec3(0.33,0.43,0.19),broad);
 	green=mix(green,green*vec3(1.14,1.06,0.78),0.35*smoothstep(0.45,0.8,noise2(p*0.7+3.0)));
-	green*=0.9+0.2*noise2(p*2.6);
+	green*=0.94+0.12*mix(0.5,noise2(p*2.6),near);
 	// v8: two warped octaves; a single octave of this value noise blends almost linearly inside each cell,
 	// so its threshold drew straight, diamond-shaped patch outlines.
 	vec2 bare_p=p*0.19+11.0+vec2(noise2(p*0.07+5.0),noise2(p*0.07+9.0))*1.6;
-	float bare=smoothstep(0.55,0.8,noise2(bare_p)*0.7+noise2(bare_p*2.3+7.0)*0.3)*0.62;
-	vec3 land=mix(green,vec3(0.33,0.27,0.19),bare);
+	float bare=smoothstep(0.58,0.9,noise2(bare_p)*0.7+noise2(bare_p*2.3+7.0)*0.3)*0.28;  // Verdant pass: fewer, fainter dry patches (were 0.5-0.85, 0.52)
+	vec3 land=mix(green,vec3(0.34,0.33,0.2),bare);  // sun-dried olive turf rather than orange earth
 	vec2 local=vec2(dot(p,island_axis),dot(p,vec2(-island_axis.y,island_axis.x)));
 	float canopy=min(length((local-vec2(3,18))/vec2(26,18)),length((local-vec2(18,-25))/vec2(26,18)));
 	// v8: the forest floor and the banks come from per-vertex values that blend in straight lines across each
@@ -83,7 +92,7 @@ void fragment() {
 	vec3 stone=mix(vec3(0.31,0.31,0.28),vec3(0.45,0.44,0.37),smoothstep(0.28,0.5,layers));  // v9: matches the darker limestone
 	stone=mix(stone,vec3(0.56,0.53,0.45),smoothstep(0.52,0.72,layers));
 	stone=mix(stone,vec3(0.55,0.45,0.31),smoothstep(0.6,0.8,noise2(p*0.17+31.0))*0.5);
-	stone*=0.9+0.2*noise2(vec2(along*2.6,ground.y*3.1));
+	stone*=0.92+0.16*mix(0.5,noise2(vec2(along*2.6,ground.y*3.1)),near);
 	float moss=smoothstep(0.45,0.68,noise2(p*0.42))*smoothstep(0.35,0.84,ground_up);
 	land=mix(land,mix(stone,green*0.91,moss*0.65),cliff);
 	// Stream beds, banks and shores are cobbles and gravel, not mud.
@@ -96,9 +105,10 @@ void fragment() {
 		float d=length(cp-c-vec2(hash(c),hash(c+3.1)));
 		if(d<d1){d1=d;tone=hash(c+9.7);}
 	}}
-	float pebble=1.0-smoothstep(0.38,0.62,d1);
+	float pebble=mix(0.3,1.0-smoothstep(0.3,0.68,d1),near);
+	tone=mix(0.5,tone,near);
 	vec3 gravel=mix(vec3(0.23,0.21,0.17),vec3(0.34,0.31,0.25),grain);
-	vec3 cobble=mix(gravel,mix(vec3(0.38,0.35,0.29),vec3(0.55,0.51,0.43),tone),pebble*0.85);
+	vec3 cobble=mix(gravel,mix(vec3(0.37,0.345,0.29),vec3(0.48,0.45,0.38),tone),pebble*0.65);
 	// A narrow band at the waterline, breaking up into moss and gravel patches further out.
 	float bank=max(wet,smoothstep(0.72,0.9,COLOR.g+edge_noise*0.7));
 	bank*=1.0-smoothstep(0.35,1.1,above+edge_noise*0.8);  // v9: gravel at the water's edge, soil and turf higher up the bank
@@ -108,22 +118,30 @@ void fragment() {
 	// v8: lush marsh between the pools (owner): dark wet mud and deep moss instead of cobbles.
 	float marsh=smoothstep(0.3,0.62,UV.x+edge_noise*0.45)*(1.0-cliff);
 	float tussock=noise2(p*0.55+71.0)*0.62+noise2(p*1.9+13.0)*0.38;
-	vec3 mud=mix(vec3(0.135,0.135,0.100),vec3(0.235,0.220,0.155),noise2(p*0.9+29.0)*0.7+grain*0.3);
-	vec3 mossy=mix(vec3(0.150,0.235,0.090),vec3(0.330,0.420,0.165),noise2(p*1.3+47.0)*0.65+grain*0.35);
-	vec3 swamp=mix(mud,mossy,smoothstep(0.34,0.50,tussock));
-	swamp=mix(swamp,mud*0.74,smoothstep(0.86,1.02,COLOR.g+(0.5-tussock)*0.55)*0.85);  // dark mud in patches by the water
+	// v9 (owner: the swamp's black-and-green ground was ugly): olive-brown mud and soft moss mounds, never
+	// near black (0.135 became almost black once converted to linear light).
+	vec3 mud=mix(vec3(0.215,0.200,0.135),vec3(0.315,0.290,0.190),noise2(p*0.9+29.0)*0.7+grain*0.3);
+	vec3 mossy=mix(vec3(0.250,0.315,0.140),vec3(0.400,0.455,0.215),noise2(p*1.3+47.0)*0.65+grain*0.35);
+	vec3 swamp=mix(mud,mossy,smoothstep(0.30,0.52,tussock));
+	swamp=mix(swamp,mud*0.86,smoothstep(0.86,1.02,COLOR.g+(0.5-tussock)*0.55)*0.6);  // wet mud in patches by the water
 	land=mix(land,swamp,marsh*0.96);
 	// v8: worn trails: trodden earth with ragged edges and a few stones, subtle in the grass.
 	float tread=texture(trail_map,(p+vec2(1024.0))/2048.0).r;
 	float worn=smoothstep(0.22,0.72,tread+(noise2(p*1.6+61.0)-0.5)*0.55+(noise2(p*5.0)-0.5)*0.25)*(1.0-cliff);
 	vec3 earth=mix(vec3(0.27,0.215,0.135),vec3(0.41,0.335,0.215),noise2(p*0.8+3.0)*0.6+grain*0.4);
-	earth=mix(earth,vec3(0.5,0.46,0.37),step(0.8,noise2(p*7.0+9.0))*0.55);
+	earth=mix(earth,vec3(0.46,0.42,0.34),smoothstep(0.76,0.86,noise2(p*7.0+9.0))*0.3*near);
 	earth*=1.0-litter*0.22;
-	land=mix(land,earth,worn*0.78);
+	land=mix(land,earth,worn*0.55);  // Verdant pass (owner: fewer trails): fainter, the grass half over them
+	// v9: the small forest streams' beds: dark wet earth with pebbles, and a damp margin round them and
+	// round the puddles.
+	float brook=texture(brook_map,(p+vec2(1024.0))/2048.0).r;
+	vec3 brook_bed=mix(vec3(0.11,0.1,0.075),mix(vec3(0.24,0.22,0.18),vec3(0.36,0.33,0.27),tone),pebble*0.7);
+	land=mix(land,land*vec3(0.62,0.66,0.56),smoothstep(0.05,0.35,brook));
+	land=mix(land,brook_bed,smoothstep(0.45,0.8,brook));
 	// Water update: the bed under lakes and marshes is dark mud (moonlight through clear water lit a pale bed
 	// in patches), and plunge pools under waterfalls (COLOR.a below 1) have a pale bed so they read turquoise.
 	float bed=1.0-smoothstep(0.55,0.95,water_distance+(broad-0.5)*0.21);
-	land=mix(land,mix(vec3(.07,.075,.05),vec3(.12,.13,.08),broad),bed);
+	land=mix(land,mix(mix(vec3(.07,.075,.05),vec3(.12,.13,.08),broad),mix(vec3(.15,.16,.09),vec3(.22,.22,.13),broad),marsh),bed);  // v9: a murky olive bed under the swamp's shallow water
 	land=mix(land,mix(vec3(0.6,0.6,0.55),vec3(0.72,0.71,0.64),grain),(1.0-COLOR.a)*0.9*(1.0-smoothstep(0.06,0.2,slope))*(1.0-smoothstep(-0.2,0.3,above)));  // v8: the bed, not the gorge walls; v9: only under the pool
 	// v9: damp ground just above the waterline: darker and a little greener, fading out over half a metre
 	// with a ragged edge, so a shore reads as wet soil meeting the water rather than a pale rim.
@@ -137,7 +155,7 @@ void fragment() {
 	vec2 q=fract(tile)-.5;
 	q=mat2(vec2(cos(turn),sin(turn)),vec2(-sin(turn),cos(turn)))*q;
 	float leaf=(1.-smoothstep(.55,.85,abs(q.x)*2.55+abs(q.y)*8.5))*step(.73,hash(id+7.))*litter*(1.0-worn*0.7);
-	land=mix(land,mix(vec3(.18,.115,.066),vec3(.35,.285,.15),hash(id+13.)),leaf*.67);
+	land=mix(land,mix(vec3(.22,.16,.09),vec3(.32,.27,.15),hash(id+13.)),leaf*.45*near);
 	land=mix(land,vec3(.23,.23,.19),COLOR.g*.3*smoothstep(.59,.78,grain)*(1.0-marsh));
 	float relief=(layers*0.4+noise2(vec2(along*1.7,ground.y*1.9))*0.35)*cliff;
 	vec3 dx=dFdx(VERTEX);
@@ -171,9 +189,10 @@ void fragment() {
 	}
 	// v8: contact shade round trunks, broken up a little so it never reads as a disc.
 	float occlusion=texture(shade_map,(p+vec2(1024.0))/2048.0).r*(0.75+0.5*noise2(p*0.9+83.0));
-	land*=1.0-clamp(occlusion,0.0,1.0)*0.28;
-	ALBEDO=land*(0.91+mix(grain,0.5,cliff)*0.18);
-	ALBEDO = pow(max(ALBEDO, vec3(0.0)), vec3(2.2));  // v8: colours authored for the Compatibility renderer (see the v8 note where island.gd sets up the flora materials)
+	land=mix(land,mix(vec3(0.15,0.24,0.09),vec3(0.22,0.3,0.12),grain),clamp(occlusion,0.0,1.0)*0.3*(1.0-cliff)*(1.0-worn));  // v9: a moss skirt at the foot of trees and rocks
+	land*=1.0-clamp(occlusion,0.0,1.0)*0.32;
+	ALBEDO=land*(0.94+mix(grain,0.5,cliff)*0.12);
+	ALBEDO = nature_linear(nature_palette(ALBEDO, 0.0));  // v8: colours authored for the Compatibility renderer; cohesion pass: the shared palette
 	EMISSION=underwater_light(ground,ALBEDO);
 	// v9 (owner): a soft pool of each glowing plant's light on the ground round its foot, night only.
 	EMISSION+=texture(glow_map,(p+vec2(1024.0))/2048.0).rgb*night_glow*0.9*(1.0-cliff);

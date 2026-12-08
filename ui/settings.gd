@@ -11,17 +11,19 @@ const PRESET_NAMES := ["Low", "Medium", "High", "Ultra"]
 # shadow_reach: how far the sun and moon cast shadows (m), lod: mesh LOD threshold (higher = coarser),
 # far: where trees hand over to the merged far forest (m), grass: how far real grass reaches (m),
 # ssao / ssil: screen-space ambient occlusion and indirect light.
-# v8: no preset uses MSAA. Its edge samples fall just outside leaf triangles, where the foliage colour
-# conversions (vertex colours read as display colours) gave invalid values that showed as bright green
-# specks on plants at night. FXAA instead.
+# v8 turned MSAA off: its edge samples fall just outside leaf triangles, where the vertex colours are
+# extrapolated, and converting a negative colour gave invalid values (bright green specks at night).
+# Cohesion pass (owner: smooth, steady edges): colours are clamped before conversion
+# (world/nature.gdshaderinc), so MSAA is back from Medium up, with the leaf and grass cut-outs smoothed across
+# its samples (alpha to coverage). FXAA blurred the whole frame and could not steady thin leaves; Low keeps it.
 const PRESETS := {
-	"Low": {"msaa": 0, "scale": 0.77, "shadow": 2048, "shadow_reach": 70.0, "soft": 0, "lod": 2.0, "far": 90.0, "grass": 30.0, "plants": 0.65, "ssao": false, "ssil": false,
+	"Low": {"msaa": 0, "fxaa": true, "scale": 0.77, "shadow": 2048, "shadow_reach": 70.0, "soft": 0, "lod": 2.0, "far": 90.0, "grass": 30.0, "plants": 0.65, "ssao": false, "ssil": false,
 		"ssr": 0, "sea_grid": 110, "ripple_res": 128, "caustics": false, "shafts": false, "splits": 2, "fog_volume": 32},
-	"Medium": {"msaa": 0, "fxaa": true, "scale": 1.0, "shadow": 2048, "shadow_reach": 100.0, "soft": 1, "lod": 1.0, "far": 120.0, "grass": 40.0, "plants": 0.8, "ssao": false, "ssil": false,
+	"Medium": {"msaa": 1, "scale": 1.0, "shadow": 2048, "shadow_reach": 100.0, "soft": 1, "lod": 1.0, "far": 120.0, "grass": 40.0, "plants": 0.8, "ssao": true, "ssil": false,
 		"ssr": 10, "sea_grid": 170, "ripple_res": 256, "caustics": true, "shafts": true, "splits": 2, "fog_volume": 48},
-	"High": {"msaa": 0, "fxaa": true, "scale": 1.0, "shadow": 4096, "shadow_reach": 170.0, "soft": 2, "lod": 1.0, "far": 170.0, "grass": 65.0, "ssao": true, "ssil": false,
+	"High": {"msaa": 1, "scale": 1.0, "shadow": 4096, "shadow_reach": 170.0, "soft": 2, "lod": 1.0, "far": 170.0, "grass": 65.0, "ssao": true, "ssil": false,
 		"ssr": 20, "sea_grid": 220, "ripple_res": 256, "caustics": true, "shafts": true, "splits": 4, "fog_volume": 64},
-	"Ultra": {"msaa": 0, "fxaa": true, "scale": 1.0, "shadow": 8192, "shadow_reach": 240.0, "soft": 3, "lod": 0.75, "far": 220.0, "grass": 85.0, "ssao": true, "ssil": true,
+	"Ultra": {"msaa": 2, "scale": 1.0, "shadow": 8192, "shadow_reach": 240.0, "soft": 3, "lod": 0.75, "far": 220.0, "grass": 85.0, "ssao": true, "ssil": true,
 		"ssr": 32, "sea_grid": 256, "ripple_res": 512, "caustics": true, "shafts": true, "splits": 4, "fog_volume": 96},
 }
 
@@ -29,8 +31,11 @@ var g  # island.gd
 var preset := "Medium"
 var sensitivity := 1.0           # x the base turn rate
 var volume := 0.8                # 0..1
+var mix := {"Effects": 1.0, "Ambience": 0.8, "Creatures": 1.0}  # sound pass: per-bus levels (world/sound.gd buses), 0..1
 var fullscreen := true
 var show_fps := false
+var head_bob := 1.0               # player/arms.gd: head bob, landing dip and lean (0 turns them off)
+var menu_open := false            # opened from the main menu (ui/main_menu.gd) before the island exists
 
 var panel := PanelContainer.new()
 var fps_label := Label.new()
@@ -58,6 +63,9 @@ func load_settings() -> void:
 	show_fps = bool(cfg.get_value("video", "show_fps", show_fps))
 	sensitivity = clampf(float(cfg.get_value("input", "sensitivity", sensitivity)), 0.2, 3.0)
 	volume = clampf(float(cfg.get_value("audio", "volume", volume)), 0.0, 1.0)
+	head_bob = clampf(float(cfg.get_value("input", "head_bob", head_bob)), 0.0, 1.0)
+	for bus in mix:
+		mix[bus] = clampf(float(cfg.get_value("audio", bus.to_lower(), mix[bus])), 0.0, 1.0)
 
 func save_settings() -> void:
 	var cfg := ConfigFile.new()
@@ -65,7 +73,10 @@ func save_settings() -> void:
 	cfg.set_value("video", "fullscreen", fullscreen)
 	cfg.set_value("video", "show_fps", show_fps)
 	cfg.set_value("input", "sensitivity", sensitivity)
+	cfg.set_value("input", "head_bob", head_bob)
 	cfg.set_value("audio", "volume", volume)
+	for bus in mix:
+		cfg.set_value("audio", bus.to_lower(), mix[bus])
 	cfg.save(PATH)
 
 # Apply everything that can change at run time. (The window mode is left alone when headless.)
@@ -97,6 +108,9 @@ func apply() -> void:
 	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_MEDIUM if fine else RenderingServer.ENV_SSAO_QUALITY_LOW,
 		not fine, 0.5, 2, 50.0, 300.0)
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.0001)))
+	preload("res://world/sound.gd").ensure_buses()
+	for bus in mix:
+		AudioServer.set_bus_volume_db(AudioServer.get_bus_index(bus), linear_to_db(maxf(mix[bus], 0.0001)))
 	if g.water != null:
 		g.water.apply_quality(p)
 	if DisplayServer.get_name() != "headless":
@@ -131,7 +145,7 @@ func toggle_fullscreen() -> void:
 func _process(_delta: float) -> void:
 	if show_fps:
 		fps_label.text = "%d FPS  %s" % [Engine.get_frames_per_second(), preset]
-	panel.visible = g.started and not g.ended and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+	panel.visible = menu_open or (g.started and not g.ended and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED)
 
 func row(parent: Control, text: String) -> HBoxContainer:
 	var line := HBoxContainer.new()
@@ -192,6 +206,17 @@ func build_ui() -> void:
 		sensitivity = v
 		save_settings())
 	mouse.add_child(sensitivity_slider)
+	var bob_line := row(column, "Head bob")
+	var bob_slider := HSlider.new()
+	bob_slider.min_value = 0.0
+	bob_slider.max_value = 1.0
+	bob_slider.step = 0.05
+	bob_slider.value = head_bob
+	bob_slider.custom_minimum_size = Vector2(250, 0)
+	bob_slider.value_changed.connect(func(v: float) -> void:
+		head_bob = v
+		save_settings())
+	bob_line.add_child(bob_slider)
 	var sound := row(column, "Volume")
 	volume_slider.min_value = 0.0
 	volume_slider.max_value = 1.0
@@ -203,6 +228,19 @@ func build_ui() -> void:
 		apply()
 		save_settings())
 	sound.add_child(volume_slider)
+	for bus in mix:
+		var line := row(column, "  " + bus)
+		var slider := HSlider.new()
+		slider.min_value = 0.0
+		slider.max_value = 1.0
+		slider.step = 0.05
+		slider.value = mix[bus]
+		slider.custom_minimum_size = Vector2(250, 0)
+		slider.value_changed.connect(func(v: float) -> void:
+			mix[bus] = v
+			apply()
+			save_settings())
+		line.add_child(slider)
 	var screen := row(column, "Display")
 	fullscreen_box.text = "Full screen (F11)"
 	fullscreen_box.button_pressed = fullscreen
@@ -214,7 +252,11 @@ func build_ui() -> void:
 	screen.add_child(fps_box)
 	var resume := Button.new()
 	resume.text = "Resume (or click outside)"
-	resume.pressed.connect(func() -> void: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
+	resume.pressed.connect(func() -> void:
+		if menu_open:
+			menu_open = false  # back to the main menu
+		else:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED)
 	column.add_child(resume)
 	var quit := Button.new()
 	quit.text = "Quit game"

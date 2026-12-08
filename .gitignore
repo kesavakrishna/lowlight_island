@@ -14,3 +14,6 @@ capture-v5.txt
 world/review/look/
 world/review/tour/
 world/review/scenery/
+
+# Sound pass: Freesound originals (large; re-download with audio/tools/freesound.mjs get <id>)
+audio/raw/

@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode diffuse_lambert_wrap, specular_disabled;
 #include "res://world/clouds.gdshaderinc"  // world v7: moving cloud shadows
+#include "res://world/nature.gdshaderinc"  // cohesion pass: the shared palette
 // World update: the far forest. Merged crown blobs (island.gd build_far_forest) that stand in for every
 // tree beyond about 190 m, out to the horizon: leafy speckle, darker undersides, backlit glow.
 
@@ -13,7 +14,7 @@ float hash(vec3 p) {
 }
 
 void vertex() {
-	tint = pow(COLOR.rgb, vec3(2.2));  // vertex colours are sRGB
+	tint = nature_linear(nature_palette(COLOR.rgb, 1.0));  // vertex colours are sRGB
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	underside = clamp((MODEL_NORMAL_MATRIX * NORMAL).y, -1.0, 1.0);
 }

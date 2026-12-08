@@ -164,7 +164,7 @@ func add_tower(p: Vector3, radius: float, height: float, lean: Vector2) -> void:
 				kind = "Windswept Coastal Tree distant"
 				size = rng.randf_range(0.25, 0.5)
 			else:
-				kind = ["Windbreak Scrub", "Terrace Myrtle", "Windbreak Scrub - spreading"][rng.randi()%3]
+				kind = ["Windbreak Scrub", "Stone Heather", "Windbreak Scrub - spreading"][rng.randi()%3]
 				size = rng.randf_range(1.1, 2.4)
 		elif rng.randf() < 0.5:
 			kind = "Trailing Moss Curtain" if rng.randf() < 0.65 else "Hanging Root Veil"
@@ -240,7 +240,12 @@ func add_boulder(p: Vector3, size: float, solid: bool) -> void:
 		return
 	var basis := Basis(Vector3.UP, rng.randf()*TAU).scaled(Vector3(size*rng.randf_range(0.9, 1.35), size*rng.randf_range(0.8, 1.1), size))
 	var mesh: ArrayMesh = boulder_meshes[rng.randi()%boulder_meshes.size()]
-	var pose := Transform3D(basis, p-Vector3.UP*size*0.2)
+	# v9 (owner: rocks should feel solid): bedded deeper and tilted with the slope, not perched on it.
+	var dx: float = g.ground_surface_height(p+Vector3(1.5, 0, 0))-g.ground_surface_height(p-Vector3(1.5, 0, 0))
+	var dz: float = g.ground_surface_height(p+Vector3(0, 0, 1.5))-g.ground_surface_height(p-Vector3(0, 0, 1.5))
+	var slope_normal := Vector3(-dx/3.0, 1.0, -dz/3.0).normalized()
+	basis = Basis(Quaternion(Vector3.UP, Vector3.UP.slerp(slope_normal, 0.7).normalized()))*basis
+	var pose := Transform3D(basis, p-Vector3.UP*size*0.32)
 	# Drawn from a per-cell MultiMesh (flush_boulders); only its collision is a node.
 	if boulders_flushed:
 		batch(mesh, [pose], material, 260.0, true)

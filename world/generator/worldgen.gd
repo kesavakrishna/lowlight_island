@@ -380,7 +380,7 @@ func build_height() -> void:
 			var cliff := smoothstep(0.35, 0.7, wh)
 			# v9: the shore starts at the sea's level (it started 1.5 m above it, a step down into the water at
 			# every beach, so waves had no slope to run up) and rejoins the old profile 25 m inland.
-			var shore := lerpf(SEA+0.08, 0.3, smoothstep(0.0, 25.0, c)*(1.0-cliff)+cliff)
+			var shore := lerpf(SEA+0.34, 0.3, smoothstep(0.0, 25.0, c)*(1.0-cliff)+cliff)  # just above high tide (owner)
 			h = minf(h, shore+c*lerpf(0.09, 1.6, cliff)+maxf(c-40.0, 0.0)*0.6)
 			height[i] = h
 	# Flatten the crash site (the expedition starts at the origin).
@@ -960,20 +960,75 @@ func carve_deltas() -> void:
 				weights[BEACH][i] = maxf(weights[BEACH][i], fan)
 
 # Wetland pools: shallow standing water in the low wetland ground.
+# v9 (owner: a beautiful, realistic swamp): flooded ground. One water table across the wetland (its ground
+# blurred over about 25 m, so neighbouring pools lie level), and low, soft mounds rising out of it: shallow
+# murky water spreads between them instead of separate puddles, each at its own height with a hard bank.
+# Each connected pool then lies perfectly flat where the ground allows. Its own noise (no rng draw), so
+# nothing generated later shifts.
 func carve_marsh() -> void:
-	for z in range(N):
-		for x in range(N):
+	var mound := FastNoiseLite.new()
+	mound.seed = seed_value+5303
+	mound.frequency = 0.07
+	mound.fractal_octaves = 3
+	var table := PackedFloat32Array(height)
+	for pass_index in range(3):
+		for axis_step in [1, N]:
+			var next := PackedFloat32Array(table)
+			for z in range(3, N-3):
+				for x in range(3, N-3):
+					var i := z*N+x
+					if weights[WET][i] < 0.3:
+						continue
+					var s := 0.0
+					for d in range(-3, 4):
+						s += table[i+d*axis_step]
+					next[i] = s/7.0
+			table = next
+	for z in range(3, N-3):
+		for x in range(3, N-3):
 			var i := z*N+x
 			var w := weights[WET][i]
-			if w < 0.55 or water_kind[i] != NONE or coast[i] < 20.0:
+			if w < 0.4 or water_kind[i] != NONE or coast[i] < 14.0:
 				continue
 			var p := cell_pos(x, z)
-			var m := nz_marsh.get_noise_2d(p.x*2.0, p.y*2.0)
-			if m > 0.15:
-				var level := height[i]+0.05
+			var flood := smoothstep(0.4, 0.75, w)
+			var level := table[i]+0.05
+			var ground := level-0.16+mound.get_noise_2d(p.x, p.y)*0.95  # mounds to about +0.5 m, pools to about -0.7 m
+			height[i] = lerpf(height[i], ground, flood)
+			if flood > 0.35 and height[i] < level-0.04:
 				water_level[i] = level
 				water_kind[i] = MARSH
-				height[i] -= lerpf(0.2, 0.7, smoothstep(0.15, 0.45, m))
+				height[i] = maxf(height[i], level-0.75)  # shallow: wade through it
+	# Each connected pool lies flat at its mean level when its table varies by less than 0.5 m.
+	var seen := PackedByteArray()
+	seen.resize(N*N)
+	for start in range(N*N):
+		if water_kind[start] != MARSH or seen[start] == 1:
+			continue
+		var pool: Array[int] = [start]
+		seen[start] = 1
+		var k := 0
+		while k < pool.size():
+			var i: int = pool[k]
+			k += 1
+			for o in [-1, 1, -N, N]:
+				var j: int = i+o
+				if j >= 0 and j < N*N and seen[j] == 0 and water_kind[j] == MARSH:
+					seen[j] = 1
+					pool.append(j)
+		var low := INF
+		var high := -INF
+		var total := 0.0
+		for i in pool:
+			low = minf(low, water_level[i])
+			high = maxf(high, water_level[i])
+			total += water_level[i]
+		if high-low > 0.5:
+			continue
+		var flat := total/pool.size()
+		for i in pool:
+			water_level[i] = flat
+			height[i] = minf(height[i], flat-0.06)
 
 func fresh_water_distance() -> void:
 	var field := PackedFloat32Array()

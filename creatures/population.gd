@@ -53,7 +53,7 @@ var enabled := OS.get_environment("LOWLIGHT_SOLO_CREATURE") != "1"
 func setup(island) -> void:
 	game = island
 	if not enabled:
-		print("creature population: off (LOWLIGHT_SOLO_CREATURE=1)")
+		print("creature population: off (LOWLIGHT_SOLO_CREATURE=1, or a multiplayer session)")
 		return
 	rng.seed = int(game.world_seed) * 7919 + 17
 	var avoid: Array[Vector3] = [Vector3.ZERO, game.field, game.tree, game.cave, game.radio, game.dock]
@@ -353,6 +353,12 @@ func update_hollow(c: Creature, delta: float, chasers: int) -> void:
 				c.detection = minf(c.detection + rate * delta, 1.0)
 	if not sees:
 		c.detection = maxf(c.detection - 0.5 * delta, 0.0)
+	# Hearing (sound pass): a sound of yours that carries this far (world/sound.gd noise) brings a patrolling
+	# Hollow over to look, to about where it came from.
+	if c.tier == 0 and c.state in ["rest", "patrol"] and not game.test_invisible and dist < game.sound.noise:
+		c.state = "investigate"
+		c.target = p + Vector3(randf_range(-2.0, 2.0), 0.0, randf_range(-2.0, 2.0))
+		c.timer = 0.0
 	match c.state:
 		"rest", "patrol":
 			c.state = "patrol"

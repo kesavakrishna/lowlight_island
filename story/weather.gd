@@ -169,7 +169,7 @@ func step(delta: float) -> void:
 		s.collapse_rope()
 	# Tides: two a day, half a metre either way.
 	tide = sin(t*TAU/((g.NIGHT-2.0-g.FIRST_DAWN)*0.5))
-	g.sea_offset = 0.5*tide
+	g.sea_offset = 0.3*tide  # v9: smaller (owner: the tide flooded the lowered shores)
 
 func swept_away() -> void:
 	var down: Vector3 = -g.side

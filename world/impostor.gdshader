@@ -1,6 +1,10 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley, specular_disabled;
 #include "res://world/clouds.gdshaderinc"  // world v7: moving cloud shadows
+// Cohesion pass: each impostor fades in by its own distance as its tree's distant model fades out (the same
+// dither, opposite halves: world/nature.gdshaderinc), so the far forest no longer swaps a whole cell at once.
+#define NATURE_LOD
+#include "res://world/nature.gdshaderinc"
 // World v7: a far tree impostor (world/impostors.gd). The quad turns about its vertical axis to face the
 // camera and shows the atlas frame (of `frames`, rendered at even turns of the model) nearest the direction
 // it is seen from. INSTANCE_CUSTOM.r = the tree's own turn (0..1 of a full circle).
@@ -11,6 +15,7 @@ varying float v_layer;
 varying float v_own;
 
 void vertex() {
+	NATURE_LOD_VERTEX
 	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	float size = length(MODEL_MATRIX[1].xyz);
 	vec3 cam = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
@@ -28,13 +33,17 @@ void vertex() {
 	v_own = fract(sin(dot(floor(origin.xz), vec2(12.9898, 78.233))) * 43758.5453);
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(world, 1.0)).xyz;
 	NORMAL = (inverse(MODEL_MATRIX) * vec4(normalize(to_cam * 0.6 + vec3(0.0, 0.8, 0.0)), 0.0)).xyz;
+	NATURE_LOD_COLLAPSE(vec3(0.0))
 }
 
 void fragment() {
+	NATURE_LOD_FRAGMENT
 	vec2 uv = vec2((v_frame + UV.x) / float(frames), UV.y);
 	vec4 c = texture(atlas, vec3(uv, v_layer));
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.45;
+	ALPHA_ANTIALIASING_EDGE = 0.3;
+	ALPHA_TEXTURE_COORDINATE = uv * vec2(textureSize(atlas, 0).xy);
 	// v8: each crown its own shade, darker below and brighter on top, so the far forest reads as many
 	// separate trees instead of one flat wash.
 	vec3 own_tint = mix(vec3(0.72, 0.82, 0.86), vec3(1.22, 1.14, 0.82), v_own);

@@ -44,7 +44,8 @@ func check() -> void:
 	var missing: Array = counts.keys().filter(func(k: String) -> bool: return counts[k] == 0)
 	print("planted: ", counts)
 	report(missing.size() <= 3, "nearly every new species is on the island (missing %s)" % str(missing))
-	var climbable := ["Moss Titan", "Cloud Crown A", "Cloud Crown B", "Terrace Tree", "Bonsai Cedar", "Shelf Giant", "Strangler Fig"]
+	var climbable := ["Moss Titan", "Cloud Crown A", "Cloud Crown B", "Terrace Tree", "Bonsai Cedar", "Shelf Giant", "Strangler Fig",
+		"Canopy Monarch", "Parasol Tree", "Cloud Puff Tree", "Tiered Glade Tree", "Twin Fig", "Blossom Tree"]  # Verdant pass: the new trees too
 	var tried := {}
 	var climbed := 0
 	var down := 0

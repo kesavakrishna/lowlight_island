@@ -1196,6 +1196,8 @@ func v3(a: Array) -> Vector3:
 	return Vector3(a[0], a[1], a[2])
 
 func save_game() -> void:
+	if g.session.active:
+		return  # multiplayer never writes the solo save (net/session.gd)
 	var p: Vector3 = g.player.position
 	var data := {
 		"seed": g.world_seed, "day": day, "time": g.time, "player": [p.x, p.y, p.z], "facing": g.player.rotation.y,
@@ -1338,10 +1340,12 @@ func step(delta: float) -> void:
 	last_vy = 0.0 if on_floor or not g.climb_path.is_empty() else player.velocity.y
 	update_breath(delta)
 	update_pry(delta)
-	update_sleepers(delta)
+	if not g.session.active:  # multiplayer stage 1: no creatures yet
+		update_sleepers(delta)
 	if g.ended:
 		return
-	threats.step(delta, player_speed)
+	if not g.session.active:
+		threats.step(delta, player_speed)
 	if g.ended:
 		return
 	weather.step(delta)

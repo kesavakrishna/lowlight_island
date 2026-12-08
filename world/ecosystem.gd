@@ -22,13 +22,14 @@ const WET_STONES := ["Thumbprint River Pebble","Quartz-Ribbon Skipping Stone","S
 const NURSEWOOD := ["Fallen Giant Log A","Fallen Giant Log B","Root Arch","Mossy Root Stump"]
 const NIGHT := ["Glow Tendril Plant","Glow Fan Bromeliad","Magenta Glow Fern","Giant Glow Mushroom A","Giant Glow Mushroom B"]
 
-# v9: [colour, night strength] per glowing surface.
+# v9: [colour, night strength] per glowing surface. (Owner: a realistic glow, a touch dimmer: the strengths
+# were 3-3.6, which blew the caps out to white; the colour now holds, brightest under the cap and on the spots.)
 const NIGHT_COLOURS := {
-	"Giant Glow Mushroom A": {"Glow": [Color("c24bff"), 3.2], "Cap": [Color("5b1fa8"), 1.3], "Spots": [Color("3fe8ff"), 3.6]},
-	"Giant Glow Mushroom B": {"Glow": [Color("2bd6ff"), 3.2], "Cap": [Color("0e5d80"), 1.3], "Spots": [Color("ff4fd6"), 3.6]},
-	"Glow Fan Bromeliad": {"Glow": [Color("38b4ff"), 3.0]},
-	"Magenta Glow Fern": {"Glow": [Color("ff3ccf"), 3.0]},
-	"Glow Tendril Plant": {"Glow": [Color("3cffb1"), 3.0]},
+	"Giant Glow Mushroom A": {"Glow": [Color("c24bff"), 1.7], "Cap": [Color("5b1fa8"), 0.45], "Spots": [Color("3fe8ff"), 2.1]},
+	"Giant Glow Mushroom B": {"Glow": [Color("2bd6ff"), 1.7], "Cap": [Color("0e5d80"), 0.45], "Spots": [Color("ff4fd6"), 2.1]},
+	"Glow Fan Bromeliad": {"Glow": [Color("38b4ff"), 2.0]},
+	"Magenta Glow Fern": {"Glow": [Color("ff3ccf"), 2.0]},
+	"Glow Tendril Plant": {"Glow": [Color("3cffb1"), 2.0]},
 }
 
 func setup(game) -> void:
@@ -299,4 +300,5 @@ func light_nearby(p:Vector3,night:float)->void:
 		if lamp.visible:
 			lamp.position=nearby[i][0]
 			lamp.light_color=nearby[i][1]
-			lamp.light_energy=1.5*night*(1.0-smoothstep(12,20,p.distance_to(lamp.position)))
+			lamp.light_volumetric_fog_energy=0.25  # v9: no glowing cloud in the fog round each plant
+			lamp.light_energy=1.3*night*(1.0-smoothstep(12,20,p.distance_to(lamp.position)))

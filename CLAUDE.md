@@ -6,6 +6,8 @@ Lowlight Island is a first-person survival game in **Godot 4.5.1 / GDScript, For
 
 **The v8 art pass: all four steps (terrain, rocks and cliffs, trees and forest, sky and light) are done.** Open items (frame rate, story props, the owner's feedback) are in the "Progress" section of V8-ART-PLAN.md.
 
+**Multiplayer, stage 1 of 5 (walk together), is built** (MULTIPLAYER-PLAN.md): `net/session.gd`, the MULTIPLAYER panel in `ui/main_menu.gd`, and `island.session`. In a session, creatures and saving are off. Build the later stages only when the owner says so. Check with `world/checks/test-multiplayer.gd` (two copies, host first).
+
 Before changing anything, read in this order:
 
 1. **V8-ART-PLAN.md**: the current work, the owner's decisions, leads for each step, and how to check the work.
@@ -89,6 +91,21 @@ engine/Godot.exe --path . --resolution 1920x1080 --script world/profile_expediti
 ### Other systems
 
 * `ui/settings.gd`: the pause menu and the Low/Medium/High/Ultra presets (`PRESETS`).
+* **Main menu and loading screen** (`ui/main_menu.gd`, `ui/menu_background.gdshader`, picture `ui/menu_background.png`):
+  * Shown only when the game runs itself, before the island is generated.
+  * Buttons: Multiplayer (greyed), New Game, Load Game (continues the save), Settings, Quit.
+  * Build progress: `build_world` is a coroutine and its stages are `await stage("…")` (fractions in `LOAD_PLAN`, measured in ms). Without the menu nothing waits, so tests still get the whole island at once.
+  * The picture is temporary: it has a menu drawn into it, which the shader's shade covers. Replace it with a clean version (same size and layout).
+  * Menu music: the first 13.5 s of Freesound 882819 by quatricise, **CC BY 4.0**. It is the one owner-approved non-CC0 sound and must stay credited (on the menu and in `audio/CREDITS.md`).
+* **Sound** (sound pass, December 2026; read SOUND.md): `world/sound.gd` plays footsteps by surface, movement, ambience by land, hour and weather, rivers, waterfalls and thunder, and keeps `noise` (how far your sounds carry), which the Hollows hear. All recordings are CC0 from Freesound; `audio/tools/` fetches and cuts them, and `audio/CREDITS.md` lists them. Check with `world/checks/test-sound.gd`; listen with `Sound-Board.cmd`.
+* **First-person arms and head motion** (December 2026, owner: arms built in code, bare, shown only while doing something): `player/arms.gd` (a child of the camera) builds two skinned arms with `creatures/creature_kit.gd` and poses them every frame with two-bone IK and finger curls, with no animation clips. The states:
+  * climbing: each hand grips the real bark (`trunk_at`) hand over hand, with a pull-up at the top;
+  * breaststroke and treading water;
+  * gestures detected from the game state: planks picked up (`wood` up), building (`wood` down), a decoy thrown, a hard landing;
+  * hands up when caught.
+
+  `step()` (from `step_world`) gives `head_offset` and `roll`: bob in step with `sound.stride_left`, a landing dip, a strafe lean and a sway in the water, scaled by the Head bob setting (`settings.head_bob`). `player/arms.gdshader` draws the arms at 60% of their depth so they never sink into bark. In the water it draws them at full depth, so they stay under the surface. The water's screen-space reflection ignores hits nearer than 1.2 m (`water.gdshader`). Check with `world/checks/test-arms.gd`. Review with `player/capture_arms.gd` (in the game) and `player/preview_arms.gd` (the arms alone).
+* **Player body, the passenger** (PLAYER-BODY-PLAN.md; stages 1–2 built, waiting for the owner's approval of the look). `player/build_passenger.gd` builds `player/passenger/Passenger.scn` (headless, about 3 s) from CC0 MakeHuman data kept in `../makehuman`, fetched with `player/tools/fetch-makehuman.mjs`; sources are in `player/CREDITS.md`. Shaders: `player/skin.gdshader`, `cloth.gdshader`, `hair.gdshader`. Review pictures: `player/preview_passenger.gd`. Not in the game yet: stage 3 moves `arms.gd` onto this mesh.
 * `creatures/`: rigs and animations are built in code (`build_creatures.gd`, `animate_creatures.gd`); `MODEL-SWAP-SPEC.md` gives the rules for replacing models.
 * `world/make_flora.gd` / `world/bake_leaves.gd` / `flora/*.skeleton.json`: the flora pipeline. Climbable trees use their recorded skeletons for climbing routes and collision.
 * v9 forest pass: `world/make_leaf_atlas.gd` draws `flora/leaf_atlas.res` (painted leaf sprays: crown cards in make_flora, habitat leaves, the floor carpet); `world/leaf_cut.gdshader` cuts the baked canopy models' leaves into small leaves; `world/floor_cover.gd` is the 40 m forest-floor carpet that follows the camera; `world/overgrowth.gd` dresses branches (epiphytes, vines, night glow); `world/night_glow.gd` plants the glowing clusters, ground glow pools and spores. These placements use their own seeds and put the island's shared rng back.

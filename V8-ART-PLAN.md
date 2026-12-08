@@ -4,6 +4,30 @@ The owner's decisions after the island tour (1 December 2026). Tour pictures: `w
 
 ## Next session: start here
 
+**Current state (4 December 2026, late).** Read this block first; the older notes below it describe how the work has been done.
+
+* **Nothing since `bd6b185` is committed.** That covers about 130 files across the cohesion, pop-in/water/vines/swamp, one-art-direction and Verdant passes (sections below). The owner said: don't commit or push until they say so. When they do: commit on branch `world-v7` as `git -c user.name=tanoojyt -c user.email=<owner's email> commit`, without changing the global git config. Never commit `engine/` or `world/review/`.
+* **The latest work is the Verdant pass** (section below): 31 code-built models in the owner's favourite broad-leaf style, rocks and pebbles, grass instead of ferns, fewer trails, greener terrain and calm water below waterfalls. Play it with `Play.cmd`.
+* **Checks after the Verdant pass, all passing:**
+  * expedition 57/57
+  * water 24/24
+  * branch pursuit 7/7 (one sub-case 8/9, as before)
+  * branch climb 4/4
+  * tree ground
+  * new trees (26/26 climbs, every species planted)
+  * stuck (1 of 50 freed)
+  * jump-lod 7
+  * creatures 26/26
+
+  The log is `world/checks-verdant.log`. In that log, test-jungle-v2 and test-water-fit exited 0 without printing PASS lines; their output wasn't inspected, so rerun them and read the output. Don't run `world/run_checks.ps1` blindly: `smoke_island.gd` fails on the pre-v7 geography and then **hangs forever** (it ran for 3 hours). Run the checks one at a time with a timeout instead.
+* **Owner's review of the plains and forest edges** (pictures: `world/review/tour/1057/Plain low 1-2.jpg`, `Edge into forest 1-2.jpg`, `Edge along 1-2.jpg`; views added to `world/capture_tour.gd`, filter with `-- 1057 "Edge,Plain low"`):
+  * Good: plains and forest share one grass and one palette, and the line where the near grass ends doesn't show.
+  * Open:
+    1. The plains still read as separate tufts on smooth green, not a full lush meadow. Next: double the short grass layer in `world/floor_cover.gd` and add a low ground-covering layer, then measure the frame rate.
+    2. Small orange-brown diamond specks (likely falling leaves) float at grass height. Make them smaller and rarer.
+* **Not done yet:** the frame-rate measurement after the Verdant pass (`world/profile_expedition.gd -- 1057 Medium`, windowed). Before the pass, Medium ran Crash 56, Jungle 60, Summit 63, Lake 95, Plain 99 fps on the RTX 2060. The extra grass layers, boulders and rock collisions may cost frames.
+* **Still waiting on the owner:** the speed step (70+ fps in forest with 2x MSAA kept), the bug list and the swamp.
+
 Step 1 (terrain) is done. **The work now is steps 2, 3 and 4, in that order:** rocks and cliffs, then trees and forest, then sky and light. Each step ends with tour pictures for the owner, the checks below, and a progress note in this file. Wait for the owner's go before starting the next step.
 
 How each step was done so far (keep doing it this way):
@@ -100,6 +124,98 @@ How each step was done so far (keep doing it this way):
 * Waterfall: ragged strands with spray at the foot, fuller mist, and steep river water drawn as streaks that run down the fall and thin out over rock. The sheet's underlying 4 m geometry is unchanged.
 * Checks: test-water 24/24, test-expedition 57/57, test-stuck passes, water fit 0.91% hanging, test-expedition-threats 30 pass, 1 fail (the same one as 8a49920).
 * Frame rate, RTX 2060, 1080p Medium, after step 3 → after step 4: Crash 99→98, Jungle 107→106, Lake 146→141, Summit 106→105, Lagoon 167→163, Plain 99→96.
+
+## Verdant pass (4 December 2026)
+
+Owner: new plants, trees, rocks and pebbles in the style of the hand-made models they like (Pink Bract Plant, Heliconia Clump, Split-Leaf Monstera, tree fern, broad rosette). That style uses broad, solid, folded leaves with a pale midrib and chevron veins, clean silhouettes, a matte finish, and crowns of soft leaf cushions. The owner also asked for more grass, fewer ferns, fewer trails, more terrain work, and calm water below the waterfalls. Removed earlier the same day: Brush Bamboo, Giant Reed Bamboo, Purple Bamboo Stand A/B, Bowcane, Terrace Myrtle, Pendant Coffee and Flood Willow. F7 names the models under the crosshair.
+
+* **The Verdant set:** `world/make_stylized.gd` builds 31 models in code. Run it with `--headless --path . --script world/make_stylized.gd [-- Name ...]`.
+  * Trees, each with a distant model and a skeleton: Canopy Monarch, Parasol Tree, Cloud Puff Tree, Tiered Glade Tree, Twin Fig and Blossom Tree are climbable. Fan Crown Palm is scenery.
+  * Fillers: Broadleaf Tree Fern, Young Monarch.
+  * Plants: Broad Banana, Taro Heart, Spoon Rosette, Velvet Calathea, Paddle Ginger, Bird of Paradise, Sunset Heliconia, Broadleaf Fern, Leaf Mound.
+  * Grass: Meadow Tuft, Tall Tuft, Lush Grass Patch.
+  * Bushes, with " - spreading" twins: Laurel Bush, Croton Bush, Blossom Bush, Dome Shrub.
+  * Rocks: Round Boulder A/B/C, Flat Slab, Pebble Scatter, Cobble Cluster.
+  * Materials: shared grey textures in `flora/style/` (leaf veins, bark, rock, moss) times vertex colour. Colours are written as `pow(c, 1.8)` to match the hand-made set's values.
+* **Wiring in `island.gd`:**
+  * The trees join `NEW_TREES` and lead `new_tree_for`, and the new-species share went from 50% to 70%.
+  * Young Monarch and Broadleaf Tree Fern lead the gap fillers.
+  * The bushes join `SHRUBS` (cover for hiding) but keep their own leaves, outside the breeze material.
+  * The plants lead `HABITAT_PALETTES`, `FLOOR_POOL`, the bank mix and the colour beds.
+  * Ferns and the older species stay in the mix, but rarer.
+* **Rocks:** smooth mossy boulders and pebble scatters on the forest floor, drawn from their own random sequence so the rest of the layout doesn't shift. Big ones are solid (`karst.add_rock_collision`) and reserved, so plants keep off. Their Rock surface takes the shared limestone shader; the moss cap keeps its green.
+* **Grass:** `world/floor_cover.gd` has two layers of modelled grass tufts (`grass_mesh`, solid, no atlas) that grow in soft drifts over all dry land, thinner under the forest. The fern layer is at 0.3 density (was 1.0), herbs at 0.55, seedlings at 0.8.
+* **Terrain:** a warmer, livelier green, and fewer, fainter dry patches (olive, not orange).
+* **Trails:** only the story sites are linked (no trails to the river fords), the paths are narrower (1.1 m, was 1.5 m), and they are drawn at 55% strength.
+* **Water below waterfalls:** the sea mesh draws the fresh water at sea level below the coastal falls, and the sea's swell was heaving through those rivers and pools. `water.exposure_at` now interpolates the map, the fresh-water branch of `bake_map` sets exposure to 0, the shader's exposure respects the sea flag, and the tumble runs slower.
+* **Checks:**
+  * test-new-trees climbs the Verdant trees too: 26 of 26 up and down, with every species planted.
+  * test-stuck: 1 of 50 walks needed freeing.
+  * The other results are in `world/checks-verdant.log`; see "Current state" at the top. Don't use `world/checks.log`: it is from a run that hung in smoke_island.
+
+## One art direction pass (4 December 2026)
+
+Owner: "looks good but doesn't feel good: some models have a different art direction". Choices: the older trees set the style; a shared palette, matte shading and wind; the outliers' shapes smoothed; MSAA 2x with soft cut-outs; a dithered cross-fade instead of pop-in; the ground in the shared palette, calm in the distance, softer contrast; moss as a soft wet-side gradient on some trees only, placed by the land, not at random; calm motion.
+
+How it works:
+* `world/nature.gdshaderinc`, included by every plant, tree, rock, grass and ground shader: `nature_palette` (Oklab: greens gather round hue 150, a soft chroma knee, a lightness ceiling for bright leaves), `nature_wind` (one slow gust field; globals `wind_dir`, `wind_strength`), `nature_backlight`, `nature_moss` (the moss field), and the distance fade. Each model fades by its own distance with an ordered dither, measured the way the engine measures (camera `lod_eye` to the model's box centre `lod_centre`). A model that has wholly faded collapses to a point at the end of vertex(). A swap shows the coarse model whole and dissolves the fine one over it.
+* `world/nature.gd` converts every StandardMaterial3D flora surface to `world/plant*.gdshader`. Colour, texture, cut-out, culling and glow carry over; the photo moss texture is dropped. It also builds the moss field (`build_moss_map`: thick by fresh water, in wetlands, in forest shade and in its own patches; none on the coast; less up high; the wet side faces the water). `fade(node, out_start, out_end, in_start, in_end)` sets the engine's culling from the node's box, so call it once the node is filled. The night glow goes through `nature.set_glow`.
+* Moss: bark.gdshader paints an olive gradient up from the foot, higher on the wet side, plus branch tops on mossy trees. make_flora "Moss" sheaths show only on mossy trees. The overgrowth's moss strands hang only where the bark is mossy. Seed 1057: 32% of trees are mossy, 39% in forest. Tour view "Mossy grove".
+* Back faces: Godot already turns NORMAL toward the viewer on a cull_disabled back face (tested in a scene), and a second flip blackens sunlit leaf backs. plant.gdshaderinc has no flip. habitat_wind, leaf_cut and floor_cover keep theirs from before, because their look was tuned with it.
+* MSAA 2x from Medium up, with alpha to coverage on every cut-out (colours are clamped before conversion, which removes the old green specks). Low keeps FXAA. The instance uniform buffer is 1 MB (project.godot).
+* make_flora tubes have more sides and Catmull-Rom smoothed paths. The skeletons are byte-identical.
+* Checks: test-jump-lod-v2 is updated for the dither swap and the shadow-only casters. These pass: creatures 26, expedition 57, water 24, branch pursuit 7, branch climb 4, jungle 11, tree ground, new trees, stuck, water fit. These fail for older reasons:
+  * smoke_island and test-open-world-v2 test the pre-v7 geography.
+  * test-canopy-stealth-v2 fails because the v8 lighting dims less under the canopy.
+  * test-ecosystem expects the karst set-piece models, which were never wired in.
+  * test-forest-walk-v2 stops on terrain at waypoint 6.
+  * test-expedition-threats: the tides are ±0.3 m by the owner's choice, and the Lowlight doesn't wake.
+  * test-island-bridge fails because `refit_blocked_forks` moves the first grove tree's high seat about 3 m off the canopy crossing (the crossing's own log fills the seat). This is a real bug and is not fixed yet.
+* Frame rate (RTX 2060, 1080p, average / 1% low):
+  * Medium: Crash 56/44 (the low is a first-view shader compile), Jungle 60/57, Summit 63/61, Lake 95/86, Plain 99/95, Lagoon 131/105, Underwater 93/80.
+  * Medium with FXAA instead of MSAA: Crash 63/60, Jungle 63/59, Summit 67/63.
+  * High: Crash 45, Jungle 41, Summit 42.
+  * The state just before this pass ran at about 71 fps at the crash site (this pass's features switched off). The 81 in the cohesion notes below predates the pop-in pass. This pass costs about 3 ms there: MSAA 1.5, palette, wind and moss 1.0, the rest 0.5. A 10 m culling margin beyond the fades cost another 1.3 ms and is fixed. In the crash view the shadow-only tree casters hold 4.1M triangles and each near Shelfwood about 300k (mostly leaves). Forest views don't reach 70 yet.
+* Pictures: `world/review/tour/1057-cohesion-compare/` (before | after); the before set is `tour/1057-calm-before/`.
+
+## Pop-in, water, vines, swamp pass (4 December 2026)
+
+Owner's choices: one full waterfall curtain; calm streams in their bed (white only at real drops); small laps rolling in at lake and lagoon edges; keep vine loops only where both ends touch wood; Strangler Fig with a solid trunk; glow in the cap with a tight halo, a touch dimmer; the whole swamp rebuilt (flooded ground, mangroves rooted in water, softer colours and green mist, tall grass and reeds); all pop-in fixes.
+
+* Pop-in: the floor carpet's instances sat on cell boundaries (half-cell grid offset), so plants flipped cell, species and colour as the grid moved; now whole cells and `round()`. Plant batches sit at their cell centre and reach their distance plus the cell's half diagonal, fading (dithered `VISIBILITY_RANGE_FADE_SELF`); species with a distant version batch in 24 m cells (a whole 56 m cell used to swap near/far at once, 28 m from its centre, trees beside the player included) and cross-fade at 26 m + half diagonal. `place_flora` trees swap at 26-46 m, cross-faded over 8 m. Grass and clutter batches fade.
+* Water: river ripples are 2.8x finer at 0.3 strength (they read as ocean swell); white water from the per-vertex drop (`river_cell_colour`/`river_node_colour` blend each node's cells), plus near-vertical faces; the foam ring at a fall's foot is the width + 4 m (was + 9 m); the underside view only when the camera is under that water and never on steep faces (dark navy slabs). Surf: `shore_laps` lips only travel shoreward and fade on the sand; lakes and pools lap faintly; the sea's lace rim is narrower.
+* Waterfall curtain: one full, self-lit sheet (lit as a solid it took only the blue sky ambient from behind and read as a flat blue slab), mostly white with tall streaks, glassy over the lip, white where it lands; it sinks into the pool. Mist card fainter with a depth fade.
+* Vines: wide vines (Liana Loop, Curtain Vine) on branches are fitted end to end between two skeleton points of their branch; no loop on a short or steeply climbing stretch.
+* Strangler Fig: a solid core under 20 thicker strands (`make_flora.gd -- "Strangler Fig"`; skeleton unchanged). Stilt Mangrove: bowed prop roots sunk 0.9 m.
+* Glow: night strengths 1.7/0.45/2.1 (mushrooms) and 2.0 (plants), lights 1.3 with little fog scattering, bloom levels 0/0.5/0.8/0.45/0.12, intensity 0.7.
+* Swamp: `worldgen.carve_marsh` lays one water table over the wetland with low mounds (own noise) and flat connected pools; olive mud and moss (`terrain.gdshader`), murky green water; mangrove stands wade in the water or stand at its edge; tall grass tufts, reeds and cattails round every pool; `build_swamp_mist` fog volumes.
+* `make_flora.gd` takes model names to rebuild only those; `capture_tour.gd` takes a second argument (view names to keep) and has Fall pool, Fall night, River steep, Swamp water/dusk, mangrove, Glow night and Strangler fig views.
+
+## Cohesion pass: plan (4 December 2026)
+
+Owner: rivers too wild, tides out of place, the fern carpet doesn't match our art direction (minor changes only), vines out of place, models feel placed rather than solid, grassland should be more open, the forest needs rock formations and small streams and puddles, and everything should read as one ecosystem in one art direction. Decisions: **tide about ±0.3 m with shores rising a little sooner**; **shallow ribbon streams** (walk-through) and puddles; **half-resolution AO on Medium**; **forest rock formations every 60-100 m**.
+
+Causes and fixes:
+1. Rivers: v9 rapids shading fires on any surface steeper than ~10°, and every river's edge dips into its bank, so all banks churn white. Rapids only from real drops between water levels (`COLOR.g`); slower flow detail.
+2. Tides: beaches start at sea level but the tide is ±0.5 m, so high tide floods a strip of shore and the river mouths over plants, carpet and rocks (the sea draws wherever the ground is low). Tide ±0.3 m, shores rise sooner, nothing planted below the high-tide line, wet sand marks it.
+3. Fern carpet: high-contrast photographic-looking cards with dark leaf edges against our matte modelled style, and it grows on beaches. Flatter, softer shading, our grass palette, a little smaller and sparser, fewer pink drifts, off sand.
+4. Vines: Curtain Vine (6 m wide) and Liana Loop (13 m) dropped at one branch point with a random turn stick out through the air; Hanging Glow Roots (9 m) hang into the ground. Align the wide vines along their branch and scale to it, small strands at points, roots sized to the branch's height.
+5. Solidity: no contact shade under rocks, logs, bushes and flowers, no AO on Medium, rocks and logs sit on slopes instead of in them, nothing grows round their feet, every instance the same. Contact shade for everything, bedding and tilt to the slope with a moss skirt, plants round the feet, per-instance size and colour, AO on Medium.
+6. Grassland: thin plains to wide clumped grass with single-flower drifts and a few lone trees on rises.
+7. Forest rock: mossy outcrops, boulder piles, broken ledges on slopes, split rocks with ferns, stones along streams, every 60-100 m in forest, planted on and around.
+8. Small water: 0.5-1.5 m ribbon streams from springs at rock feet down to the nearest river over a painted wet bed with pebbles, stones and ferns; puddles in hollows with damp ground.
+9. One ecosystem, one look: shared matte shading, palette and backlight across the three foliage families; ferns and moss thicken toward water, drier ridges grassier, ferns and moss at rock feet, fungi on logs, glow plants by water.
+
+Progress (4 December 2026; pictures `tour/1057-v9-cohesion4/`, views "Forest stream", "Forest rocks", "Puddle"):
+
+* Rivers: rapids only from `COLOR.g` (real drops); flow detail slower (0.1-0.4 m/s).
+* Tides: ±0.3 m (`weather.gd`); shores start at sea level + 0.34 m (`worldgen.build_height`), just above high tide.
+* Fern carpet: matte (the drawn leaves blended 60% toward flat), our grass palette, a little smaller and sparser, pink drifts 3%; off beaches and 12 m from the coast.
+* Vines: wide vines (Curtain Vine, Liana Loop) run along their branch and are sized to it; everything hanging ends at least a metre above the ground (glow roots too).
+* Solidity: AO on Medium (half resolution); contact shade includes the rocks, with a moss skirt at the feet of trees and rocks (`terrain.gdshader`); boulders bedded by a third and tilted 70% toward the slope (`karst.add_boulder`); every batched plant has its own slight brightness and warmth (`batch_jungle_plants`).
+* Grassland: a lone tree on about half the plains (was 1-3 each), two smaller single-flower drifts at most.
+* `world/forest_features.gd`: forest rock formations every ~80 m (outcrops, boulder piles, split rocks, ledges along slopes; seed 1057: 33, 139 boulders, reserved through `karst.reserve`, so ferns crowd their feet and trees keep off); small streams from springs at formations and seeps on slopes downhill to the rivers (21), thin water ribbons over painted wet beds (`brook_map`) with stones and ferns along them; puddles in hollows (19) with damp ground and ferns. The floor carpet keeps off streams, puddles and formations.
+* Frame rate, RTX 2060, 1080p Medium (avg / 1% low): Crash 81/74, Jungle 83/77, Lake 115/103, Summit 85/81, Lighthouse night 173/142, Lagoon 152/120, Underwater 100/84, Plain 117/110. Every profiled view stays above 70 fps on Medium.
 
 ## Forest pass: decisions (3 December 2026)
 

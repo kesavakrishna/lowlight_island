@@ -134,8 +134,9 @@ func make_layers(entries_by_cell: Dictionary) -> void:
 		layer.material_override = mat
 		layer.position = anchor
 		layer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		layer.visibility_range_begin = g.far_distance
-		layer.visibility_range_begin_margin = 10.0
+		# Cohesion pass: each impostor fades in by its own distance as its tree's distant model fades out
+		# (the shared dither, world/nature.gd), instead of the whole layer appearing at once.
+		g.nature.fade(layer, 0.0, 0.0, g.far_distance-0.01, g.far_distance)
 		layer.visibility_range_end = 2600.0
 		layer.add_to_group("canopy_horizon")
 		g.add_child(layer)
@@ -149,4 +150,5 @@ func make_layers(entries_by_cell: Dictionary) -> void:
 
 func set_far_distance(d: float) -> void:
 	for layer in layers:
-		layer.visibility_range_begin = d
+		g.nature.fade(layer, 0.0, 0.0, d-0.01, d)
+		layer.visibility_range_end = 2600.0

@@ -109,6 +109,8 @@ func grid(step: float, limit: float) -> PackedVector2Array:
 	return PackedVector2Array(cells)
 
 func _process(_delta: float) -> void:
+	if not g.player.is_inside_tree():
+		return  # the island is still being built (the loading screen draws frames meanwhile)
 	var centre: Vector3 = g.player.global_position
 	RenderingServer.global_shader_parameter_set("grass_center", centre)
 	var benders: Array[Vector4] = [Vector4(centre.x, centre.y, centre.z, 1.1)]

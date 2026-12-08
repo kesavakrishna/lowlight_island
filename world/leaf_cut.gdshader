@@ -6,11 +6,16 @@ render_mode cull_disabled, diffuse_burley, specular_disabled;
 // turned and shaded its own way, with a midrib); the gaps are cut away, so a crown and its outline read as
 // masses of small leaves instead of big flat triangles. Where the cells would shrink to a few pixels (far
 // away) the cut fades out and the face goes solid, so distant crowns don't shimmer.
+// Cohesion pass: the shared palette, wind, distance fade and leaf light (world/nature.gdshaderinc), and the
+// cut edge smoothed across the MSAA samples.
+#define NATURE_LOD
+#include "res://world/nature.gdshaderinc"
 uniform float leaf_size = 0.2;  // metres across one leaf cell
-uniform float breeze = 0.03;
+uniform float breeze = 1.0;     // x the shared wind
 
 varying vec3 obj_pos;
 varying vec3 obj_normal;
+varying vec3 colour;
 
 vec2 hash2(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
@@ -19,15 +24,20 @@ vec2 hash2(vec2 p) {
 }
 
 void vertex() {
+	NATURE_LOD_VERTEX
 	obj_pos = VERTEX;
 	obj_normal = NORMAL;
+	colour = nature_palette(COLOR.rgb, 1.0);
 	vec3 p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	float swing = sin(TIME * 0.78 + p.x * 0.13 + p.z * 0.09);
-	float flutter = sin(TIME * 2.4 + p.z * 1.46 + p.y * 1.13);
-	VERTEX.xz += vec2(0.85, 0.32) * breeze * min(max(VERTEX.y - 2.0, 0.0), 6.0) * 0.2 * (swing + 0.08 * flutter);
+	// A crown stirs only a little (its branches hold still): about a fifth of a shrub's lever.
+	vec3 push = nature_wind(p, min(max(VERTEX.y - 2.0, 0.0), 6.0) * 0.2 * breeze, 1.0);
+	mat3 turn_scale = mat3(MODEL_MATRIX[0].xyz, MODEL_MATRIX[1].xyz, MODEL_MATRIX[2].xyz);
+	VERTEX += transpose(turn_scale) * push / max(dot(MODEL_MATRIX[1].xyz, MODEL_MATRIX[1].xyz), 0.0001);  // world to model (a turn and an even scale)
+	NATURE_LOD_COLLAPSE(vec3(0.0))
 }
 
 void fragment() {
+	NATURE_LOD_FRAGMENT
 	vec3 a = abs(normalize(obj_normal));
 	vec2 q = (a.x > a.y && a.x > a.z) ? obj_pos.zy : ((a.y > a.z) ? obj_pos.xz : obj_pos.xy);
 	q /= leaf_size;
@@ -59,11 +69,13 @@ void fragment() {
 	float solid = smoothstep(0.08, 0.2, px);
 	ALPHA = max(1.0 - smoothstep(0.92, 1.0, best), solid);
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
+	ALPHA_ANTIALIASING_EDGE = 0.3;
+	ALPHA_TEXTURE_COORDINATE = q;
 	float midrib = 1.0 - smoothstep(0.0, 0.05, abs(at.y));
-	vec3 leaf = COLOR.rgb * (0.8 + 0.34 * tone) * (1.0 - 0.22 * best * best) * (1.0 + 0.12 * midrib);
-	ALBEDO = mix(leaf, COLOR.rgb * 0.95, solid);
-	ALBEDO = pow(max(ALBEDO, vec3(0.0)), vec3(2.2));  // colours authored for the Compatibility renderer (v8)
-	BACKLIGHT = COLOR.rgb * vec3(0.35, 0.42, 0.18);
+	// Cohesion pass: a calmer spread between leaves (was 0.8-1.14 and a darker rim), so crowns read as soft masses.
+	vec3 leaf = colour * (0.86 + 0.22 * tone) * (1.0 - 0.14 * best * best) * (1.0 + 0.08 * midrib);
+	ALBEDO = nature_linear(mix(leaf, colour * 0.95, solid));
+	BACKLIGHT = nature_backlight(colour);
 	ROUGHNESS = 0.8;
 	if (!FRONT_FACING) { NORMAL = -NORMAL; }
 }

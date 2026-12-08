@@ -14,6 +14,7 @@ window/stretch/mode="canvas_items"
 renderer/rendering_method="forward_plus"
 renderer/rendering_method.mobile="mobile"
 anti_aliasing/quality/msaa_3d=2
+limits/global_shader_variables/buffer_size=1048576
 
 [shader_globals]
 
@@ -27,7 +28,7 @@ sea_level={
 }
 sea_state={
 "type": "float",
-"value": 1.0
+"value": 0.65
 }
 sky_tint={
 "type": "color",
@@ -84,6 +85,30 @@ plankton_glow={
 caustics_strength={
 "type": "float",
 "value": 1.0
+}
+palette_pull={
+"type": "float",
+"value": 1.0
+}
+wind_dir={
+"type": "vec2",
+"value": Vector2(0.924, 0.381)
+}
+wind_strength={
+"type": "float",
+"value": 1.0
+}
+moss_map={
+"type": "sampler2D",
+"value": ""
+}
+moss_rect={
+"type": "vec4",
+"value": Vector4(-1280, -1280, 2560, 2560)
+}
+lod_eye={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
 }
 tex_ground={
 "type": "sampler2D",
