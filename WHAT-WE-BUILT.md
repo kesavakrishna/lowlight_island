@@ -101,7 +101,7 @@ Every site is placed fresh on each new island.
 | **Hollow nest** (mine) | Wakes to light, running, or walking upright close by | Crouch, light off, move slowly |
 | **Mire Stalker** (new) | Hunts anyone wading at night. Never near the fords | Cross at fords, or by day |
 | **Canopy Gliders** (new) | Swoop at climbers in jungle trees at night | Crouch at the trunk to hold on |
-| **The Lowlight** (new) | A giant Hollow that wakes when the island is roused or the lamp is lit | Hide. A flare stuns it |
+| **The Lowlight** (new) | A giant drowned man with a light in his ribs, who wakes when the island is roused or the lamp is lit | Hide. A flare stuns it |
 | **Island alert** (new) | Rises with light, noise and chases, and higher each day. Sends hunters after you | Keep quiet, use light sparingly |
 | **Drowning** | 5 seconds of air without the mask, 45 with it | Get the mask first |
 | **Falls** (new) | About 5 m injures, about 12 m kills | Bandage injuries (H) |

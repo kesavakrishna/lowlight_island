@@ -468,13 +468,13 @@ func apply_story_snapshot(data: Array) -> void:
 			st.threats.lowlight = {}
 	else:
 		if st.threats.lowlight.is_empty():
-			var body: Node3D = preload("res://creatures/Hollow.scn").instantiate()
+			var body: Node3D = preload("res://creatures/Lowlight.scn").instantiate()
 			g.add_child(body)
 			body.scale = Vector3.ONE * 3.2
 			body.position = giant[0]
 			var anim := AnimationPlayer.new()
 			body.add_child(anim)
-			anim.add_animation_library("", preload("res://creatures/Hollow_anims.res"))
+			anim.add_animation_library("", preload("res://creatures/Lowlight_anims.res"))
 			st.threats.lowlight = {"body": body, "anim": anim}
 		var lb: Node3D = st.threats.lowlight.body
 		lb.position = lb.position.lerp(giant[0], 0.5)
@@ -886,14 +886,14 @@ func affect(s, what: String, value: float) -> void:
 func _rpc_affect(what: String, value: float) -> void:
 	g.affect(g.me, what, value)
 
-func howl(at: Vector3) -> void:
+func howl(at: Vector3, lowlight := false) -> void:
 	if is_host:
 		for peer in remote_built():
-			_rpc_howl.rpc_id(peer, at)
+			_rpc_howl.rpc_id(peer, at, lowlight)
 
 @rpc("authority", "unreliable")
-func _rpc_howl(at: Vector3) -> void:
-	g.creature_howl(at)
+func _rpc_howl(at: Vector3, lowlight: bool) -> void:
+	g.creature_howl(at, lowlight)
 
 # A teammate who is down within reach, for E.
 func downed_near():

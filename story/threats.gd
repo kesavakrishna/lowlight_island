@@ -10,9 +10,10 @@ extends RefCounted
 #                 water and it gives up; it never comes near the fords.
 #   Canopy Glider Jungle canopy at night. Circles anyone up a tree and swoops; unless you hold on (crouched
 #                 at the trunk, or hidden in the leaves) it knocks you off, and the fall can injure or kill.
-#   The Lowlight  A towering Hollow that wakes when the alert peaks or the lamp is lit. Slow, relentless, hears
-#                 movement and light from far; only hiding loses it, and a flare stuns it.
-# Everything here is built procedurally; the Lowlight reuses the Hollow rig at three times the size.
+#   The Lowlight  A towering drowned man with a light in his ribs. Wakes when the alert peaks or the lamp is lit.
+#                 Slow, relentless, hears movement and light from far; only hiding loses it, and a flare stuns it.
+# Everything here is built procedurally, except the Lowlight: his own model (creatures/build_lowlight.gd) on the
+# Hollow's skeleton, at three times the size.
 
 var g   # island.gd
 var s   # story/expedition.gd
@@ -603,13 +604,13 @@ func spawn_lowlight(center: Vector3) -> void:
 		p.y = g.ground_surface_height(p)
 		if g.coast_depth(p) < 10.0 or g.swamp_weight(p) > 0.3 or p.y < -0.2:
 			continue
-		var body: Node3D = preload("res://creatures/Hollow.scn").instantiate()
+		var body: Node3D = preload("res://creatures/Lowlight.scn").instantiate()
 		g.add_child(body)
 		body.position = p
 		body.scale = Vector3.ONE*3.2
 		var anim := AnimationPlayer.new()
 		body.add_child(anim)
-		anim.add_animation_library("", preload("res://creatures/Hollow_anims.res"))
+		anim.add_animation_library("", preload("res://creatures/Lowlight_anims.res"))
 		anim.play("walk")
 		anim.speed_scale = 0.5
 		lowlight = {"body": body, "anim": anim, "target": center, "state": "hunt", "timer": 0.0, "stun": 0.0,
@@ -640,8 +641,7 @@ func update_lowlight(delta: float) -> void:
 	lowlight.howl -= delta
 	if lowlight.howl <= 0.0:
 		lowlight.howl = 30.0
-		g.creature_howl(body.position)
-		g.howl.pitch_scale = 0.5
+		g.creature_howl(body.position, true)
 	lowlight.step -= delta
 	if lowlight.step <= 0.0 and d < 45.0:
 		lowlight.step = 1.2

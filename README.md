@@ -19,7 +19,7 @@ Fit the parts at the lighthouse and light the lamp. The light wakes the whole is
 * The island alert rises with light, noise and chases, and sends hunters after you.
 * Mire Stalkers hunt anyone wading at night.
 * Canopy Gliders knock climbers out of jungle trees.
-* The Lowlight, a towering Hollow, wakes when the island is roused.
+* The Lowlight, a towering drowned man with a light in his ribs, wakes when the island is roused.
 * Falls injure or kill.
 
 **Weather and tides:**

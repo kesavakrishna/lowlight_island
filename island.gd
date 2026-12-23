@@ -152,6 +152,8 @@ var terrain_body: StaticBody3D
 var waters: Array[ShaderMaterial] = []
 var rock_noise := FastNoiseLite.new()
 var supply_caches: Array[Node3D] = []
+const HOWL := preload("res://audio/howl.wav")
+const LOWLIGHT_HOWL := preload("res://audio/lowlight_howl.wav")   # the boss has a throat of his own
 var howl := AudioStreamPlayer3D.new()
 var howl_timer := 7.0
 var warned_climb := false
@@ -407,7 +409,7 @@ func _ready() -> void:
 	light.shadow_enabled = true
 	light.light_color = Color("ffddae")
 	light.hide()
-	howl.stream = load("res://audio/howl.wav")   # an imported resource, so it also works in an exported build
+	howl.stream = HOWL
 	howl.volume_db = -8.0
 	howl.unit_size = 8.0
 	howl.max_distance = 90.0
@@ -3146,10 +3148,11 @@ func snare(seconds: float) -> void:
 	snare_time = seconds
 	show_message("Roots grab your legs!",2.0)
 
-func creature_howl(at: Vector3) -> void:
+func creature_howl(at: Vector3, lowlight := false) -> void:
 	if coop != null:
-		coop.howl(at)
+		coop.howl(at, lowlight)
 	show_caption(at)
+	howl.stream = LOWLIGHT_HOWL if lowlight else HOWL
 	howl.position = at
 	howl.pitch_scale = rng.randf_range(0.9,1.1)
 	howl.play()
@@ -3180,6 +3183,7 @@ func update_howl(delta: float) -> void:
 		howl_timer = rng.randf_range(18.0,31.0)
 		var direction := Vector3.FORWARD.rotated(Vector3.UP,rng.randf_range(0,TAU))
 		howl.position = player.position + direction*rng.randf_range(26.0,49.0)
+		howl.stream = HOWL
 		howl.pitch_scale = rng.randf_range(0.82,1.05)
 		howl.play()
 		show_caption(howl.position, "A distant howl")
