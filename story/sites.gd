@@ -232,18 +232,10 @@ func build_sinkhole() -> void:
 		bud.position = s.ground(sinkhole+Vector3(cos(a), 0, sin(a))*6.4)
 		bud.rotation.y = rng.randf()*TAU
 		bud.scale = Vector3.ONE*rng.randf_range(0.8, 1.3)
-	var line := CylinderMesh.new()
-	line.top_radius = 0.03
-	line.bottom_radius = 0.03
-	line.height = 3.0
-	g.mesh(g, line, sinkhole+Vector3.UP*0.5, Color("b39a64"))
+	s.dressing.rope(sinkhole+Vector3.UP*2.0, 3.0)
 	# The rope's other end hangs in the mine chamber.
 	chamber_rope = s.cell_center(Vector2i(1, -1 if s.mine_cells.has(Vector2i(1, -1)) else 1))
-	var rope2 := CylinderMesh.new()
-	rope2.top_radius = 0.03
-	rope2.bottom_radius = 0.03
-	rope2.height = 3.0
-	g.mesh(g, rope2, chamber_rope+Vector3.UP*1.5, Color("b39a64"))
+	s.dressing.rope(chamber_rope+Vector3.UP*3.0, 3.0)
 	g.name_place(sinkhole, "Sinkhole")
 
 # ---- interaction --------------------------------------------------------------------------------

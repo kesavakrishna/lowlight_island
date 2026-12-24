@@ -121,9 +121,13 @@ func enter(floor_middle: Vector3, facing: Vector3) -> void:
 func spot(x: float, y: float, z: float) -> Vector3:
 	return base+right*x+Vector3.UP*y+out*z
 
+# The turn, in degrees, that points a prop's back along `way`.
+func turned(way: Vector3) -> Vector3:
+	return Vector3(0, rad_to_deg(s.yaw_of(way)), 0)
+
 # A prop `x` metres to the right, `y` up and `z` toward the door. At turn 0 its front looks out of the door.
 func put(prop: String, x: float, y: float, z: float, turn := 0.0, solid := false, pitch := 0.0, roll := 0.0) -> MeshInstance3D:
-	return g.props.put(prop, g, spot(x, y, z), Vector3(pitch, rad_to_deg(s.yaw_of(-out))+turn, roll), solid)
+	return g.props.put(prop, g, spot(x, y, z), turned(-out)+Vector3(pitch, turn, roll), solid)
 
 # The same, but standing on the ground outside.
 func lay(prop: String, x: float, z: float, turn := 0.0, solid := false, sink := 0.03, pitch := 0.0, roll := 0.0) -> MeshInstance3D:
@@ -318,10 +322,31 @@ func lighthouse(floor_middle: Vector3, facing: Vector3) -> void:
 	mark("claws_deep", spot(1.4, 1.1, 2.35), out, 0.8)
 	mark("it_hears", spot(-2.15, 1.75, 0.6), right, 1.3)
 
+# Planks across a walkway from a to b: about one piece a metre, and now and then a board is gone.
+func deck(a: Vector3, b: Vector3, width: float) -> void:
+	var way := b-a
+	var count := maxi(1, roundi(way.length()))
+	for i in count:
+		var piece: MeshInstance3D = g.props.put(["deck_a", "deck_b", "deck_a", "deck_c", "deck_b"][i%5], g, a+way*(i+0.5)/count)
+		piece.look_at_from_position(piece.position, piece.position+way)
+		piece.scale = Vector3(width/1.5, 1, way.length()/count)
+
+func post(foot: Vector3, height: float) -> void:
+	g.props.put("post", g, foot, Vector3(0, 97.0*foot.x, 0)).scale.y = height*0.5
+
+func rope(top: Vector3, length: float) -> Node3D:
+	var line := Node3D.new()
+	g.add_child(line)
+	line.position = top
+	var count := ceili(length)
+	for i in count:
+		g.props.put("rope", line, Vector3.DOWN*length*(i+1)/count, Vector3(0, 110.0*i, 0)).scale.y = length/count
+	return line
+
 # One side of a mine cell, hewn rough. No two in a row are the same.
 func rock_wall(at: Vector3, outward: Vector3) -> void:
 	hewn += 1
-	g.props.put(["rock_wall_a", "rock_wall_b", "rock_wall_c"][hewn%3], g, at, Vector3(0, rad_to_deg(s.yaw_of(outward)), 0))
+	g.props.put(["rock_wall_a", "rock_wall_b", "rock_wall_c"][hewn%3], g, at, turned(outward))
 
 # Rails through one cell of the mine: straight on, with timber over them, or round the corner.
 func lay_rails(c: Vector2i, middle: Vector3, timber: String) -> void:
@@ -331,14 +356,13 @@ func lay_rails(c: Vector2i, middle: Vector3, timber: String) -> void:
 			ways.append(s.mine_dir*n.x+s.mine_across()*n.y)
 	if ways.size() == 2 and ways[0].dot(ways[1]) > -0.5:
 		var first := ways[0] if ways[0].rotated(Vector3.UP, PI*0.5).dot(ways[1]) > 0.5 else ways[1]
-		g.props.put("rails_bend", g, middle, Vector3(0, rad_to_deg(s.yaw_of(-first)), 0))
+		g.props.put("rails_bend", g, middle, turned(-first))
 		return
 	var run: Vector3 = ways[0] if ways.size() == 2 else s.mine_dir
 	var rise: float = g.ground_surface_height(middle+run*1.5)-g.ground_surface_height(middle-run*1.5)
-	var turn: float = rad_to_deg(s.yaw_of(run))
-	g.props.put("rails", g, middle, Vector3(-rad_to_deg(atan2(rise, 3.0)), turn, 0))
+	g.props.put("rails", g, middle, turned(run)-Vector3(rad_to_deg(atan2(rise, 3.0)), 0, 0))
 	if ways.size() == 2:
-		g.props.put(timber, g, middle, Vector3(0, turn, 0))
+		g.props.put(timber, g, middle, turned(run))
 
 # The mine: rails, timber that has held the roof up too long, lamps that should have burned out in 1951, a warning at the
 # way in, and at the other end the nests they made themselves.
@@ -347,7 +371,7 @@ func mine() -> void:
 	for i in s.mine_cells.size():
 		var c: Vector2i = s.mine_cells[i]
 		var middle: Vector3 = s.cell_center(c)
-		g.props.put("rock_roof_a" if i%2 == 0 else "rock_roof_b", g, middle+Vector3.UP*3.25, Vector3(0, rad_to_deg(s.yaw_of(s.mine_dir))+90.0*i, 0))
+		g.props.put("rock_roof_a" if i%2 == 0 else "rock_roof_b", g, middle+Vector3.UP*3.25, turned(s.mine_dir)+Vector3(0, 90.0*i, 0))
 		if c.x >= 2 or c == Vector2i(1, 0):
 			lay_rails(c, middle, ["timber_a", "timber_b", "timber_broken"][i%3])
 	for i in tunnel.size():
@@ -366,9 +390,9 @@ func mine() -> void:
 	put("rubble_a", -2.3, 0, 2.7, 40)
 	put("shovel", 1.12, 0, 0.75, 90, false, -10)
 	put("helmet", 0.85, 0, 1.1, 140, false, 12)
-	enter(s.cell_center(Vector2i(1, -1)), s.mine_dir)
-	put("mine_cart", 0, 0.42, 0.3, 60, true, 0, 84)
-	put("rubble_b", 0.1, 0, -0.75, 10)
+	enter(s.cell_center(Vector2i(1, 0)), s.mine_dir)
+	put("mine_cart", -1.35, 0.42, 0.1, 70, true, 0, 84)
+	put("rubble_b", -2.1, 0, 0.8, 10)
 	enter(s.cell_center(Vector2i(0, 0)), s.mine_dir)
 	put("shoe", -1.2, 0, 0.9, 80)
 	put("shoe", -1.0, 0, 1.15, 230)
