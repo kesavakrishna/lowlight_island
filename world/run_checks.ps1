@@ -20,11 +20,11 @@ function Run-Check($script, $solo) {
 		"FAIL timed out after $limit minutes" | Add-Content $out
 	}
 	$lines = @(Get-Content $log, "$log.err" -ErrorAction SilentlyContinue)
-	$lines | Where-Object { $_ -match "FAIL|SCRIPT ERROR|Parse Error" } | Select-Object -First 12 | Add-Content $out
-	$pass = ($lines | Where-Object { $_ -match "PASS" }).Count
-	$fail = ($lines | Where-Object { $_ -match "FAIL" }).Count
+	$lines | Where-Object { $_ -cmatch "FAIL|SCRIPT ERROR|Parse Error" } | Select-Object -First 12 | Add-Content $out
+	$pass = ($lines | Where-Object { $_ -cmatch "PASS" }).Count
+	$fail = ($lines | Where-Object { $_ -cmatch "FAIL" }   # case-sensitive: "0 failures" is not a failure).Count
 	"pass $pass fail $fail exit $($p.ExitCode)" | Add-Content $out
-	if ($p.ExitCode -ne 0 -or $fail -gt 0 -or ($lines -match "SCRIPT ERROR|Parse Error")) { $script:failed = $true }
+	if ($p.ExitCode -ne 0 -or $fail -gt 0 -or ($lines -cmatch "SCRIPT ERROR|Parse Error")) { $script:failed = $true }
 }
 # smoke_island.gd and test-open-world-v2.gd test the island from before world v7 (V8-ART-PLAN.md), so they are left out.
 Run-Check "creatures/test_creatures.gd" $false

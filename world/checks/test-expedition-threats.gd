@@ -107,7 +107,8 @@ func check() -> void:
 	var high: float = game.sea_offset
 	game.time = period*1.75
 	steps(game, 0.05)
-	report(high > 0.45 and game.sea_offset < -0.45 and s.weather.sea != null, "tides raise and lower the sea (%.2f / %.2f)" % [high, game.sea_offset])
+	# The tide is ±0.3 m (story/weather.gd).
+	report(high > 0.25 and game.sea_offset < -0.25 and s.weather.sea != null, "tides raise and lower the sea (%.2f / %.2f)" % [high, game.sea_offset])
 	game.time = 60.0
 	# Optional sites: all on dry land (the plane in its marsh), every pickup.
 	var x = s.sites

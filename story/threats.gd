@@ -591,7 +591,8 @@ func glider_hit() -> void:
 func spawn_lowlight(center: Vector3) -> void:
 	for attempt in range(60):
 		var a := rng.randf()*TAU
-		var p := center+Vector3(cos(a), 0, sin(a))*rng.randf_range(110.0, 140.0)
+		# Farther out after each refusal: a lighthouse on a headland can have only sea and shore within 140 m.
+		var p := center+Vector3(cos(a), 0, sin(a))*(rng.randf_range(110.0, 140.0)+attempt*5.0)
 		p.y = g.ground_surface_height(p)
 		if g.coast_depth(p) < 10.0 or g.swamp_weight(p) > 0.3 or p.y < -0.2:
 			continue

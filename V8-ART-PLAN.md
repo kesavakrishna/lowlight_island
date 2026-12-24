@@ -19,7 +19,7 @@ The owner's decisions after the island tour (1 December 2026). Tour pictures: `w
   * jump-lod 7
   * creatures 26/26
 
-  The log is `world/checks-verdant.log`. In that log, test-jungle-v2 and test-water-fit exited 0 without printing PASS lines; their output wasn't inspected, so rerun them and read the output. Don't run `world/run_checks.ps1` blindly: `smoke_island.gd` fails on the pre-v7 geography and then **hangs forever** (it ran for 3 hours). Run the checks one at a time with a timeout instead.
+  The log is `world/checks-verdant.log`. In that log, test-jungle-v2 and test-water-fit exited 0 without printing PASS lines; their output wasn't inspected, so rerun them and read the output. `world/run_checks.ps1` used to hang forever in `smoke_island.gd`, which fails on the pre-v7 geography. Since 23 December 2026 it leaves out that check and `test-open-world-v2.gd`, and stops any check after 45 minutes.
 * **Owner's review of the plains and forest edges** (pictures: `world/review/tour/1057/Plain low 1-2.jpg`, `Edge into forest 1-2.jpg`, `Edge along 1-2.jpg`; views added to `world/capture_tour.gd`, filter with `-- 1057 "Edge,Plain low"`):
   * Good: plains and forest share one grass and one palette, and the line where the near grass ends doesn't show.
   * Open:
@@ -169,7 +169,8 @@ How it works:
   * test-canopy-stealth-v2 fails because the v8 lighting dims less under the canopy.
   * test-ecosystem expects the karst set-piece models, which were never wired in.
   * test-forest-walk-v2 stops on terrain at waypoint 6.
-  * test-expedition-threats: the tides are ±0.3 m by the owner's choice, and the Lowlight doesn't wake.
+  * test-expedition-threats: the tides are ±0.3 m by the owner's choice, and the Lowlight doesn't wake. (Both fixed on 23 December 2026, 32/32: the check expects ±0.3 m, and the Lowlight looks farther out when everything within 140 m of the lighthouse is sea or shore, which had stopped him waking on most islands.)
+  * test-island-bridge (the canopy crossing can't be walked) and test-habitat-pack-v2 (three plant models missing) fail the same way on world-v7.
   * test-island-bridge fails because `refit_blocked_forks` moves the first grove tree's high seat about 3 m off the canopy crossing (the crossing's own log fills the seat). This is a real bug and is not fixed yet.
 * Frame rate (RTX 2060, 1080p, average / 1% low):
   * Medium: Crash 56/44 (the low is a first-view shader compile), Jungle 60/57, Summit 63/61, Lake 95/86, Plain 99/95, Lagoon 131/105, Underwater 93/80.
