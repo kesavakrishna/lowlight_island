@@ -1,7 +1,7 @@
 extends RefCounted
 # Expedition stage 5 (STORY.md): optional sites. None is needed to escape; together they hold the three
 # pages of the hidden ending and the gear that makes the expedition easier.
-#   Shipwreck       On an offshore islet (wade the shoals near low tide): flare gun with flares, decoys, a page.
+#   Shipwreck       On an offshore islet (wade the shoals near low tide): a case of distress flares, decoys, a page.
 #   Sunken plane    Half under water in the marsh nearest the crash: bandages, a page.
 #   Abandoned village  Roofless huts at the edge of a plain: planks, glow sticks, a bandage, a page.
 #   Watchtower      On a plain: climb it, then look through the binoculars (Z) to mark creatures within 300 m.
@@ -92,6 +92,17 @@ func plan_village() -> void:
 			if s.dry(p, 25.0) and s.flat_span(p, 10.0) < 2.5 and not g.karst.in_rock(p, 14.0):
 				village = s.ground(p)
 				break
+	# The plains often have a lake in the middle. If the village landed in it, move it to dry ground close by, with its own
+	# dice so that no other place moves.
+	var dice := RandomNumberGenerator.new()
+	dice.seed = int(g.world_seed)*31+7
+	var middle := village
+	for attempt in range(4000):
+		if g.freshwater_distance(village) > 12.0:
+			break
+		var p: Vector3 = middle+Vector3.RIGHT.rotated(Vector3.UP, dice.randf()*TAU)*dice.randf_range(12.0, 40.0+attempt*0.06)
+		if g.freshwater_distance(p) > 12.0 and s.dry(p, 25.0) and s.flat_span(p, 10.0) < 2.5+attempt*0.001 and not g.karst.in_rock(p, 14.0) and s.indoor_at(p) == 0.0 and [s.cabin, s.station, s.camp, s.lighthouse, s.hut].all(func(site: Vector3) -> bool: return site.distance_to(p) > 45.0):
+			village = s.ground(p)
 	s.reserve(village, 16.0)
 
 func plan_tower() -> void:
@@ -134,17 +145,14 @@ func build() -> void:
 func build_shipwreck() -> void:
 	var face: Vector3 = Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized()
 	var yaw: float = s.yaw_of(face)
-	var hull: StaticBody3D = s.wall(shipwreck+Vector3.UP*0.9, Vector3(3.2, 2.4, 9.0), yaw, Color("4b3a2c"))
-	hull.rotate_object_local(Vector3.BACK, 0.35)
-	var mast: MeshInstance3D = s.wood(g, shipwreck+face*1.5+Vector3.UP*3.0, Vector3(0.25, 5.5, 0.25), Color("3d3025"))
-	mast.rotation.z = 0.6
+	s.dressing.boat(shipwreck, face)
 	var side_dir := face.cross(Vector3.UP)
 	var crate_at: Vector3 = s.ground(shipwreck+side_dir*3.0)
-	s.wood(g, crate_at+Vector3.UP*0.3, Vector3(0.8, 0.6, 0.6), Color("7c6141"))
-	var gun: Node3D = s.item_node(crate_at+Vector3.UP*0.6, Vector3(0.32, 0.14, 0.12), Color("c4462e"))
-	s.add_pickup("flaregun", gun.position, "Take the flare gun (3 flares)", "flaregun", -1, gun, "FLARE GUN")
+	s.item_node("crate", crate_at, face)
+	var flares: Node3D = s.item_node("signal_case", crate_at+Vector3.UP*0.49, face)
+	s.add_pickup("flaregun", flares.position, "Take the distress signals (3 flares)", "flaregun", -1, flares, "DISTRESS SIGNALS")
 	var box_at: Vector3 = s.ground(shipwreck+side_dir*3.0+face*1.6)
-	var decoys: Node3D = s.item_node(box_at, Vector3(0.4, 0.25, 0.3), Color("8a7a52"))
+	var decoys: Node3D = s.item_node("clocks", box_at, face)
 	s.add_pickup("decoys", decoys.position, "Take the decoys (+2)", "decoys", -1, decoys, "DECOYS")
 	var page_at: Vector3 = s.ground(shipwreck-side_dir*2.6)
 	s.add_pickup("page_ship", page_at, "Read the logbook", "", 7, s.page_node(page_at), "LOG PAGE")
@@ -152,30 +160,14 @@ func build_shipwreck() -> void:
 
 func build_plane() -> void:
 	var face := Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized()
-	var water := -0.23
-	var root := Node3D.new()
-	g.add_child(root)
-	root.position = Vector3(plane.x, water-0.5, plane.z)
-	root.rotation.y = s.yaw_of(face)
-	var body := CylinderMesh.new()
-	body.top_radius = 0.95
-	body.bottom_radius = 0.8
-	body.height = 9.0
-	var fuselage: MeshInstance3D = g.mesh(root, body, Vector3.ZERO, Color("8f9a96"))
-	fuselage.rotation.x = PI*0.5
-	fuselage.rotation.z = 0.15
-	var wing := BoxMesh.new()
-	wing.size = Vector3(11.0, 0.18, 1.6)
-	var w: MeshInstance3D = g.mesh(root, wing, Vector3(0, -0.3, -0.6), Color("7d8984"))
-	w.rotation.z = 0.12
-	var tail := BoxMesh.new()
-	tail.size = Vector3(0.15, 1.8, 1.4)
-	g.mesh(root, tail, Vector3(0, 1.0, 4.2), Color("7d8984"))
+	var water: float = g.water.surface_at(plane)
+	s.dressing.sunken_plane(Vector3(plane.x, water+0.42, plane.z), face)
 	var nose: Vector3 = plane+face*-4.0
 	var bag_at := Vector3(plane.x, water+0.55, plane.z)+face.cross(Vector3.UP)*0.0
 	var top: StaticBody3D = g.box(Vector3(plane.x, water+0.4, plane.z), Vector3(1.4, 0.1, 4.0), Color("8f9a96"))  # walkable roof of the cabin
 	top.rotation.y = s.yaw_of(face)
-	var kit: Node3D = s.item_node(bag_at, Vector3(0.36, 0.22, 0.24), Color("d9d4c7"))
+	top.hide()  # the modelled roof is just above it
+	var kit: Node3D = s.item_node("medkit", bag_at, face)
 	s.add_pickup("bandages_plane", kit.position, "Take the medical kit (2 bandages)", "bandages2", -1, kit, "MEDICAL KIT")
 	var page_at := Vector3(plane.x, water+0.46, plane.z)+face*1.8
 	var manifest: Node3D = s.page_node(page_at)
@@ -184,30 +176,19 @@ func build_plane() -> void:
 	g.name_place(Vector3(plane.x, water, plane.z), "Sunken Plane")
 
 func build_village() -> void:
-	var stone := Color("7b7468")
 	for k in range(4):
 		var a := k*TAU/4.0+rng.randf_range(-0.3, 0.3)
 		var c: Vector3 = s.ground(village+Vector3(cos(a), 0, sin(a))*rng.randf_range(7.0, 10.0))
-		var yaw := rng.randf()*TAU
-		var basis := Basis(Vector3.UP, yaw)
-		var right := basis.x
-		var fwd := basis.z
-		for side_sign in [-1.0, 1.0]:  # ruined walls of uneven height, one wall missing
-			var h := rng.randf_range(0.8, 2.2)
-			s.wall(c+right*side_sign*1.8+Vector3.UP*h*0.5, Vector3(0.3, h, 3.6), yaw, stone, true)
-		var back_h := rng.randf_range(1.0, 2.4)
-		s.wall(c-fwd*1.8+Vector3.UP*back_h*0.5, Vector3(3.6, back_h, 0.3), yaw, stone, true)
-	var well := CylinderMesh.new()
-	well.top_radius = 0.9
-	well.bottom_radius = 1.0
-	well.height = 0.9
-	var w: MeshInstance3D = g.mesh(g, well, village+Vector3.UP*0.45, stone)
-	g.surface(w, stone, Vector3(13, 17, 13), 0.5, true)
-	var planks: Node3D = s.item_node(s.ground(village+g.axis*2.5), Vector3(1.1, 0.4, 0.6), Color("93714c"))
+		g.props.put("ruin_a" if k%2 == 0 else "ruin_b", g, c, Vector3(0, rng.randf()*360.0, 0), true)
+		for i in 3:
+			rng.randf()  # once the heights of its walls: still drawn, so that everything after this stays where it was
+	g.props.put("well", g, village, Vector3(0, 25, 0), true)
+	s.dressing.village(village)
+	var planks: Node3D = s.item_node("plank_stack", s.ground(village+g.axis*2.5), g.axis)
 	s.add_pickup("planks_village", planks.position, "Take the planks (+6)", "planks", -1, planks, "PLANKS")
-	var sticks: Node3D = s.item_node(s.ground(village-g.axis*2.5), Vector3(0.3, 0.12, 0.2), Color("7cff9a"), true)
+	var sticks: Node3D = s.item_node("glow_box", s.ground(village-g.axis*2.5), g.axis)
 	s.add_pickup("glowsticks", sticks.position, "Take the glow sticks (6)", "glowsticks", -1, sticks, "GLOW STICKS")
-	var kit: Node3D = s.item_node(s.ground(village+g.side*2.5), Vector3(0.3, 0.18, 0.2), Color("d9d4c7"))
+	var kit: Node3D = s.item_node("bandage", s.ground(village+g.side*2.5), g.axis)
 	s.add_pickup("bandage_village", kit.position, "Take the bandage", "bandage", -1, kit, "BANDAGE")
 	var page_at: Vector3 = s.ground(village-g.side*2.0)
 	s.add_pickup("page_village", page_at, "Read the notice", "", 9, s.page_node(page_at), "LOG PAGE")
@@ -216,24 +197,13 @@ func build_village() -> void:
 func build_tower() -> void:
 	var height := 8.0
 	var wood := Color("6f5235")
-	for c in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
-		var foot: Vector3 = s.ground(tower+Vector3(c.x, 0, c.y)*1.3)
-		s.wood(g, Vector3(foot.x, (foot.y+tower.y+height)*0.5, foot.z), Vector3(0.25, tower.y+height-foot.y+0.4, 0.25), wood)
-	var deck: StaticBody3D = g.box(tower+Vector3.UP*(height-0.15), Vector3(3.2, 0.3, 3.2), wood)
-	g.surface(deck.get_child(0), wood, Vector3(6, 6, 0.75), 0.38)
+	g.props.put("watch_tower", g, tower)
+	g.box(tower+Vector3.UP*(height-0.15), Vector3(3.2, 0.3, 3.2), wood).get_child(0).hide()  # what you stand on and lean against
 	for side_dir in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK]:
-		var rail: StaticBody3D = g.box(tower+side_dir*1.55+Vector3.UP*(height+0.5), Vector3(0.12, 1.0, 3.2) if side_dir.x != 0 else Vector3(3.2, 1.0, 0.12), wood)
-		g.surface(rail.get_child(0), wood, Vector3(6, 6, 0.75), 0.38)
-	var roof: StaticBody3D = g.box(tower+Vector3.UP*(height+2.4), Vector3(3.6, 0.15, 3.6), Color("4f3d2b"), false)
-	roof.rotation.y = 0.0
+		g.box(tower+side_dir*1.55+Vector3.UP*(height+0.5), Vector3(0.12, 1.0, 3.2) if side_dir.x != 0 else Vector3(3.2, 1.0, 0.12), wood).get_child(0).hide()
 	tower_top = tower+Vector3.UP*height
-	var ladder := Node3D.new()  # ladder on the +x side, through a gap in the rail
-	g.add_child(ladder)
-	ladder.position = s.ground(tower+Vector3.RIGHT*1.9)
-	for z in [-0.4, 0.4]:
-		s.wood(ladder, Vector3(0, (height+0.6)*0.5, z), Vector3(0.1, height+0.6, 0.1), Color("806346"))
-	for i in range(int(height/0.4)):
-		s.wood(ladder, Vector3(0, 0.3+i*0.4, 0), Vector3(0.08, 0.07, 0.8), Color("a07b54"))
+	s.dressing.tower(tower_top)
+	g.props.put("ladder", g, s.ground(tower+Vector3.RIGHT*1.75))  # on the +x side, up to a gap in the rail
 	g.name_place(tower, "Watchtower")
 
 func build_sinkhole() -> void:

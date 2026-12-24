@@ -11,6 +11,7 @@ var g
 var mask := Image.create(SIZE, SIZE, false, Image.FORMAT_R8)
 var built := false
 var length := 0.0
+var floors: Array = []  # [middle, radius] of every building and wreck: bare ground too, though no path
 var lines: Array = []  # v9: each trail's smoothed centre line (night_glow.gd lines them with glowing plants)
 
 func build(game) -> void:
@@ -143,5 +144,16 @@ func on(p: Vector3, margin := 0.0) -> bool:
 			return true
 	return false
 
+# Where no grass grows: on a trail, or under somebody's floor.
+func bare(p: Vector3) -> bool:
+	return on(p) or floors.any(func(f: Array) -> bool: return Vector2(p.x-f[0].x, p.z-f[0].z).length() < f[1])
+
+# The trails and the trodden ground under the buildings, for the shaders that draw the ground and its plants.
 func texture() -> ImageTexture:
-	return ImageTexture.create_from_image(mask)
+	var picture: Image = mask.duplicate()
+	for f in floors:
+		for x in range(int(f[0].x+HALF-f[1])-1, int(f[0].x+HALF+f[1])+2):
+			for z in range(int(f[0].z+HALF-f[1])-1, int(f[0].z+HALF+f[1])+2):
+				var worn := smoothstep(f[1]+1.0, f[1]-0.5, Vector2(x-HALF-f[0].x, z-HALF-f[0].z).length())
+				picture.set_pixel(x, z, Color(maxf(picture.get_pixel(x, z).r, worn), 0, 0))
+	return ImageTexture.create_from_image(picture)

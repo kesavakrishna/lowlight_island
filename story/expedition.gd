@@ -101,6 +101,7 @@ static var crew_save_path := CREW_SAVE_PATH
 var threats = preload("res://story/threats.gd").new()
 var weather = preload("res://story/weather.gd").new()
 var sites = preload("res://story/sites.gd").new()
+var dressing = preload("res://story/dressing.gd").new()  # the furniture and traces in every place
 
 # Built pieces
 var lamp_light: OmniLight3D
@@ -131,6 +132,7 @@ func plan() -> void:
 	threats.setup(g, self)
 	weather.setup(g, self)
 	sites.setup(g, self)
+	dressing.setup(g, self)
 	plan_cabin()
 	plan_lighthouse()
 	plan_mine()
@@ -139,6 +141,7 @@ func plan() -> void:
 	plan_camp()
 	plan_ropes()
 	sites.plan()
+	dressing.clear_ground()
 
 func reserve(p: Vector3, radius: float) -> void:
 	g.karst.reserve(p, radius)
@@ -485,22 +488,12 @@ func page_node(pos: Vector3) -> Node3D:
 	var n := Node3D.new()
 	g.add_child(n)
 	n.position = pos
-	var sheet := BoxMesh.new()
-	sheet.size = Vector3(0.26, 0.012, 0.34)
-	var m: MeshInstance3D = g.mesh(n, sheet, Vector3.UP*0.01, Color("e9e1c8"))
-	m.rotation.y = rng.randf()*TAU
+	g.props.put(["page_a", "page_b", "page_c"][pickups.size()%3], n, Vector3.ZERO, Vector3(0, rng.randf()*360.0, 0))
 	return n
 
-func item_node(pos: Vector3, size: Vector3, color: Color, glow := false) -> Node3D:
-	var n := Node3D.new()
-	g.add_child(n)
-	n.position = pos
-	var shape := BoxMesh.new()
-	shape.size = size
-	var m: MeshInstance3D = g.mesh(n, shape, Vector3.UP*size.y*0.5, color)
-	if glow:
-		m.material_override = glow_material(color)
-	return n
+# One of the modelled props (world/props.gd), turned so that its front looks toward `facing`.
+func item_node(prop: String, pos: Vector3, facing := Vector3.BACK) -> MeshInstance3D:
+	return g.props.put(prop, g, pos, Vector3(0, rad_to_deg(yaw_of(-facing)), 0))
 
 func build_wreck_page() -> void:
 	var p := ground(-g.axis*5.6-g.side*1.2)  # by the wreck, clear of the plank cache at the crash
@@ -515,7 +508,7 @@ func build_cabin() -> void:
 		high = maxf(high, g.ground_surface_height(q))
 	var floor_y := high+0.3
 	var base := Vector3(cabin.x, floor_y, cabin.z)
-	var plank := Color("6b4f34")
+	var plank := Color("4e4133")
 	wall(base-Vector3.UP*0.2, Vector3(5.4, 0.4, 4.6), yaw, plank)                                # floor
 	for side_sign in [-1.0, 1.0]:
 		wall(base+right*side_sign*2.6+Vector3.UP*1.2, Vector3(0.2, 2.4, 4.6), yaw, plank)          # side walls
@@ -533,22 +526,10 @@ func build_cabin() -> void:
 		tri.rotation.y = yaw
 		g.surface(tri, plank, Vector3(13, 0.75, 13), 0.38)
 	slab(ground(cabin+cabin_dir*4.0)+Vector3.UP*0.02, base+cabin_dir*2.3, 1.3, 0.2, plank)        # ramp to the door
-	# Inside: table with the journal, a bunk, a workbench, a warm lamp.
+	dressing.cabin(base, cabin_dir)
 	var table := base-cabin_dir*1.3+right*1.4
-	wood(g, table+Vector3.UP*0.75, Vector3(1.2, 0.08, 0.8)).rotation.y = yaw
-	for c in [Vector2(-0.5,-0.3), Vector2(0.5,-0.3), Vector2(-0.5,0.3), Vector2(0.5,0.3)]:
-		wood(g, table+right*c.x+cabin_dir*c.y+Vector3.UP*0.37, Vector3(0.07, 0.74, 0.07))
-	var book := item_node(table+Vector3.UP*0.79, Vector3(0.3, 0.06, 0.22), Color("5b2a22"))
+	var book := item_node("journal", table+Vector3.UP*0.755, cabin_dir.rotated(Vector3.UP, 0.4))
 	add_pickup("journal", book.position, "Read the keeper's journal", "", 1, book, "JOURNAL")
-	wall(base-cabin_dir*1.2-right*1.8+Vector3.UP*0.3, Vector3(0.9, 0.35, 2.0), yaw, Color("5d4632"))  # bunk
-	wood(g, base+right*2.2+Vector3.UP*0.9, Vector3(0.6, 0.08, 1.6)).rotation.y = yaw                 # workbench
-	var lamp := OmniLight3D.new()
-	g.add_child(lamp)
-	lamp.position = table+Vector3.UP*1.6
-	lamp.light_color = Color("ffbf73")
-	lamp.light_energy = 0.9
-	lamp.omni_range = 5.5
-	g.lamps.add(lamp)
 	g.name_place(base, "Keeper's Cabin")
 
 func build_lighthouse() -> void:
@@ -568,18 +549,8 @@ func build_lighthouse() -> void:
 	plinth.top_radius = 2.9
 	plinth.bottom_radius = 3.1
 	g.surface(g.mesh(body, plinth, Vector3.UP*-1.1, Color("8a857a")), Color("8a857a"), Vector3(13, 17, 13), 0.5, true)
-	for band in range(1, 4):  # red and white bands tapering upward (the room's walls are the first band)
-		var piece := CylinderMesh.new()
-		piece.height = 4.0
-		piece.bottom_radius = 2.6-band*0.2
-		piece.top_radius = 2.4-band*0.2
-		var m: MeshInstance3D = g.mesh(body, piece, Vector3.UP*(2.0+band*4.0), Color("e8e4da") if band%2 == 0 else Color("9c3b30"))
-		g.surface(m, m.material_override.albedo_color, Vector3(9, 4, 9), 0.25, true)
-	var gallery := CylinderMesh.new()
-	gallery.height = 0.25
-	gallery.top_radius = 2.5
-	gallery.bottom_radius = 2.5
-	g.mesh(body, gallery, Vector3.UP*16.1, Color("2d2f30"))
+	for part in ["tower_base", "tower_shaft", "tower_gallery", "lamp_room"]:
+		g.props.put(part, g, lighthouse, Vector3(0, rad_to_deg(yaw_of(sea_dir)), 0))
 	lamp_head = Node3D.new()
 	body.add_child(lamp_head)
 	lamp_head.position = Vector3.UP*17.2
@@ -590,11 +561,7 @@ func build_lighthouse() -> void:
 	var pane: MeshInstance3D = g.mesh(lamp_head, glass, Vector3.ZERO, Color("324048"))
 	pane.material_override.albedo_color = Color(0.3, 0.42, 0.48, 0.55)
 	pane.material_override.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	var cap := CylinderMesh.new()
-	cap.height = 1.1
-	cap.top_radius = 0.05
-	cap.bottom_radius = 1.45
-	g.mesh(lamp_head, cap, Vector3.UP*1.5, Color("2d2f30"))
+	g.props.put("lamp_lens", lamp_head, Vector3.ZERO)
 	lamp_light = OmniLight3D.new()
 	lamp_head.add_child(lamp_light)
 	lamp_light.light_color = Color("ffe2a6")
@@ -657,14 +624,14 @@ func build_lighthouse() -> void:
 func build_lighthouse_room() -> void:
 	var door_dir := -sea_dir
 	var door_angle := atan2(door_dir.z, door_dir.x)
-	var white := Color("e8e4da")
+	var white := Color("bdb7a9")
 	for k in range(20):
 		var a := door_angle+(k+0.5)*TAU/20.0
 		var dir := Vector3(cos(a), 0, sin(a))
 		var gap := absf(angle_difference(a, door_angle)) < deg_to_rad(20.0)
 		var bottom := 2.3 if gap else -0.6
 		var height := 4.4-bottom
-		wall(lighthouse+dir*2.45+Vector3.UP*(bottom+height*0.5), Vector3(0.82, height, 0.35), yaw_of(dir), white, true)
+		wall(lighthouse+dir*2.45+Vector3.UP*(bottom+height*0.5), Vector3(0.82, height, 0.35), yaw_of(dir), white, true).get_child(0).hide()  # only to bump into
 	var ceiling := StaticBody3D.new()
 	g.add_child(ceiling)
 	ceiling.position = lighthouse+Vector3.UP*3.25
@@ -679,10 +646,11 @@ func build_lighthouse_room() -> void:
 	lid_shape.height = 0.3
 	lid_hit.shape = lid_shape
 	ceiling.add_child(lid_hit)
-	wood(g, lighthouse+sea_dir*1.5+Vector3.UP*0.5, Vector3(0.9, 1.0, 0.6), Color("4f4033")).rotation.y = yaw_of(sea_dir)  # lamp winch
+	dressing.lighthouse(lighthouse, door_dir)
 	door_body = g.box(lighthouse+door_dir*2.45+Vector3.UP*1.15, Vector3(1.6, 2.3, 0.15), Color("5d4229"))
 	door_body.rotation.y = yaw_of(door_dir)
-	g.surface(door_body.get_child(0), Color("5d4229"), Vector3(0.75, 13, 13), 0.38)
+	door_body.get_child(0).hide()  # you see dressing.gd's door, which swings
+	dressing.hang_great_door(lighthouse+door_dir*2.45, door_dir)
 	set_door(false)
 
 func door_point() -> Vector3:
@@ -693,8 +661,8 @@ func inside_lighthouse(p: Vector3) -> bool:
 
 func set_door(closed: bool) -> void:
 	door_closed = closed
-	door_body.visible = closed
 	door_body.collision_layer = 1 if closed else 0
+	dressing.swing_great_door(closed)
 
 func break_door() -> void:
 	door_broken = true
@@ -760,7 +728,8 @@ func drop_glowstick() -> void:
 	place_glowstick(g.player.position)
 
 func place_glowstick(at: Vector3) -> void:
-	var stick := item_node(at, Vector3(0.05, 0.22, 0.05), Color("7cff9a"), true)
+	var stick := item_node("glow_stick", at)
+	stick.material_override = glow_material(Color("7cff9a"))
 	var light := OmniLight3D.new()
 	stick.add_child(light)
 	light.position.y = 0.3
@@ -778,39 +747,34 @@ func build_mine() -> void:
 	var rock_shape: ArrayMesh = g.rock_mesh()
 	for c in mine_cells:
 		var centre := cell_center(c)
-		var h: float = mine_floor[c]
-		wall(centre+Vector3.UP*3.25, Vector3(CELL+0.5, 0.5, CELL+0.5), yaw_of(mine_dir), rock, true)
+		wall(centre+Vector3.UP*3.25, Vector3(CELL+0.5, 0.5, CELL+0.5), yaw_of(mine_dir), rock, true).get_child(0).hide()  # only to bump into: you see dressing.gd's rock
 		g.solid_rock(rock_shape, centre+Vector3.UP*4.3, Vector3(4.2, 2.4, 4.2))
 		for n in [Vector2i(1,0), Vector2i(-1,0), Vector2i(0,1), Vector2i(0,-1)]:
 			if cells.has(c+n) or (c == entrance and n == Vector2i(1,0)):
 				continue
 			var normal: Vector3 = mine_dir*n.x+across*n.y
-			wall(centre+normal*CELL*0.5+Vector3.UP*0.9, Vector3(CELL+0.5, 4.2, 0.5), yaw_of(normal), rock, true)
+			wall(centre+normal*CELL*0.5+Vector3.UP*0.9, Vector3(CELL+0.5, 4.2, 0.5), yaw_of(normal), rock, true).get_child(0).hide()
+			dressing.rock_wall(centre+normal*CELL*0.5, normal)
 			var t := Vector2i(n.y, n.x)
 			if not cells.has(c+n+t) and not cells.has(c+n-t):  # keep the lump out of a neighbouring run
 				g.solid_rock(rock_shape, centre+normal*(CELL*0.5+2.6)+Vector3.UP*1.4, Vector3(3.4, 4.8, 3.4))
-		# Timber props in the tunnel (not the chamber), standing against the walls of the run.
-		if c.x >= 2:
-			var runs_across := cells.has(c+Vector2i(0,1)) or cells.has(c+Vector2i(0,-1))
-			var wall_dir: Vector3 = mine_dir if runs_across else across
-			for s in [-1.0, 1.0]:
-				wood(g, centre+wall_dir*s*1.2+Vector3.UP*1.4, Vector3(0.22, 2.8, 0.22), Color("4a3a2a"))
-			var lintel := wood(g, centre+Vector3.UP*2.85, Vector3(2.7, 0.22, 0.24), Color("4a3a2a"))
-			lintel.rotation.y = yaw_of(across if runs_across else mine_dir)
 	var mouth := cell_center(entrance)+mine_dir*CELL*0.5
 	g.name_place(mouth, "Old Mine")
 	var note_at := cell_center(entrance)+across*0.9
 	add_pickup("page_mine", note_at, "Read the note", "", 2, page_node(note_at), "LOG PAGE")
 	# The core on a crate deep in the chamber, glowing faintly.
 	var core_at := cell_center(Vector2i(0,0))
-	wood(g, core_at+Vector3.UP*0.3, Vector3(0.9, 0.6, 0.7), Color("5a4630"))
-	var core := item_node(core_at+Vector3.UP*0.6, Vector3(0.38, 0.5, 0.38), Color("58e0d2"), true)
+	g.props.put("crate", g, core_at, Vector3(0, 20, 0)).scale = Vector3.ONE*1.25
+	var core := item_node("power_core", core_at+Vector3.UP*0.6, mine_dir)
+	g.props.put("core_glow", core, Vector3.ZERO).material_override = glow_material(Color("8fd6b8"), 2.2)
 	var glow := OmniLight3D.new()
 	core.add_child(glow)
 	glow.position.y = 0.4
-	glow.light_color = Color("58e0d2")
+	glow.light_color = Color("8fd6b8")
 	glow.light_energy = 4.0
 	glow.omni_range = 6.0
+	g.lamps.add(glow)
+	dressing.mine()
 	add_pickup("core", core.position, "Take the Power Core", "core", -1, core, "POWER CORE")
 	# The Hollow nest: three sleepers around the core.
 	for c in [Vector2i(0,-1), Vector2i(1,1), Vector2i(0,1)]:
@@ -820,11 +784,13 @@ func build_mine() -> void:
 		body.position = at
 		var heading := rng.randf()*TAU
 		body.rotation.y = heading
+		g.props.put("nest_a" if c.x == 0 else "nest_b", g, at, Vector3(0, 140.0*c.y, 0))
 		var anim := AnimationPlayer.new()
 		body.add_child(anim)
 		anim.add_animation_library("", preload("res://creatures/Hollow_anims.res"))
-		anim.play("idle")
-		anim.speed_scale = 0.25
+		anim.play("sleep")
+		anim.seek(sleepers.size()*2.1)  # so that they do not rock together
+		g.voices.give("Hollow", body, anim)
 		sleepers.append({"body": body, "anim": anim, "home": at, "state": "sleep", "stir": 0.0, "heading": heading, "timer": 0.0})
 
 func build_lab() -> void:
@@ -863,16 +829,13 @@ func build_lab() -> void:
 			wood(g, Vector3(p.x, (bed+0.3)*0.5, p.z), Vector3(0.16, 0.3-bed+0.1, 0.16), Color("4f4033"))
 	# Locker at the back, under the water; its door swings open when the lens comes free.
 	var locker := Vector3(lab.x, lab_floor, lab.z)-lab_dir*3.1
-	wall(locker+Vector3.UP*0.5, Vector3(1.0, 1.0, 0.5), yaw, Color("4c5a5c"))
-	locker_door = MeshInstance3D.new()
-	var plate := BoxMesh.new()
-	plate.size = Vector3(0.9, 0.9, 0.04)
-	locker_door.mesh = plate
-	locker_door.material_override = g.material(Color("5d6c6e"))
-	g.add_child(locker_door)
-	locker_door.position = locker+lab_dir*0.28+Vector3.UP*0.5
-	locker_door.rotation.y = yaw
-	var lens_glint := item_node(locker+lab_dir*0.32+Vector3.UP*0.45, Vector3(0.12, 0.12, 0.02), Color("bfe6ff"), true)
+	wall(locker+Vector3.UP*0.5, Vector3(1.0, 1.0, 0.5), yaw, Color("4c5a5c")).get_child(0).hide()
+	item_node("safe", locker, lab_dir)
+	locker_door = item_node("safe_door", locker+lab_dir*0.27+across*0.48+Vector3.UP*0.03, lab_dir)
+	var lens_glint := item_node("lens", locker+lab_dir*0.36+Vector3.UP*0.5, lab_dir)
+	lens_glint.rotate_object_local(Vector3.RIGHT, PI*0.5)
+	dressing.glow_light(lens_glint, 0.0, Color("bfe6ff"), 1.2, 3.0)  # its glint shows you the way down to it
+	dressing.lab(floor_centre, lab_dir, top)
 	add_pickup("lens", locker+lab_dir*0.6, "Pry the locker open", "lens", -1, lens_glint, "")
 	g.marker(locker_door, "Locker", 1.0)
 	var shelf := Vector3(lab.x, 0.55, lab.z)+lab_dir*3.0+across*2.2
@@ -885,14 +848,16 @@ func build_hut() -> void:
 	var face := Vector3(shore.x-hut.x, 0, shore.z-hut.z).normalized()
 	var right := face.cross(Vector3.UP)
 	var yaw := yaw_of(face)
-	var plank := Color("70583c")
+	var plank := Color("4f4436")
 	for s in [-1.0, 1.0]:
 		wall(hut+right*s*1.5+Vector3.UP*1.1, Vector3(0.15, 2.2, 3.0), yaw, plank)
 	wall(hut-face*1.5+Vector3.UP*1.1, Vector3(3.0, 2.2, 0.15), yaw, plank)
+	wall(hut-Vector3.UP*0.15, Vector3(2.9, 0.3, 3.1), yaw, plank)  # floor
 	var roof := wall(hut+Vector3.UP*2.35, Vector3(3.4, 0.14, 3.6), yaw, Color("4d4030"))
 	roof.rotate_object_local(Vector3.RIGHT, 0.12)
 	var hook := hut-face*1.3+Vector3.UP*1.3
-	var mask := item_node(hook, Vector3(0.3, 0.18, 0.12), Color("2f6f8a"))
+	var mask := item_node("diving_mask", hook, face)
+	dressing.hut(hut, face)
 	add_pickup("mask", hut-face*0.7, "Take the diving mask", "mask", -1, mask, "DIVING MASK")
 	var slate_at := hut+right*0.9-face*0.6
 	add_pickup("page_hut", slate_at, "Read the slate", "", 6, page_node(slate_at), "")
@@ -906,7 +871,7 @@ func build_station() -> void:
 	for k in range(8):
 		high = maxf(high, g.ground_surface_height(station+Vector3(cos(k*TAU/8.0), 0, sin(k*TAU/8.0))*2.4))
 	var base := Vector3(station.x, high+0.15, station.z)
-	var board := Color("7a7a6e")
+	var board := Color("5a5b52")
 	wall(base-Vector3.UP*0.25, Vector3(4.4, 0.5, 4.4), yaw, board)
 	for s in [-1.0, 1.0]:
 		wall(base+right*s*2.1+Vector3.UP*1.15, Vector3(0.18, 2.3, 4.4), yaw, board)
@@ -914,39 +879,29 @@ func build_station() -> void:
 	wall(base-face*2.1+Vector3.UP*1.15, Vector3(4.4, 2.3, 0.18), yaw, board)
 	wall(base+Vector3.UP*2.4, Vector3(4.8, 0.2, 4.8), yaw, Color("54564f"))
 	slab(ground(station+face*3.8)+Vector3.UP*0.02, base+face*2.2, 1.2, 0.2, board)
-	var bench := base-face*1.4
-	wood(g, bench+Vector3.UP*0.8, Vector3(2.2, 0.08, 0.7), Color("5e5243")).rotation.y = yaw
-	var fuel := item_node(bench+Vector3.UP*0.84-right*0.5, Vector3(0.36, 0.48, 0.2), Color("b0302a"))
-	add_pickup("fuel", fuel.position, "Take the fuel can", "fuel", -1, fuel, "FUEL")
-	var glasses := item_node(bench+Vector3.UP*0.84+right*0.4, Vector3(0.22, 0.1, 0.14), Color("23272a"))
-	add_pickup("binoculars", glasses.position, "Take the binoculars", "binoculars", -1, glasses, "BINOCULARS")
-	var log_at := bench+Vector3.UP*0.85+right*0.95
-	add_pickup("page_station", log_at, "Read the station log", "", 4, page_node(log_at), "")
 	# The old mast beside the hut.
 	var mast := station+right*4.0
 	mast.y = g.ground_surface_height(mast)
-	g.box(mast+Vector3.UP*6.0, Vector3(0.18, 12.0, 0.18), Color("8d8a80"), true)
-	g.box(mast+Vector3.UP*11.0, Vector3(2.4, 0.08, 0.08), Color("8d8a80"), false)
+	dressing.station(base, face, mast+Vector3.UP*12.1)
+	var bench := base-face*1.4
+	wood(g, bench+Vector3.UP*0.8, Vector3(2.2, 0.08, 0.7), Color("5e5243")).rotation.y = yaw
+	var fuel := item_node("fuel_can", bench+Vector3.UP*0.84-right*0.5, face)
+	add_pickup("fuel", fuel.position, "Take the fuel can", "fuel", -1, fuel, "FUEL")
+	var glasses := item_node("binoculars", bench+Vector3.UP*0.84+right*0.4, face)
+	add_pickup("binoculars", glasses.position, "Take the binoculars", "binoculars", -1, glasses, "BINOCULARS")
+	var log_at := bench+Vector3.UP*0.85+right*0.95
+	add_pickup("page_station", log_at, "Read the station log", "", 4, page_node(log_at), "")
+	g.box(mast+Vector3.UP*6.0, Vector3(0.18, 12.0, 0.18), Color("4c463d"), true)
+	g.box(mast+Vector3.UP*11.0, Vector3(2.4, 0.08, 0.08), Color("4c463d"), false)
 	g.name_place(base, "Weather Station")
 
 func build_camp() -> void:
 	var face := Vector3(g.plunge_pool.x-camp.x, 0, g.plunge_pool.z-camp.z).normalized()
 	var right := face.cross(Vector3.UP)
-	for s in [-1.0, 1.0]:  # A-frame tent, no collision
-		var sheet := BoxMesh.new()
-		sheet.size = Vector3(1.5, 0.04, 2.2)
-		var m: MeshInstance3D = g.mesh(g, sheet, camp-face*2.0+right*s*0.55+Vector3.UP*0.62, Color("6d6a4a"))
-		m.rotation.y = yaw_of(face)
-		m.rotate_object_local(Vector3.BACK, s*0.95)
-	for k in range(7):  # fire ring
-		var a := k*TAU/7.0
-		var stone := SphereMesh.new()
-		stone.radius = 0.16
-		stone.height = 0.22
-		g.mesh(g, stone, ground(camp+face*1.2+Vector3(cos(a), 0, sin(a))*0.45)+Vector3.UP*0.05, Color("5f5d57"))
-	var crate_at := camp+right*1.6
-	wood(g, crate_at+Vector3.UP*0.3, Vector3(0.8, 0.6, 0.6), Color("7c6141"))
-	var rope := item_node(crate_at+Vector3.UP*0.6, Vector3(0.42, 0.16, 0.42), Color("b39a64"))
+	dressing.camp(camp, face)
+	var crate_at := ground(camp+right*1.6)
+	item_node("crate", crate_at, face)
+	var rope := item_node("rope_coil", crate_at+Vector3.UP*0.49, face)
 	add_pickup("rope", rope.position, "Take the rope and grapple", "grapple", -1, rope, "ROPE & GRAPPLE")
 	add_pickup("page_camp", ground(camp+right*0.4+face*0.3), "Read the climber's tag", "", 5, page_node(ground(camp+right*0.4+face*0.3)), "")
 	g.name_place(camp, "Gorge Camp")
@@ -1211,7 +1166,7 @@ func apply_take(p: Dictionary, mine: bool, by := 0) -> void:
 		g.moment("Took " + p.id)
 	if p.item != "" and mine:
 		var named := {"core": "the Power Core", "lens": "the Lens", "fuel": "the fuel can", "mask": "the diving mask",
-			"grapple": "the rope and grapple", "binoculars": "the binoculars (hold Z)", "flaregun": "the flare gun and 3 flares (1 to fire)",
+			"grapple": "the rope and grapple", "binoculars": "the binoculars (hold Z)", "flaregun": "3 distress flares (1 to fire)",
 			"decoys": "two decoys", "bandages2": "two bandages (H)", "bandage": "a bandage (H)", "planks": "six planks",
 			"glowsticks": "six glow sticks (2 to drop one)"}
 		match p.item:
@@ -1584,7 +1539,7 @@ func update_pry(delta: float) -> void:
 	pry_progress += delta
 	if pry_progress >= PRY_TIME:
 		prying = false
-		locker_door.rotation.y += 1.6
+		g.create_tween().tween_property(locker_door, "rotation:y", locker_door.rotation.y-1.9, 1.6).set_trans(Tween.TRANS_BACK)
 		take(lens)
 
 func arrive_ship() -> void:
@@ -1592,25 +1547,23 @@ func arrive_ship() -> void:
 		return
 	ship_ready = true
 	build_ship()
-	g.show_message("Dawn. A ship has come in to the lighthouse jetty!", 6.0)
+	# She comes straight in from the sea, then swings round to lie across the end of the jetty.
+	var berth := ship.position
+	var heading := ship.rotation.y
+	ship.position += sea_dir*140.0
+	ship.rotation.y = heading-PI*0.5
+	var way: Tween = g.create_tween().set_parallel()
+	way.tween_property(ship, "position", berth, 18.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	way.tween_property(ship, "rotation:y", heading, 9.0).set_delay(9.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	g.show_message("Dawn. A ship is coming in to the lighthouse jetty!", 6.0)
 
+# Broadside on to the end of the jetty, where the water is deep enough for her.
 func build_ship() -> void:
 	ship = Node3D.new()
 	g.add_child(ship)
-	var across := sea_dir.cross(Vector3.UP)
-	ship.position = Vector3(jetty_end.x, -1.0, jetty_end.z)+across*4.0
-	ship.rotation.y = yaw_of(sea_dir)
-	var hull := BoxMesh.new()
-	hull.size = Vector3(4.0, 2.0, 14.0)
-	g.mesh(ship, hull, Vector3.UP*0.6, Color("2f3a44"))
-	var cabin_box := BoxMesh.new()
-	cabin_box.size = Vector3(3.0, 2.2, 4.0)
-	g.mesh(ship, cabin_box, Vector3(0, 2.7, -2.0), Color("d9d4c7"))
-	var light := OmniLight3D.new()
-	ship.add_child(light)
-	light.position = Vector3(0, 4.2, -2.0)
-	light.light_color = Color("ffe8b0")
-	light.omni_range = 18.0
+	ship.position = Vector3(jetty_end.x, -1.0, jetty_end.z)+sea_dir*3.1
+	ship.rotation.y = yaw_of(sea_dir)+PI*0.5
+	dressing.fit_out(ship)
 
 # ---- the Hollow nest ----------------------------------------------------------------------------
 
@@ -1655,7 +1608,6 @@ func update_sleepers(delta: float) -> void:
 				s.timer += delta
 				if s.timer > 1.4:
 					s.state = "chase"
-					s.anim.speed_scale = 1.0
 					s.anim.play("run", 0.2)
 			"chase":
 				if f.invisible or d > 42.0 or g.ended:
@@ -1672,15 +1624,13 @@ func update_sleepers(delta: float) -> void:
 				if hunt(s, s.home, 2.2, delta) < 0.6:
 					s.state = "sleep"
 					s.stir = 0.3
-					s.anim.play("idle", 0.4)
-					s.anim.speed_scale = 0.25
+					s.anim.play("sleep", 0.8)
 	if wake:
 		for s in sleepers:
 			if s.state == "sleep":
 				s.state = "wake"
 				s.timer = 0.0
-				s.anim.speed_scale = 1.0
-				s.anim.play("howl", 0.2)
+				s.anim.play("wake", 0.05)
 		g.creature_howl(sleepers[0].body.position)
 		g.say_all("The Hollows are awake. RUN.", 3.0)
 

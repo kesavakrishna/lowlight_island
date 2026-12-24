@@ -94,6 +94,7 @@ var player := CharacterBody3D.new()
 var camera := Camera3D.new()
 var light := SpotLight3D.new()
 var lamps := preload("res://world/lamps.gd").new()  # every lamp that can flicker, your flashlight included
+var props := preload("res://world/props.gd").new()  # the modelled things: wrecks, furniture, items
 var sun := DirectionalLight3D.new()
 var moon := DirectionalLight3D.new()
 var atmosphere := Environment.new()
@@ -225,7 +226,8 @@ var side := Vector3.BACK
 # in the water update (WATER-PLAN.md). Viewers such as the forest walk turn the story off.
 var story_enabled := true
 const EXPEDITION_PACE := 0.5         # the day-night cycle runs at half speed (about 7 minutes)
-const TORCH_LIGHT := 30.0            # yours and your teammates' flashlights
+const TORCH_LIGHT := 16.0            # yours and your teammates' flashlights: how bright, and how fast it fades with
+const TORCH_FALL := 0.7              # distance (slowly, so that a pale face up close isn't burnt white)
 # How grim the island looks (Kesav, 23 December 2026: horror, not holiday). 0 is v9's sunny tropics with neon
 # nights; 1 is a grey, dying jungle. It sets the daylight, the plants' colours and the night glow together.
 const GLOOM := 0.85
@@ -238,6 +240,7 @@ var settings := preload("res://ui/settings.gd").new()  # pause menu, quality pre
 var water := preload("res://world/water.gd").new()        # every water body: surface, waves, depth, flow, swimming
 var floaters := preload("res://world/floaters.gd").new()  # floating logs and crates, and the raft
 var sound := preload("res://world/sound.gd").new()
+var voices := preload("res://creatures/voices.gd").new()
 var arms := preload("res://player/arms.gd").new()   # first-person arms and head motion (player/arms.gd)
 var eye_height := 1.65        # sound pass: footsteps, ambience, water, weather, and how far your noise carries
 var daylight := 1.0                  # 0 at night, 1 by day (update_light); the ambience follows it
@@ -566,8 +569,10 @@ func _ready() -> void:
 	light.spot_range = 30
 	light.spot_angle = 30
 	light.light_energy = TORCH_LIGHT
+	light.spot_attenuation = TORCH_FALL
 	light.shadow_enabled = true
-	light.light_color = Color("ffddae")
+	light.light_color = Color("ffeed6")
+	light.light_volumetric_fog_energy = 6.0  # so the beam itself shows in the mist
 	light.hide()
 	add_child(lamps)
 	lamps.setup(self)
@@ -578,6 +583,8 @@ func _ready() -> void:
 	add_child(howl)
 	add_child(sound)
 	sound.setup(self)
+	add_child(voices)
+	voices.setup(self)
 	camera.add_child(arms)
 	arms.setup(self)
 	setup_build_preview()
@@ -890,7 +897,6 @@ func build_world() -> void:
 	atmosphere.tonemap_mode = Environment.TONE_MAPPER_AGX
 	atmosphere.tonemap_exposure = 1.1
 	atmosphere.adjustment_enabled = true
-	atmosphere.adjustment_saturation = lerpf(1.3,1.0,GLOOM)
 	# v9 (owner: real light shafts on every preset): volumetric fog lit by the sun through the canopy's
 	# shadows; its density follows the canopy and the time of day (update_light).
 	atmosphere.volumetric_fog_enabled = true
@@ -1135,19 +1141,15 @@ func build_world() -> void:
 	set_door_closed(false)
 	# The radio mast and dock pier belonged to the removed six-minute rescue; the positions stay as
 	# generator anchors until the water update replaces the island layout.
-	var wreck_pos := -axis*5.5+side*2.5
-	wreck_pos.y=ground_surface_height(wreck_pos)-.06
-	box(wreck_pos + Vector3.UP * 0.5, Vector3(4,1,1.8), Color("a3aba0"))
-	var wing := box(wreck_pos + Vector3.UP * 0.9, Vector3(1,0.2,6.5), Color("86968d"), false)
-	wing.rotation.z = 0.17
+	story.dressing.crash_site()
 	supply_spot = -axis * 3.1 + side * 1.4
 	for location in [supply_spot, field-axis*8.0, cave+Vector3.FORWARD*4.2, radio-axis*7.0]:
 		var cache := Node3D.new()
 		add_child(cache)
 		cache.position = location
 		cache.position.y=ground_surface_height(cache.position)-.03
-		for i in range(4):
-			timber(cache,Vector3(0,0.08+i*0.11,0),Vector3(1.1,0.1,0.58),Color("93714c"))
+		props.put("plank_stack",cache,Vector3.ZERO)
+		props.put("plank_stack",cache,Vector3.UP*0.17,Vector3(0,7,0))
 		marker(cache,"Planks",0.85)
 		supply_caches.append(cache)
 	rng.randf_range(-6,6)  # the old battery's draw: keeps every island identical until the water update
@@ -3796,7 +3798,7 @@ func add_grass() -> void:
 		# rest of the island is generated exactly as before).
 		if spot.y < water.SEA_BASE+0.75 or (spot.y < 2.2 and Vector2(spot.x-water.lagoon_center.x,spot.z-water.lagoon_center.z).length() < 260.0 and water.lagoon_beach(spot) > 0.3):
 			continue
-		if trails.on(spot): continue
+		if trails.bare(spot): continue
 		if bank:
 			var reeds := cattail_chunks if i % 9 == 0 else reed_chunks
 			add_vegetation(reeds,Transform3D(basis,spot),Color("44523c").lerp(Color("807c52"),grng.randf()))  # v8: the earlier straw-green reeds
@@ -3818,7 +3820,7 @@ func add_grass() -> void:
 			spot.y = ground_surface_height(spot)-.035
 			if spot.y<-.2: continue
 			var blade_basis := Basis(Vector3.UP,grng.randf()*TAU).scaled(Vector3(1.45,grng.randf_range(.58,1.02),1.45))
-			if trails.on(spot): continue
+			if trails.bare(spot): continue
 			add_vegetation(seeding if j%5==0 and regional_cover(center)<.4 else chunks,Transform3D(rooted_grass_basis(blade_basis,spot),spot),grass_color)
 	# v9 (owner: grass thicker by water and in sun): taller, lusher clumps along river and lake banks, drawn
 	# after every other draw so nothing placed before shifts.
@@ -3836,7 +3838,7 @@ func add_grass() -> void:
 			var basis := Basis(Vector3.UP,grng.randf()*TAU).scaled(Vector3(1.2,grng.randf_range(0.95,1.45),1.2))
 			var from_water: float = freshwater_distance(spot)
 			if from_water < 0.6 or from_water > 8.0 or coast_depth(spot) < 4.0 or swamp_weight(spot) > 0.5: continue
-			if karst.in_rock(spot,1.0) or ground_grade(spot) > 0.85 or trails.on(spot): continue
+			if karst.in_rock(spot,1.0) or ground_grade(spot) > 0.85 or trails.bare(spot): continue
 			spot.y = ground_surface_height(spot)-.035
 			if spot.y < water.SEA_BASE+0.4: continue
 			add_vegetation(seeding if j%3==0 else chunks,Transform3D(rooted_grass_basis(basis,spot),spot),lush)
@@ -3853,7 +3855,7 @@ func add_grass() -> void:
 			var basis := Basis(Vector3.UP,grng.randf()*TAU).scaled(Vector3(1.1,tall,1.1))
 			var ground := ground_surface_height(spot)
 			var depth: float = gen.water_level_at(spot)-ground if gen.water_kind_at(spot) != 0 else 0.0
-			if depth > 0.45 or karst.in_rock(spot,1.0) or trails.on(spot) or coast_depth(spot) < 3.0: continue
+			if depth > 0.45 or karst.in_rock(spot,1.0) or trails.bare(spot) or coast_depth(spot) < 3.0: continue
 			spot.y = ground-.035
 			if depth > 0.02:
 				add_vegetation(cattail_chunks if j%4==0 else reed_chunks,Transform3D(basis,spot),straw)
@@ -3968,6 +3970,7 @@ func build_creature() -> void:
 	creature_anim = AnimationPlayer.new()
 	body.add_child(creature_anim)
 	creature_anim.add_animation_library("",preload("res://creatures/Hollow_anims.res"))
+	voices.give("Hollow", body, creature_anim)
 	creature_anim.play("idle")
 
 func night_active() -> bool:
@@ -4126,6 +4129,7 @@ func update_phantom(delta: float) -> void:
 		shade.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		(mi as MeshInstance3D).material_override = shade
 	phantom_time = 4.0
+	sound.spot("creatures/house/whisper", camera.global_position+camera.global_basis.z*1.5, -10.0)
 
 func break_door() -> void:
 	set_door_closed(false)
@@ -5444,8 +5448,9 @@ func update_light(clock := -1.0) -> void:
 	# without the flashlight; and less dimming under the canopy by day, where the sun's shadows already shade.
 	var moonlit := Color("82a2e0").lerp(Color("80969c"),GLOOM)
 	var forest_night := Color("7381d4").lerp(Color("6a7f82"),GLOOM)  # v9: violet-blue under the canopy at night
+	atmosphere.adjustment_saturation = lerpf(1.3,1.0,GLOOM)*(1.0-0.3*GLOOM*darkness)  # colour drains out of the night
 	atmosphere.ambient_light_color = Color("cfdde6").lerp(moonlit,darkness).lerp(Color("b4d4a8").lerp(forest_night,darkness),shade*0.5)
-	atmosphere.ambient_light_energy = lerpf(0.5-0.06*warm,1.0-0.3*GLOOM,darkness)*(1.0-lerpf(-0.22,-0.65,darkness)*shade)*(1.0-0.88*indoor)*(1.0-0.45*weather_dim)+flash*1.6*(1.0-indoor)
+	atmosphere.ambient_light_energy = lerpf(0.5-0.06*warm,1.0-0.55*GLOOM,darkness)*(1.0-lerpf(-0.22,-0.65+0.45*GLOOM,darkness)*shade)*(1.0-0.88*indoor)*(1.0-0.45*weather_dim)+flash*1.6*(1.0-indoor)
 	# v9: most of the fill comes from the sky (blue above, green bounce below); the tint colour above takes
 	# over under the canopy and at night.
 	atmosphere.ambient_light_sky_contribution = lerpf(0.85,0.3,darkness)*(1.0-0.45*shade)
@@ -5511,7 +5516,7 @@ func update_light(clock := -1.0) -> void:
 	sun.visible = sunlight > 0.012
 	moon.look_at(-moon_dir)
 	moon.light_color = moon_tint
-	moon.light_energy = darkness*(0.42+0.62*maxf(moon_dir.y,0.0))*(1.0-0.4*shade)*(1.0-0.6*weather_dim)
+	moon.light_energy = darkness*(1.0-0.3*GLOOM)*(0.42+0.62*maxf(moon_dir.y,0.0))*(1.0-0.4*shade)*(1.0-0.6*weather_dim)
 	moon.visible = darkness > 0.02
 	population.set_glow(darkness)
 	RenderingServer.global_shader_parameter_set("sun_light",sun.light_color*sun.light_energy if sun.visible else Color.BLACK)

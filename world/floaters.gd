@@ -25,7 +25,8 @@ func setup(game, water) -> void:
 
 # ---- bodies -------------------------------------------------------------------------------------
 
-func floating_body(shape: Shape3D, view: Mesh, color: Color, mass: float, points: PackedVector3Array, lift: float) -> RigidBody3D:
+# `view` is a prop, drawn `size` times as large and `low` metres under the middle of the body.
+func floating_body(shape: Shape3D, view: String, size: float, low: float, mass: float, points: PackedVector3Array, lift: float) -> RigidBody3D:
 	var body := RigidBody3D.new()
 	body.mass = mass
 	body.linear_damp = 0.4
@@ -34,10 +35,7 @@ func floating_body(shape: Shape3D, view: Mesh, color: Color, mass: float, points
 	var hit := CollisionShape3D.new()
 	hit.shape = shape
 	body.add_child(hit)
-	var mesh_view := MeshInstance3D.new()
-	mesh_view.mesh = view
-	g.surface(mesh_view, color, Vector3(6, 6, 0.75), 0.4)
-	body.add_child(mesh_view)
+	g.props.put(view, body, Vector3.DOWN*low).scale = Vector3.ONE*size
 	body.set_meta("points", points)
 	body.set_meta("lift", lift)  # newtons per point 0.5 m under (about 2.4x the weight in all: floats ~40% under)
 	g.add_child(body)
@@ -48,12 +46,8 @@ func make_log(at: Vector3) -> RigidBody3D:
 	var shape := CylinderShape3D.new()
 	shape.radius = 0.28
 	shape.height = 3.2
-	var view := CylinderMesh.new()
-	view.top_radius = 0.26
-	view.bottom_radius = 0.3
-	view.height = 3.2
 	var points := PackedVector3Array([Vector3(0, -1.4, 0), Vector3(0, -0.5, 0), Vector3(0, 0.5, 0), Vector3(0, 1.4, 0)])
-	var body := floating_body(shape, view, Color("5a4632"), 110.0, points, 110.0*9.8*2.4/points.size())
+	var body := floating_body(shape, "log", 1.0, 0.0, 110.0, points, 110.0*9.8*2.4/points.size())
 	body.position = at
 	body.rotation = Vector3(PI*0.5, rng.randf()*TAU, 0)
 	return body
@@ -61,13 +55,11 @@ func make_log(at: Vector3) -> RigidBody3D:
 func make_crate(at: Vector3) -> RigidBody3D:
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(0.8, 0.7, 0.8)
-	var view := BoxMesh.new()
-	view.size = shape.size
 	var points := PackedVector3Array()
 	for x in [-0.35, 0.35]:
 		for z in [-0.35, 0.35]:
 			points.append(Vector3(x, -0.3, z))
-	var body := floating_body(shape, view, Color("8a6a45"), 30.0, points, 30.0*9.8*2.4/points.size())
+	var body := floating_body(shape, "crate", 1.4, 0.34, 30.0, points, 30.0*9.8*2.4/points.size())
 	body.position = at
 	body.rotation.y = rng.randf()*TAU
 	return body
@@ -76,12 +68,8 @@ func make_barrel(at: Vector3) -> RigidBody3D:
 	var shape := CylinderShape3D.new()
 	shape.radius = 0.32
 	shape.height = 0.95
-	var view := CylinderMesh.new()
-	view.top_radius = 0.32
-	view.bottom_radius = 0.32
-	view.height = 0.95
 	var points := PackedVector3Array([Vector3(0, -0.4, 0.2), Vector3(0, -0.4, -0.2), Vector3(0.2, -0.4, 0), Vector3(-0.2, -0.4, 0)])
-	var body := floating_body(shape, view, Color("6b4a35"), 25.0, points, 25.0*9.8*2.6/points.size())
+	var body := floating_body(shape, "barrel", 1.0, 0.43, 25.0, points, 25.0*9.8*2.6/points.size())
 	body.position = at
 	return body
 
@@ -204,18 +192,12 @@ func interact(key: String) -> bool:
 func build_raft(at: Vector3) -> RigidBody3D:
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(2.4, 0.32, 3.2)
-	var view := BoxMesh.new()
-	view.size = Vector3(0.01, 0.01, 0.01)
 	var points := PackedVector3Array()
 	for x in [-1.0, 1.0]:
 		for z in [-1.4, 0.0, 1.4]:
 			points.append(Vector3(x, -0.14, z))
-	var body := floating_body(shape, view, Color("7a5a3a"), 140.0, points, 140.0*9.8*3.0/points.size())
+	var body := floating_body(shape, "raft", 1.0, 0.06, 140.0, points, 140.0*9.8*3.0/points.size())
 	body.angular_damp = 2.5
-	for i in range(6):
-		g.timber(body, Vector3(-1.0+i*0.4, 0.0, 0), Vector3(0.38, 0.3, 3.2), Color("7a5a3a").lightened((i%3)*0.04))
-	for z in [-1.2, 1.2]:
-		g.timber(body, Vector3(0, 0.17, z), Vector3(2.4, 0.08, 0.14), Color("5d4330"))
 	body.position = at
 	body.rotation.y = g.player.rotation.y
 	return body

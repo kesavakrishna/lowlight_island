@@ -59,7 +59,9 @@ void fragment() {
 	if (leafy) {
 		BACKLIGHT = nature_backlight(colour);
 	}
-	EMISSION = emission.rgb * emission_energy;
+	// Gloom: what shines by itself is faint and sickly, never pink or violet.
+	vec3 shine = emission.rgb * emission_energy;
+	EMISSION = mix(shine, dot(shine, vec3(0.3, 0.5, 0.2)) * vec3(0.6, 1.0, 0.7), gloom);
 	ROUGHNESS = leafy ? 0.8 : 0.92;
 	// No back-face flip here: Godot already turns NORMAL toward the viewer on a cull_disabled back face (a second
 	// flip turned sunlit backs of leaves black, tested in a scene). As the old StandardMaterial3D surfaces lit.

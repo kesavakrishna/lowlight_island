@@ -1,0 +1,44 @@
+extends Node
+# The modelled props. Each kit in props/<kit>/ is one GLB of named meshes that share one painted material, so a room full
+# of them costs little to draw. Place one by its name: put("lantern", parent, position, turn).
+
+const KITS := ["plane", "boat", "house", "items", "coast", "mine"]
+const SMALL := 0.7  # metres; anything smaller isn't drawn from far away
+
+var meshes := {}    # name -> mesh
+
+func _init() -> void:
+	for kit in KITS:
+		var folder := "res://props/%s/%s" % [kit, kit]
+		var paint := ORMMaterial3D.new()
+		paint.albedo_texture = load(folder + "_color.jpg")
+		paint.orm_texture = load(folder + "_orm.jpg")
+		paint.normal_enabled = true
+		paint.normal_texture = load(folder + "_normal.jpg")
+		paint.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		var model: Node = load(folder + ".glb").instantiate()
+		for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+			part.mesh.surface_set_material(0, paint)
+			meshes[String(part.name)] = part.mesh
+		model.free()
+
+# `turn` is in degrees round each axis. A solid prop can be walked on and hidden behind; its shape is the mesh itself.
+func put(prop: String, parent: Node3D, at: Vector3, turn := Vector3.ZERO, solid := false) -> MeshInstance3D:
+	var item := MeshInstance3D.new()
+	item.name = prop
+	item.mesh = meshes[prop]
+	parent.add_child(item)
+	item.position = at
+	item.rotation_degrees = turn
+	var size: float = item.mesh.get_aabb().size.length()
+	if size < SMALL:
+		item.visibility_range_end = 45.0
+		item.visibility_range_end_margin = 5.0
+	if solid:
+		var body := StaticBody3D.new()
+		var shape := CollisionShape3D.new()
+		shape.shape = item.mesh.create_trimesh_shape()
+		(shape.shape as ConcavePolygonShape3D).backface_collision = true
+		body.add_child(shape)
+		item.add_child(body)
+	return item
