@@ -22,7 +22,7 @@ A storm brings down your plane at night. Far off, a lighthouse flashes three tim
 | 1 | Keeper's cabin, lighthouse, Power Core in the mine | **Done** |
 | 2 | Lens (flooded lab, diving), Fuel (summit station, rope climbs) | **Done** |
 | 3 | Island alert meter; a full final night at the lighthouse | **Done** |
-| 4 | New creatures: Mire Stalker (water ambush), Canopy Gliders, the Lowlight (boss) | **Done** (built in code; the Lowlight has its own model on the Hollow's skeleton) |
+| 4 | New creatures: Mire Stalker (water ambush), Canopy Gliders, the Lowlight (boss) | **Done** (each has its own model and movements) |
 | 5 | Weather and tides, nightly events, optional sites, saving, lore across runs, hidden ending | **Done**. Co-op for 2–4 players is done too (see CO-OP.md) |
 
 ## What stages 1 and 2 contain
@@ -58,7 +58,7 @@ Days repeat in the expedition (no six-minute deadline). The clock runs at half s
 | Flares and glow sticks | 1 fires a flare: creatures within 22 m break off and back away, Stalkers dive, gliders flee for 40 s, the Lowlight is stunned. It costs 12% alert. 2 drops a glow stick to mark a trail |
 | Weather | Day 1 is clear. Later days roll storm (30%), fog (20%) or clear, and nights roll a blood moon (20%), fog (22%) or clear. Storms darken the sky and bring rain and lightning. Above 42 m in the open during a storm you have 10 s to get under canopy or indoors (the station hut counts) before lightning strikes. After 40 s of storm, anyone within 36 m of the plunge pool has 8 s to climb out before the flood sweeps them 45 m downstream, injured. Half of all storms bring a landslide that buries one rope climb for good |
 | Tides | Two a day, ±0.3 m on the sea (`island.sea_offset`). The shoals to the islets can only be waded near low tide |
-| Optional sites | **Shipwreck** on an islet: flare gun (3 flares), 2 decoys, the keeper's last page. **Sunken plane** in the marsh nearest the crash: 2 bandages, the 1962 manifest. **Abandoned village** at a plain's edge: 6 planks, 6 glow sticks, a bandage, the village notice. **Watchtower** on a plain: climb it and hold Z with the binoculars to mark every creature within 300 m for 12 s. **Sinkhole** near the mine: a rope straight down into the chamber beside the nest, and back up |
+| Optional sites | **Shipwreck** on an islet: a case of 3 distress flares, 2 decoys, the keeper's last page. **Sunken plane** in the marsh nearest the crash: 2 bandages, the 1962 manifest. **Abandoned village** at a plain's edge: 6 planks, 6 glow sticks, a bandage, the village notice. **Watchtower** on a plain: climb it and hold Z with the binoculars to mark every creature within 300 m for 12 s. **Sinkhole** near the mine: a rope straight down into the chamber beside the nest, and back up |
 | Saving | Autosaves at each dawn. "Rest and save" at the cabin bunk. C on the title screen continues (`user://expedition_save.json`): the island is rebuilt from its seed and the state restored |
 | Lore and the hidden ending | Every page found is remembered across runs (`user://expedition_lore.json`) and listed in the journal. Boarding with all 10 pages from this run gives the true ending: what happened to the keeper |
 
@@ -68,7 +68,7 @@ Built (CO-OP.md): 2–4 players over ENet with one player as host, from MULTIPLA
 
 ## Tests and review
 
-- `world/checks/test-expedition-threats.gd` (full population, 31 checks) covers stages 3–5: alert, falls and bandages, flares, a whole final night at the lighthouse, Stalker, gliders, Lowlight, lightning, flood, landslide, tides, optional sites, sinkhole, watchtower, saving and resuming, and the hidden ending.
+- `world/checks/test-expedition-threats.gd` (full population, 32 checks) covers stages 3–5: alert, falls and bandages, flares, a whole final night at the lighthouse, Stalker, gliders, Lowlight, lightning, flood, landslide, tides, optional sites, sinkhole, watchtower, saving and resuming, and the hidden ending.
 - `world/checks/test-expedition.gd` (in `world/run_checks.ps1`, solo creature) covers three seeds: dry sites, walking into the cabin, through the mine and down the lab walkway with player physics, every pickup, the underwater locker, each rope climb, fitting and lighting, the day wrap, the ship, and boarding. It also covers the nest waking and killing, the nest staying asleep for a crouched dark player, and drowning without the mask.
 - `world/capture_expedition.gd` (windowed) writes pictures of every site to `world/review/<seed>/expedition/`.
 
@@ -77,5 +77,4 @@ Built (CO-OP.md): 2–4 players over ENet with one player as host, from MULTIPLA
 - The opening three flashes are mostly hidden by forest from the crash (the lighthouse is about 1 km away). The message tells the story.
 - Grass grows on the mine floor.
 - Siege Hollows that wedge on roots push straight on after 3 s, so they can clip through a trunk on the way in.
-- Grass shows through the sinkhole floor. Glider and Stalker models are simple shapes.
-- Thunder is silent: the owner's rule keeps creature howls as the only sound, apart from the Lowlight's footsteps and breathing.
+- Grass shows through the sinkhole floor.

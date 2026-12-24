@@ -342,7 +342,7 @@ func _process(delta: float) -> void:
 # Animation clips by number, so snapshots stay inside one network packet.
 const CLIPS := ["", "idle", "walk", "run", "scan", "listen", "pounce", "howl", "climb", "break_door", "kill", "dormant", "wake",
 	"flinch", "spore_burst", "root_snare", "look_around", "sleep", "charge", "ram_warning", "ram", "stun", "swipe", "smash",
-	"swim", "stalk", "lunge", "circle", "swoop", "leave"]
+	"swim", "stalk", "lunge", "circle", "swoop", "leave", "recoil"]
 const KINDS := ["Hollow", "Veilcap", "Thornback"]
 const STORY_RATE := 0.2
 var story_clock := 0.0
@@ -803,6 +803,7 @@ func down(s, body: Node3D, anim: AnimationPlayer, kind: String, reason := "") ->
 		anim.speed_scale = 1.0
 		anim.play("kill", 0.1)
 	if body == g.creature:
+		g.creature_busy = anim.get_animation("kill").length
 		g.chase = false
 		g.detection = 0.0
 		g.investigate = 0.0
@@ -812,7 +813,7 @@ func down(s, body: Node3D, anim: AnimationPlayer, kind: String, reason := "") ->
 	else:
 		for c in g.population.list:
 			if c.body == body:
-				g.population.end_chase(c, "patrol")
+				g.population.end_chase(c, "kill")
 	world_event("down", [s.peer, reason if reason != "" else "A %s caught you." % kind])
 	check_end()
 

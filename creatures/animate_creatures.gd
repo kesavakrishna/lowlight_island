@@ -313,6 +313,15 @@ func hollow_clips() -> Dictionary:
 	var pounce := func(x: float, _t: float) -> Dictionary:
 		var p := keyed([[0.0, crouch], [0.26, add(crouch, {"@pos": Vector3(0, -0.07, 0.07)})], [0.44, leap], [0.56, leap], [0.72, crouch], [1.0, crouch]], x)
 		return grip(p, lerpf(12.0, -4.0, smoothstep(0.26, 0.44, x)) + 40.0 * smoothstep(0.55, 0.7, x) * (1.0 - smoothstep(0.85, 1.0, x)), 0.0, 10.0)
+	var recoil := func(x: float, t: float) -> Dictionary:
+		# Shoved, or burnt by a flare: thrown back on one foot with its hands up, then it cringes away.
+		var thrown := add(stand(R({"hips": Vector3(-12, 0, 0), "spine": Vector3(-14, 0, 0), "chest": Vector3(-18, 0, 0), "neck": Vector3(20, 0, 0), "head": Vector3(26, 0, 0), "jaw": Vector3(-40, 0, 0), "@pos": Vector3(0, -0.13, 0.2),
+			"@hand_R": Vector3(0.17, 1.86, -0.5), "@palm_R": Vector3(78, 24, 0), "@elbow_R": Vector3(1, -0.5, 0.2)})), {"chest": Vector3(0, 16, 6), "@foot_R": Vector3(0.05, 0, 0.42), "@sole_R": Vector3(-26, 0, 0)})
+		var cringe := add(stand(R({"hips": Vector3(6, 0, 0), "spine": Vector3(16, 0, 0), "chest": Vector3(20, 0, 0), "neck": Vector3(12, 0, 0), "head": Vector3(14, 0, 0), "jaw": Vector3(-10, 0, 0), "@pos": Vector3(0, -0.3, 0.16),
+			"@hand_R": Vector3(0.12, 1.52, -0.66), "@palm_R": Vector3(64, 34, 0), "@elbow_R": Vector3(1, -0.7, 0)})), {"hips": Vector3(0, -16, 0), "chest": Vector3(0, -34, -8), "@foot_R": Vector3(0.05, 0, 0.3), "@sole_R": Vector3(-14, 0, 0)})
+		var shake := smoothstep(0.1, 0.2, x) * (1.0 - smoothstep(0.7, 1.0, x))
+		var p := keyed([[0.0, add(thrown, {"@pos": Vector3(0, 0.03, -0.12), "jaw": Vector3(16, 0, 0)})], [0.14, thrown], [0.4, thrown], [0.72, cringe], [1.0, cringe]], x)
+		return grip(add(p, {"head": Vector3(2 * S(t * 12.0), 5 * S(t * 7.0), 0) * shake}), 6.0, 0.0, 12.0)
 	var howl := func(x: float, t: float) -> Dictionary:
 		var gather := R({"hips": Vector3(12, 0, 0), "spine": Vector3(26, 0, 0), "chest": Vector3(28, 0, 0), "neck": Vector3(20, 0, 0), "head": Vector3(24, 0, 0), "jaw": Vector3(24, 0, 0), "uparm_R": Vector3(26, 0, -4), "forearm_R": Vector3(70, 0, 0), "@pos": Vector3(0, -0.24, 0.05)})
 		var peak := R({"hips": Vector3(-6, 0, 0), "spine": Vector3(-14, 0, 0), "chest": Vector3(-20, 0, 0), "neck": Vector3(-26, 0, 0), "head": Vector3(-42, 0, 0), "jaw": Vector3(-42, 0, 0), "uparm_R": Vector3(-34, 0, 40), "forearm_R": Vector3(22, 0, 0), "@pos": Vector3(0, -0.05, -0.02)})
@@ -366,7 +375,7 @@ func hollow_clips() -> Dictionary:
 		return grip(stand(p), lerpf(-6.0, 34.0, smoothstep(0.14, 0.24, x)), 0.0, 8.0)
 	return {"idle": [6.0, true, idle], "walk": [0.9, true, walk], "run": [0.6, true, run], "scan": [5.0, true, scan],
 		"listen": [3.0, true, listen], "pounce": [1.1, false, pounce], "howl": [2.2, false, howl], "climb": [1.2, true, climb],
-		"sleep": [6.0, true, sleep], "wake": [1.4, false, wake], "break_door": [1.2, true, break_door], "kill": [1.8, false, kill]}
+		"sleep": [6.0, true, sleep], "wake": [1.4, false, wake], "recoil": [0.9, false, recoil], "break_door": [1.2, true, break_door], "kill": [1.8, false, kill]}
 
 # One hand or foot of a gallop: planted for a quarter of the cycle, then thrown forward again. `travel` is how far the
 # creature gets in one cycle: at first the Hollow's 7.2 m/s in 0.6 s.
@@ -430,7 +439,12 @@ func lowlight_clips() -> Dictionary:
 		var high := R({"chest": Vector3(-16, 0, 0), "spine": Vector3(-8, 0, 0), "head": Vector3(-10, 0, 0), "jaw": Vector3(-22, 0, 0), "uparm_R": Vector3(156, 0, 14), "forearm_R": Vector3(36, 0, 0), "@pos": Vector3(0, 0, 0.04)})
 		var down := R({"chest": Vector3(38, 0, 0), "spine": Vector3(18, 0, 0), "head": Vector3(-32, 0, 0), "jaw": Vector3(-34, 0, 0), "uparm_R": Vector3(84, -8, 6), "forearm_R": Vector3(8, 0, 0), "@pos": Vector3(0, -0.1, -0.06)})
 		return add(keyed([[0.0, down], [0.12, down], [0.55, high], [0.68, high], [0.8, down], [1.0, down]], x), fingers.call(72.0))
-	return {"break_door": [1.2, true, faced(break_door)], "idle": [3.0, true, faced(idle)], "walk": [0.95, true, faced(walk)], "scan": [4.0, true, faced(scan)],
+	var recoil := func(x: float, t: float) -> Dictionary:
+		# A flare in his face: he turns his head away and holds both arms across it.
+		var p := R({"spine": Vector3(8, 0, 0), "chest": Vector3(14, 0, 0), "neck": Vector3(12, 0, 0), "head": Vector3(16, 0, 0), "jaw": Vector3(-18, 0, 0), "uparm_R": Vector3(112, -22, -12), "forearm_R": Vector3(92, 0, 0), "@pos": Vector3(0, -0.07, 0.07)})
+		p = add(p, {"spine": Vector3(0, 10, 3 * S(x)), "chest": Vector3(2 * S(x), 16, 4), "neck": Vector3(0, 14, 0), "head": Vector3(1.5 * S(t * 8.0), 30 + 3 * S(t * 5.0), -10), "uparm_L": Vector3(-14, 0, 0)})
+		return add(p, fingers.call(20.0))
+	return {"recoil": [2.4, true, faced(recoil)], "break_door": [1.2, true, faced(break_door)], "idle": [3.0, true, faced(idle)], "walk": [0.95, true, faced(walk)], "scan": [4.0, true, faced(scan)],
 		"howl": [2.2, false, faced(howl)], "kill": [1.8, false, faced(kill)]}
 
 # The two halves of his face swing apart as his jaw drops. The rest of the time they slowly breathe.

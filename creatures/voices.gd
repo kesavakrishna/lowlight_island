@@ -15,6 +15,7 @@ const HEARD := {
 		"scan": [["hollow/rattle", -8.0, Vector2(4.0, 9.0)]],
 		"listen": [["hollow/rattle", -3.0, [0.1]]],
 		"pounce": [["hollow/shriek", 0.0, [START]]],
+		"recoil": [["hollow/shriek", -4.0, [START]]],
 		"break_door": [["house/bang", 2.0, [0.26, 0.58, 0.98]], ["hollow/rattle", -4.0, Vector2(3.0, 6.0)]],
 		"sleep": [["hollow/rattle", -9.0, Vector2(4.0, 11.0)]],
 		"wake": [["hollow/rattle", 0.0, [0.05]], ["hollow/shriek", 0.0, [0.75]]],

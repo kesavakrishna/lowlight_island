@@ -75,7 +75,17 @@ Kesav wants the island to feel like a horror game. This goes against some of the
 
 * To go back or meet in the middle, change `GLOOM` in `island.gd` (0 is the old look).
 * Three fixes don't depend on it. The flashlight, flares and lamps are brighter, because their old values barely showed under Forward+. Wood built in code is brown again; its colour was being converted twice, which made it nearly black. Fireflies fade out right in front of your eyes.
-* Not done yet: the crashed plane and the pickups are still plain boxes, and the main menu picture is still sunny.
+
+**Second pass (24 December 2026).** Kesav asked for "a Phasmophobia type environment": ordinary places where something went wrong, hardly any light but your own, and quiet warnings before anything happens. The feeling is the reference, never the assets: every model here is original.
+
+* **Every place is furnished** (`story/dressing.gd`): the two halves of your plane, cabin, station, lab, hut, camp, village, watchtower, lighthouse, shipwreck, sunken plane and mine. The props are six kits in `props/`, placed by name through `world/props.gd`. Pickups are models of what they are.
+* **Quiet warnings.** Lamps and flashlights falter near a creature, the insects fall silent, doors left ajar sway and creak, the coat and the doll turn to you while you look away, and indoors at night there is sometimes a knock in the wall. None of it changes a rule.
+* **Creatures:** all six are sculpted models with new movements, and all have voices (SOUND.md). The sleepers in the mine huddle and rock; Hollows and the Lowlight hammer on the lighthouse door.
+* **The rescue ship** sails in at dawn and comes alongside the jetty.
+* **Flashlight:** it fades more slowly with distance (`TORCH_LIGHT`, `TORCH_FALL`), so a pale face up close is no longer burnt white.
+* **Main menu:** the lighthouse at night, from the game itself. The lamp flashes three times and goes dark, and something is out there when it does.
+* Fixed on the way: the sunken plane with its medical kit and page was buried 8 m down; the village could stand in a lake; the Mire Stalker swam and the Glider flew backwards.
+* Not measured: the frame rate, and how any of this looks on a real graphics card (it was made and checked with a software renderer).
 
 ## Order (pictures and tests after each step)
 

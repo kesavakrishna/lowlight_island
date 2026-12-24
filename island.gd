@@ -110,6 +110,7 @@ var forest_meshes: Array[MeshInstance3D] = []
 var collecting_forest := false
 var creature := Node3D.new()
 var creature_anim: AnimationPlayer        # the crash-site Hollow's animations (creatures/Hollow_anims.res)
+var creature_busy := 0.0                  # seconds until it is done reeling, or with someone it caught (co-op)
 var population := preload("res://creatures/population.gd").new()  # every other creature on the island
 var test_invisible := false               # F9, testing only: no creature can see, feel or catch you
 var spore_time := 0.0                     # Veilcap spores on you: glowing, seen from farther, no stamina regen
@@ -4128,6 +4129,10 @@ func update_phantom(delta: float) -> void:
 		shade.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		shade.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		(mi as MeshInstance3D).material_override = shade
+	var still := AnimationPlayer.new()
+	phantom.add_child(still)
+	still.add_animation_library("", preload("res://creatures/Hollow_anims.res"))
+	still.play("listen")
 	phantom_time = 4.0
 	sound.spot("creatures/house/whisper", camera.global_position+camera.global_basis.z*1.5, -10.0)
 
@@ -4608,6 +4613,15 @@ func shove() -> void:
 	else:
 		show_message("You shove it back!" if shove_at(player.position, forward) else "Nothing close enough to shove.", 2.0)
 
+# The crash-site Hollow reels: from a flare where it is, from a shove thrown back by `push`.
+func creature_reels(push := Vector3.ZERO) -> void:
+	creature_anim.play("recoil", 0.08)
+	creature_busy = 0.9
+	if push != Vector3.ZERO:
+		var to := creature.position + push
+		to.y = ground_surface_height(to)
+		create_tween().tween_property(creature, "position", to, 0.2)
+
 # Host: a creature within reach in front of `from` staggers back and loses track for a moment.
 func shove_at(from: Vector3, forward: Vector3) -> bool:
 	var reach := 2.8
@@ -4620,18 +4634,14 @@ func shove_at(from: Vector3, forward: Vector3) -> bool:
 		creature_up = false
 		investigate = 4.0
 		target = creature.position + push * 14.0
-		creature.position = creature.position + push * 1.4
-		creature.position.y = ground_surface_height(creature.position)
+		creature_reels(push * 1.4)
 		hunted = null
 		hit = true
 	for c in population.list:
 		if c.body.visible and c.body.position.distance_to(from) < reach and (c.body.position - from).dot(push) > -0.3:
-			population.end_chase(c, "investigate")
-			c.target = c.body.position + push * 16.0
+			population.reel(c, push, 16.0, 1.4)
 			c.cooldown = 30.0
 			population.scar(c, "shove")
-			c.body.position = c.body.position + push * 1.4
-			c.body.position.y = ground_surface_height(c.body.position)
 			hit = true
 	if story != null:
 		for sl in story.sleepers:
@@ -5598,6 +5608,9 @@ func update_creature(delta: float, sprinting: bool) -> void:
 	me.noisy = sprinting
 	var f = nearest_survivor(creature.position, hunted if chase or pursuing_perch != null else null)
 	if f == null:
+		return
+	if creature_busy > 0.0:
+		creature_busy -= delta
 		return
 	if f != hunted:
 		if hunted != null:

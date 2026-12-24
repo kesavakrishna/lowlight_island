@@ -21,6 +21,9 @@ The owner's decisions (5 December 2026):
 | Ambience beds | `BEDS`, `ambience_weights()` | forest by day, open land by day, night forest, crickets in the open at night, marsh frogs at night, cicadas at dawn and dusk, wind in the leaves, wind in the open, strong wind up high and in storms, surf and storm surf by the coast, rain on leaves, rain in the open, under water, drips in the mine. Weighted by the land around the player (`regional_cover`, wetland, coast distance, height), `daylight`, `weather_dim` and `indoor` |
 | Water | `update_water()` | 3 emitters move to the nearest stretches of river (broad rivers rush, streams babble); 2 sit at the nearest waterfalls |
 | One-shots | `update_spots()` | bird calls in the trees by day, trunks creaking in the wind, thunder 0.5–4.5 s after each lightning flash |
+| Creatures | `creatures/voices.gd`, `audio/creatures/` | each sound belongs to a movement (`HEARD`: creature, clip, recording, loudness, moment), so the host and every teammate hear the same with nothing sent. Footsteps, breath, growls, wing beats, shrieks, fists on the lighthouse door. The warning ones have captions. The Lowlight's steps and breath are in `story/threats.gd` |
+| Silence | `ambience_weights()` | crickets, frogs and cicadas go quiet when something that hunts is within 36 m (`lamps.danger_at`) |
+| In the house | `story/dressing.gd` `_process` | indoors at night, now and then a knock in the wall or a whisper behind you; doors left ajar creak |
 | Noise | `sound.noise` (metres, decays) | walking about 5 m (more on gravel, leaves, wood, water), crouching 1.5–2.5 m, sprinting 14+, bushes 7–16, landing 6–14, splashes 8–18. The crash-site Hollow (`update_creature`) and patrolling Hollows (`population.update_hollow`) come to look when you're inside it |
 | Files | `audio/steps/`, `audio/move/`, `audio/amb/` | 16-bit WAV. A folder of numbered takes is a set (random order without repeats, slight pitch and level changes) |
 | Credits | `audio/CREDITS.md` | every source recording: link, author, licence, download date (written by process.mjs) |
@@ -36,8 +39,9 @@ The owner's decisions (5 December 2026):
   * `loop` cross-fades the tail into the head;
   * `cut` takes one piece.
   * Everything is high-passed at 40 Hz and levelled.
+* `make_voices.py`: makes the creatures' voices from the recordings already in the game (Python, needs numpy and scipy). Change a recipe there and run it again; nothing in it keeps a beat, so nothing sounds like a machine.
 * To audition: `Sound-Board.cmd` (`audio/sound_board.gd`).
-* Check: `world/checks/test-sound.gd` (12 checks).
+* Check: `world/checks/test-sound.gd` (16 checks).
 
 ## Open
 
@@ -46,7 +50,6 @@ The owner's decisions (5 December 2026):
   * `sound.stream()` already prefers `.ogg` when it exists.
 * **Mix:** the levels in `BEDS` and the footstep dBs are first guesses; the owner hasn't listened yet.
 * Not built yet:
-  * creature sounds (footsteps, breathing, growls);
   * action sounds (gather, build, pick up, doors, decoy);
   * positional surf;
   * a dry-sand set (it uses wet sand for now);

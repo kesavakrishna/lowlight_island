@@ -1,7 +1,7 @@
 extends SceneTree
 # Checks the v3 creature population on generated islands:
 #   population size, Hollow sees movement but not stillness, F9 invisibility, Veilcap feels footsteps
-#   and its spores wash off in water, Thornback charge is stopped by a trunk, a low tree ram shakes the
+#   and its spores wash off in water, a shoved one recovers, Thornback charge is stopped by a trunk, a low tree ram shakes the
 #   player off unless they hold on, and a catch ends the run with the kill playing.
 # Run from the game folder:
 #   ../../work/godot/Godot_v4.5.1-stable_win64_console.exe --headless --fixed-fps 60 --path . --script creatures/test_creatures.gd
@@ -125,6 +125,16 @@ func test() -> void:
 			g.step_world(DT)
 		check(g.spore_time == 0.0 or not g.wading, "wading washes the spores off (wading=%s)" % g.wading)
 		g.spore_time = 0.0
+		# Shoved, she is thrown back, and a moment later she is herself again. (She used to freeze for good.)
+		face_off(g, v, v.home, Vector3.RIGHT, 20.0)
+		var before: Vector3 = v.body.position
+		pop.reel(v, Vector3.LEFT, 16.0, 1.4)
+		step(g, 30)
+		var thrown: float = v.body.position.distance_to(before)
+		var reeling: bool = v.clip == "flinch"
+		step(g, 60)
+		check(reeling and thrown > 1.2 and v.state not in ["recoil", "investigate"], "a shoved Veilcap reels %.1f m back, then goes on (%s)" % [thrown, v.state])
+		check(pop.list.all(func(c) -> bool: return c.anim.has_animation(pop.RECOIL[c.kind])), "every creature has a movement for being shoved")
 
 		# Thornback: a charge into a trunk ends in a stun.
 		var tb = null

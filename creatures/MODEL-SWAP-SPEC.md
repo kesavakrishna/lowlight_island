@@ -1,5 +1,7 @@
 # Creature model swap spec (Lowlight Island v3)
 
+> **24 December 2026:** all six creatures now have sculpted models: `creatures/<name>/<Name>.glb`, with a colour, a normal and an ORM picture beside it (the blue of the ORM is what glows). They open in Blender with their skeletons, so use those as the reference: the files in `templates/` and `previews/` show the old bodies. After changing a model, run `build_creatures.gd -- --only <Name>` and then `animate_creatures.gd -- <Name>`. The rules below still hold.
+
 The game's creature animations are stored apart from the models, in `creatures/<Name>_anims.res`. They move **bones by name**. A new, more realistic model plays every existing animation unchanged if it follows the rules below. Give this file and the files in `creatures/templates/` to whoever makes the new models (for example ChatGPT, or an AI 3D generator plus Blender).
 
 ## Files to hand over

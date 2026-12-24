@@ -285,8 +285,7 @@ func flare_effect(p: Vector3) -> void:
 	for c in pop.list:
 		if c.body.position.distance_to(p) < 22.0 and c.state != "rest":
 			var away: Vector3 = (c.body.position-p)*Vector3(1, 0, 1)
-			pop.end_chase(c, "investigate")
-			c.target = c.body.position+away.normalized()*25.0/(1.0+float(c.lessons.get("flare", 0)))   # used to flares, it backs off less
+			pop.reel(c, away.normalized(), 25.0/(1.0+float(c.lessons.get("flare", 0))))   # used to flares, it backs off less
 			if c.body.position.distance_to(p) < 10.0:
 				pop.scar(c, "flare")
 			else:
@@ -296,6 +295,7 @@ func flare_effect(p: Vector3) -> void:
 		g.detection = 0.0
 		g.target = g.creature.position+((g.creature.position-p)*Vector3(1, 0, 1)).normalized()*25.0
 		g.investigate = 6.0
+		g.creature_reels()
 	for sl in s.sleepers:
 		if sl.state in ["wake", "chase"] and sl.body.position.distance_to(p) < 22.0:
 			sl.state = "return"
@@ -308,6 +308,7 @@ func flare_effect(p: Vector3) -> void:
 		glider_scared = 40.0
 	if not lowlight.is_empty() and lowlight.body.position.distance_to(p) < 30.0:
 		lowlight.stun = 7.0
+		lowlight.dazzled = true
 
 # ---- Mire Stalkers ------------------------------------------------------------------------------
 
@@ -601,7 +602,7 @@ func spawn_lowlight(center: Vector3) -> void:
 		anim.play("walk")
 		anim.speed_scale = 0.5
 		lowlight = {"body": body, "anim": anim, "target": center, "state": "hunt", "timer": 0.0, "stun": 0.0,
-			"howl": 6.0, "foot": "", "heading": 0.0, "bout": 0.0, "away": 0.0}
+			"howl": 6.0, "foot": "", "heading": 0.0, "bout": 0.0, "away": 0.0, "dazzled": false}
 		lowlight_day = s.day
 		g.say_all("The ground shudders. Something enormous has woken.", 4.0)
 		return
@@ -650,7 +651,9 @@ func update_lowlight(delta: float) -> void:
 		g.creature_howl(body.position, true)
 	if lowlight.stun > 0.0:
 		lowlight.stun -= delta
-		lowlight.anim.play("scan")
+		if lowlight.anim.current_animation != "kill":
+			lowlight.anim.speed_scale = 0.5
+			lowlight.anim.play("recoil" if lowlight.dazzled else "scan", 0.3)
 		return
 	var hidden: bool = (f.crouched and not f.light and (f.foliage or f.leafy)) or f.invisible
 	var moving: bool = f.speed > 0.6
@@ -695,6 +698,7 @@ func update_lowlight(delta: float) -> void:
 		g.catch_survivor(f, body, lowlight.anim, "Lowlight")
 		if g.coop != null:
 			lowlight.stun = 6.0
+			lowlight.dazzled = false
 			lowlight.target = body.position+(body.position-p).normalized()*30.0
 
 # ---- per step and HUD ---------------------------------------------------------------------------

@@ -456,7 +456,8 @@ func slab(a: Vector3, b: Vector3, width: float, thick: float, color: Color) -> S
 	var u := f.cross(r)
 	var body: StaticBody3D = g.box(Vector3.ZERO, Vector3(width, thick, length), color)
 	body.global_transform = Transform3D(Basis(r, u, f), (a+b)*0.5-u*thick*0.5)
-	g.surface(body.get_child(0), color, Vector3(6, 6, 0.75), 0.38)
+	body.get_child(0).hide()  # only to walk on: you see dressing.gd's planks
+	dressing.deck(a, b, width)
 	return body
 
 func wall(pos: Vector3, size: Vector3, yaw: float, color: Color, stone := false) -> StaticBody3D:
@@ -616,7 +617,7 @@ func build_lighthouse() -> void:
 			for s in [-1.0, 1.0]:
 				var p: Vector3 = along+sea_dir.cross(Vector3.UP)*s*1.0
 				var height := 0.3-post_ground+0.4
-				wood(g, Vector3(p.x, post_ground+height*0.5-0.4, p.z), Vector3(0.2, height, 0.2), Color("4f4033"))
+				dressing.post(Vector3(p.x, post_ground-0.4, p.z), height)
 	g.name_place(jetty_end, "Jetty")
 
 # The lighthouse's ground-floor room: a ring of wall segments with a doorway on the landward side, a ceiling,
@@ -826,7 +827,7 @@ func build_lab() -> void:
 		var bed: float = g.ground_surface_height(along)
 		for s in [-1.0, 1.0]:
 			var p: Vector3 = along+across*s*0.7
-			wood(g, Vector3(p.x, (bed+0.3)*0.5, p.z), Vector3(0.16, 0.3-bed+0.1, 0.16), Color("4f4033"))
+			dressing.post(Vector3(p.x, bed-0.3, p.z), 0.6-bed)
 	# Locker at the back, under the water; its door swings open when the lens comes free.
 	var locker := Vector3(lab.x, lab_floor, lab.z)-lab_dir*3.1
 	wall(locker+Vector3.UP*0.5, Vector3(1.0, 1.0, 0.5), yaw, Color("4c5a5c")).get_child(0).hide()
@@ -891,8 +892,8 @@ func build_station() -> void:
 	add_pickup("binoculars", glasses.position, "Take the binoculars", "binoculars", -1, glasses, "BINOCULARS")
 	var log_at := bench+Vector3.UP*0.85+right*0.95
 	add_pickup("page_station", log_at, "Read the station log", "", 4, page_node(log_at), "")
-	g.box(mast+Vector3.UP*6.0, Vector3(0.18, 12.0, 0.18), Color("4c463d"), true)
-	g.box(mast+Vector3.UP*11.0, Vector3(2.4, 0.08, 0.08), Color("4c463d"), false)
+	g.box(mast+Vector3.UP*6.0, Vector3(0.6, 12.0, 0.6), Color("4c463d"), true).get_child(0).hide()
+	g.props.put("radio_mast", g, mast, Vector3(0, rad_to_deg(yaw), 0))
 	g.name_place(base, "Weather Station")
 
 func build_camp() -> void:
@@ -911,16 +912,8 @@ func build_ropes() -> void:
 		var path: PackedVector3Array = r[2]
 		var top: Vector3 = path[1]
 		var foot: Vector3 = path[0]
-		var stake := CylinderMesh.new()
-		stake.top_radius = 0.04
-		stake.bottom_radius = 0.06
-		stake.height = 0.7
-		var stake_node: MeshInstance3D = g.mesh(g, stake, Vector3(path[2].x, path[2].y+0.3, path[2].z), Color("3a3633"))
-		var line := CylinderMesh.new()
-		line.top_radius = 0.03
-		line.bottom_radius = 0.03
-		line.height = top.y-foot.y
-		var line_node: MeshInstance3D = g.mesh(g, line, (top+foot)*0.5, Color("b39a64"))
+		var stake_node: MeshInstance3D = g.props.put("stake", g, path[2])
+		var line_node: Node3D = dressing.rope(top, top.y-foot.y)
 		var tag := Node3D.new()
 		g.add_child(tag)
 		tag.position = r[0]
@@ -1618,8 +1611,13 @@ func update_sleepers(delta: float) -> void:
 				if d < 1.3 and not g.blocked(body.position+Vector3.UP*1.0, f.eye):
 					g.catch_survivor(f, body, s.anim, "Hollow")
 					if coop():
-						s.state = "return"
-						s.anim.play("walk", 0.3)
+						s.state = "kill"
+						s.timer = 0.0
+			"kill":
+				s.timer += delta
+				if s.timer > s.anim.get_animation("kill").length:
+					s.state = "return"
+					s.anim.play("walk", 0.3)
 			"return":
 				if hunt(s, s.home, 2.2, delta) < 0.6:
 					s.state = "sleep"

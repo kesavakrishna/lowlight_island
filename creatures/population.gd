@@ -15,6 +15,7 @@ const SCENES := {"Hollow": preload("res://creatures/Hollow.scn"), "Veilcap": pre
 	"Thornback": preload("res://creatures/Thornback.scn")}
 const LIBRARIES := {"Hollow": preload("res://creatures/Hollow_anims.res"), "Veilcap": preload("res://creatures/Veilcap_anims.res"),
 	"Thornback": preload("res://creatures/Thornback_anims.res")}
+const RECOIL := {"Hollow": "recoil", "Veilcap": "flinch", "Thornback": "stun"}  # what each does when shoved or burnt
 const ACTIVE_RANGE := 80.0
 const NEAR_RANGE := 250.0
 const MAX_CHASERS := 2
@@ -43,6 +44,8 @@ class Creature:
 	var scars := 0            # marks from shoves and flares, so a returning creature can be recognised
 	var lost_in_cover := false
 	var ignoring := false     # ignoring the current decoy (it has learned them)
+	var away := Vector3.ZERO  # reeling: which way,
+	var thrown := 0.0         # and how many metres it still has to go
 
 var game
 var list: Array[Creature] = []
@@ -278,6 +281,9 @@ func update(delta: float) -> void:
 		c.focus = f
 		game.focus = f
 		player_speed = f.speed
+		if c.state in ["recoil", "kill"]:
+			update_busy(c, step)
+			continue
 		match c.kind:
 			"Hollow": update_hollow(c, step, chasers)
 			"Veilcap": update_veilcap(c, step, chasers)
@@ -368,10 +374,35 @@ func end_chase(c: Creature, next_state: String) -> void:
 	c.timer = 0.0
 	c.detection = 0.0
 
+# Shoved, or burnt by a flare: it is thrown back some metres, then goes off that way, `far` metres.
+func reel(c: Creature, away: Vector3, far: float, thrown := 0.0) -> void:
+	end_chase(c, "recoil")
+	c.away = away
+	c.thrown = thrown
+	c.target = c.body.position + away * far
+
+# It has someone (co-op: the others play on), or it is reeling. Nothing else matters to it until that is over.
+func update_busy(c: Creature, delta: float) -> void:
+	c.timer += delta
+	var clip: String = "kill" if c.state == "kill" else RECOIL[c.kind]
+	var step := minf(c.thrown, 6.0 * delta)
+	if step > 0.0:
+		c.thrown -= step
+		c.body.position += c.away * step
+		c.body.position.y = game.ground_surface_height(c.body.position)
+	if c.timer < minf(c.anim.get_animation(clip).length, 0.9 if c.state == "recoil" else INF):
+		play(c, clip, 0.08)
+		return
+	c.timer = 0.0
+	if c.kind == "Veilcap":
+		c.state = "idle"
+	else:
+		c.state = "investigate" if c.state == "recoil" else "patrol"
+
 # Creatures within reach of a howl or decoy go and look; they never howl back (no chains).
 func alert(at: Vector3, reach: float, except: Creature = null, from_decoy := false) -> void:
 	for c in list:
-		if c == except or not night_out(c) or c.state in ["chase", "warn", "charge", "siege", "howl", "kill"]:
+		if c == except or not night_out(c) or c.state in ["chase", "warn", "charge", "siege", "howl", "kill", "recoil"]:
 			continue
 		if from_decoy and c.ignoring:
 			continue
