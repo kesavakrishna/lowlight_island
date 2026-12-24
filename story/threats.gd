@@ -120,7 +120,7 @@ func update_alert(delta: float, speed: float) -> void:
 			if not f.active():
 				continue
 			if f.light:
-				rise += 0.012
+				rise += 0.006  # half what it was before the nights went dark: you need it now
 			if f.speed > 5.5:
 				rise += 0.015
 	var now := chasers()
@@ -725,13 +725,9 @@ func local_step(delta: float) -> void:
 			flares_live.remove_at(i)
 
 func hud_lines() -> String:
-	var text := "\nIsland alert %d%%" % roundi(alert*100.0)
-	if alert >= 0.6:
-		text += "  (hunters are out)" if night() else ""
+	var text := ""  # how much the island has noticed you, and how near he is, is for you to feel (world/mood.gd)
 	if stalking():
 		text += "\nSomething is in the water with you!"
 	if not gliders.is_empty():
 		text += "\nGliders circling. Crouch at the trunk to hold on."
-	if not lowlight.is_empty():
-		text += "\nThe Lowlight is awake (%d m)" % roundi(flat_distance(lowlight.body.position, g.player.position))
 	return text

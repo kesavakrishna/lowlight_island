@@ -577,8 +577,8 @@ func build_lighthouse() -> void:
 	beam.spot_angle = 7.0
 	beam.light_energy = 24.0
 	beam.hide()
-	g.lamps.add(lamp_light)
-	g.lamps.add(beam)
+	g.lamps.add(lamp_light, null, false, false)  # it falters, but the dark never puts it out: the ship steers by it
+	g.lamps.add(beam, null, false, false)
 	# A big unfogged glow, so the lamp reads from across the island.
 	flare = MeshInstance3D.new()
 	var quad := QuadMesh.new()
@@ -775,7 +775,7 @@ func build_mine() -> void:
 	glow.light_color = Color("8fd6b8")
 	glow.light_energy = 4.0
 	glow.omni_range = 6.0
-	g.lamps.add(glow)
+	g.lamps.add(glow, null, false, false)
 	dressing.mine()
 	add_pickup("core", core.position, "Take the Power Core", "core", -1, core, "POWER CORE")
 	# The Hollow nest: three sleepers around the core.
@@ -1015,6 +1015,8 @@ func action() -> String:
 			return "lh_open"
 		if inside and Vector2(p.x-door_point().x, p.z-door_point().z).length() > 0.7:
 			return "lh_close"
+	if g.doors.jammed_near(p) != null:
+		return "jammed"
 	var item := near_pickup()
 	if not item.is_empty():
 		return "pry" if item.id == "lens" else "story_pickup"
@@ -1043,12 +1045,16 @@ func label(key: String) -> String:
 		"lh_close": return "Close the door"
 		"lh_reinforce": return "Reinforce the door with a plank (door %d / %d)" % [roundi(door_hp), roundi(DOOR_MAX)]
 		"rest": return "Rest and save (day %d)" % day
+		"jammed": return "Force the door"
 	var site: String = sites.label(key)
 	return site if site != "" else key
 
 func interact(key: String) -> void:
 	match key:
 		"story_pickup": take(near_pickup())
+		"jammed":
+			g.sound.spot("creatures/house/bang", g.doors.jammed_near(g.player.position).middle+Vector3.UP, -10.0)
+			g.show_message("It won't open!", 1.5)
 		"pry":
 			if not g.crouched:
 				g.show_message("Crouch (C) to reach the locker under the water.")

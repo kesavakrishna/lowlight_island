@@ -240,7 +240,7 @@ def hollow(dice, take):
 
 
 def house(dice, take):
-    """What they do to a building: a door hammered on, knocking inside the walls, a whisper behind you."""
+    """What they do to a building: a door hammered on or slammed, knocking inside the walls, a lamp put out, a whisper behind you."""
     bang = hit(dice, dice.uniform(2.0, 2.5), 74) + 0.35 * fit(load(f'amb/creak/{1 + take % 3:02d}', 0.8), 0.7)
     save('house/bang', take, tail(dice, bang, 0.5, 0.22), 0.9)
 
@@ -258,6 +258,27 @@ def house(dice, take):
     whisper += fit(np.roll(load('move/breath', 0.9), take * 9000), 2.2)
     whisper = band(whisper, 900, 5200) * flutter(dice, len(whisper), 6.5, 0.95, 0.8)
     save('house/whisper', take, tail(dice, shape(whisper, [(0, 0), (0.2, 1), (0.8, 0.7), (1, 0)]), 0.5, 0.3), 0.4)
+
+    # The door flies shut, bounces once, and what hangs on it rattles.
+    slam = np.zeros(int(1.1 * RATE))
+    for start, strength in ((0, 1.0), (dice.uniform(0.09, 0.13), 0.35)):
+        blow = hit(dice, dice.uniform(1.5, 1.8), 62) + 0.5 * thump(int(0.7 * RATE), 95, 40, 3000, 2600)
+        at = int(start * RATE)
+        slam[at:at + len(blow)] += strength * blow
+    for _ in range(5):
+        tick = load(f'steps/wood/{dice.integers(1, 13):02d}', dice.uniform(0.6, 0.8))[:2500]
+        at = int(dice.uniform(0.14, 0.6) * RATE)
+        slam[at:at + len(tick)] += 0.25 * dice.uniform(0.3, 1) * tick
+    save('house/slam', take, tail(dice, slam, 0.9, 0.3), 0.95)
+
+    # A flame pinched out: one soft breath, then the wick ticking as it cools.
+    puff = band(noise(dice, int(0.8 * RATE)), 160, dice.uniform(1700, 2300))
+    puff = shape(puff, [(0, 0), (0.03, 1), (0.16, 0.35), (0.45, 0.06), (1, 0)])
+    for _ in range(3):
+        tick = load(f'steps/gravel/{dice.integers(1, 6):02d}', 0.45)[:700]
+        at = int(dice.uniform(0.25, 0.7) * RATE)
+        puff[at:at + len(tick)] += 0.5 * dice.uniform(0.2, 0.7) * loud(tick)
+    save('house/lamp_out', take, tail(dice, puff, 0.35, 0.2), 0.5)
 
 
 def hit(dice, slow, deep):

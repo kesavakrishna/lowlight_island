@@ -420,7 +420,8 @@ func ambience_weights() -> Dictionary:
 	var storm: float = smoothstep(0.3, 1.0, rain)
 	var height := smoothstep(25.0, 120.0, p.y)
 	gust = lerpf(gust, rng.randf(), 0.02)
-	var wind := clampf(0.3+0.5*height+0.6*storm+0.25*(gust-0.5), 0.0, 1.0)
+	var fury: float = g.mood.fury  # something is hunting you: the wind gets up
+	var wind := clampf(0.3+0.5*height+0.6*storm+0.6*fury+0.25*(gust-0.5), 0.0, 1.0)
 	var inside := clampf(indoor, 0.0, 1.0)
 	var out := 1.0-inside*0.85
 	# The insects and frogs fall silent when something that hunts is near: often the first warning you get.
@@ -434,7 +435,7 @@ func ambience_weights() -> Dictionary:
 		"cicadas": clampf(day*night*4.0, 0.0, 1.0)*(0.4+0.6*forest)*(1.0-storm)*calm,
 		"wind_leaves": forest*wind,
 		"wind_open": open*(0.5+0.5*wind),
-		"wind_strong": maxf(height, storm)*wind,
+		"wind_strong": maxf(maxf(height, storm), 0.8*fury)*wind,
 		"surf": coast*(1.0-storm),
 		"surf_big": coast*storm,
 		"rain_leaves": rain*maxf(forest, inside),

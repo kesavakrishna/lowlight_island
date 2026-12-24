@@ -42,6 +42,7 @@ Run-Check "world/checks/test-expedition.gd" $true
 Run-Check "world/checks/test-expedition-threats.gd" $false
 Run-Check "world/checks/test-water.gd" $false
 Run-Check "world/checks/test-sound.gd" $false
+Run-Check "world/checks/test-mood.gd" $false
 Run-Check "world/checks/test-arms.gd" $false
 Run-Check "world/checks/test-stuck.gd" $false
 "done" | Add-Content $out

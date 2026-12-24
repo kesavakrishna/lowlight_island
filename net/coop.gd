@@ -44,7 +44,7 @@ var history: Array = []            # host: every shared event so far, replayed t
 var replaying := false             # applying a replay: no messages or journal pop-ups
 var away_time := {}                # host: peer -> seconds since they dropped
 var rejoining := {}                # host: peers who reconnected and are rebuilding the island (the run waits)
-const QUIET := ["msg", "flare", "ping", "end"]   # events not worth replaying
+const QUIET := ["msg", "flare", "ping", "slam", "end"]   # events not worth replaying
 var test_down_at := -1.0           # --test-down=T (host): knock the first teammate down at time T
 var test_start_time := 0.0        # --start-time=T (host): start the clock at T (e.g. 40 for daylight)
 var test_skip_night := false       # --test-skip-night (host): once the lamp is lit, run the clock on to the ship
@@ -191,14 +191,14 @@ func make_avatar(s) -> Node3D:
 	lamp.name = "Lamp"
 	lamp.position = Vector3(0, 1.55, -0.22)
 	lamp.spot_range = 30
-	lamp.spot_angle = 30
+	lamp.spot_angle = g.light.spot_angle
 	lamp.light_energy = g.TORCH_LIGHT
 	lamp.spot_attenuation = g.TORCH_FALL
 	lamp.light_color = g.light.light_color
 	lamp.light_volumetric_fog_energy = g.light.light_volumetric_fog_energy
 	lamp.light_projector = g.light.light_projector
 	lamp.hide()
-	g.lamps.add(lamp)
+	g.lamps.add(lamp, null, false, false)  # theirs to lose: their own game says when it dies
 	body.add_child(lamp)
 	var tag := Label3D.new()
 	tag.name = "Name"
@@ -734,6 +734,8 @@ func apply_event(kind: String, args: Array) -> void:
 			g.story.arrive_ship()
 		"day":
 			g.story.apply_day(args)
+		"slam":
+			g.doors.slam(int(args[0]))
 		"rope":
 			if not is_host:
 				g.story.collapse_rope(int(args[0]))

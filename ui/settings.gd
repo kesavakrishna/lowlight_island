@@ -91,6 +91,8 @@ func apply() -> void:
 	RenderingServer.directional_shadow_atlas_set_size(p.shadow, true)
 	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_HARD, RenderingServer.SHADOW_QUALITY_SOFT_LOW,
 		RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, RenderingServer.SHADOW_QUALITY_SOFT_HIGH][p.soft])
+	RenderingServer.sub_surface_scattering_set_quality([RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_DISABLED, RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_LOW,
+		RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_MEDIUM, RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_HIGH][p.soft])  # light sinking into skin
 	g.sun.directional_shadow_max_distance = p.shadow_reach
 	g.moon.directional_shadow_max_distance = p.shadow_reach*0.9
 	# v9: four shadow cascades on High and Ultra, two on Medium and Low (about 5 fps in the forest); the

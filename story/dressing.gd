@@ -9,7 +9,6 @@ var out := Vector3.BACK     # ...the way out through its door,
 var right := Vector3.RIGHT  # ...and what is on your right as you look out
 
 var clock := 0.0
-var hinges: Array = []      # [a door on its hinge, the angle it hangs at, its own rhythm, how it moved last]
 var watchers: Array = []    # [the coat or the doll, the way it faced at first, how far it can turn]
 var great_door: MeshInstance3D       # the lighthouse's: it swings when you shut it and jumps when something hits it
 var splinters: MeshInstance3D
@@ -27,14 +26,6 @@ func setup(game, story) -> void:
 
 func _process(delta: float) -> void:
 	clock += delta
-	# Doors that never quite stay still. Now and then one creaks.
-	for h in hinges:
-		var angle: float = h[1]+deg_to_rad(16.0*sin(clock*0.23+h[2])*sin(clock*0.61+h[2]*2.0))
-		h[0].rotation.y = angle
-		if absf(angle-h[3]) > deg_to_rad(7.0):
-			h[3] = angle
-			if g.started and h[0].global_position.distance_to(g.player.position) < 14.0:
-				g.sound.spot("amb/creak", h[0].global_position, -9.0)
 	# While you look away, the coat and the doll turn to you.
 	for w in watchers:
 		var way: Vector3 = g.camera.global_position-w[0].global_position
@@ -59,14 +50,14 @@ func _process(delta: float) -> void:
 		hull.rotation = Vector3(0.012*sin(clock*0.7), 0, 0.03*sin(clock*0.9))
 		searchlight.rotation.y = 0.9*sin(clock*0.35)
 
-# A door left ajar, hung at (x, z) on the left as you look out.
+# A door left ajar (world/doors.gd), hung at (x, z) on the left as you look out.
 func ajar(x: float, z: float, wide: float, open: float) -> void:
 	var hinge := Node3D.new()
 	g.add_child(hinge)
 	hinge.position = spot(x, 0.02, z)
 	var leaf: MeshInstance3D = g.props.put("door", hinge, Vector3(wide*0.5, 0, 0))
 	leaf.scale.x = wide/0.9
-	hinges.append([hinge, s.yaw_of(-out)+deg_to_rad(open), hinges.size()*2.1, 0.0])
+	g.doors.hang(hinge, s.yaw_of(-out), deg_to_rad(open), spot(x+wide*0.5, 0, z), wide)
 
 # Something with a face. It can turn `most` degrees from the way it was put.
 func watches(thing: Node3D, most: float) -> void:
@@ -134,8 +125,9 @@ func lay(prop: String, x: float, z: float, turn := 0.0, solid := false, sink := 
 	item.position.y = g.ground_surface_height(item.position)-sink
 	return item
 
-# A small light. With `shadows`, walls, props and creatures stop it. Plants never do: they sway, and a light whose shadows
-# sway is drawn all over again every frame, which once cost as much as the rest of the forest.
+# A lamp. Its light shows in the mist. With `shadows`, walls, props and creatures stop it.
+# Plants never do: they sway, and a light whose shadows sway is drawn all over again every frame, which once cost as much
+# as the rest of the forest.
 func glow_light(parent: Node3D, height: float, color: Color, bright: float, reach: float, shadows := false) -> OmniLight3D:
 	var light := OmniLight3D.new()
 	parent.add_child(light)
@@ -143,12 +135,13 @@ func glow_light(parent: Node3D, height: float, color: Color, bright: float, reac
 	light.light_color = color
 	light.light_energy = bright
 	light.omni_range = reach
+	light.light_volumetric_fog_energy = 1.6
 	light.shadow_enabled = shadows
 	light.shadow_caster_mask = g.props.LAMP_BLOCKER
 	light.distance_fade_enabled = true
-	light.distance_fade_begin = 45.0
+	light.distance_fade_begin = 60.0
 	light.distance_fade_length = 10.0
-	light.distance_fade_shadow = 25.0
+	light.distance_fade_shadow = 30.0
 	return light
 
 # The free place nearest to (x, z): `room` metres from any tree or rock.
@@ -161,7 +154,7 @@ func free_near(x: float, z: float, room: float) -> Vector2:
 	return Vector2(x, z)
 
 # A burning oil lantern. It falters when something is near (world/lamps.gd).
-func lantern(x: float, y: float, z: float, bright := 1.6, reach := 6.5) -> void:
+func lantern(x: float, y: float, z: float, bright: float, reach: float) -> void:
 	var body := put("lantern", x, y, z, 35.0)
 	var flame: MeshInstance3D = g.props.put("flame", body, Vector3.ZERO)
 	var fire: StandardMaterial3D = s.glow_material(Color("ffb45e"), 4.0)
@@ -169,6 +162,15 @@ func lantern(x: float, y: float, z: float, bright := 1.6, reach := 6.5) -> void:
 	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # or its own frame would black out the room
 	g.lamps.add(glow_light(body, 0.17, Color("ffac5c"), bright, reach, true), fire)
+
+# A lantern on a post, on the way to a door. It lights only its own patch of ground, so that whatever comes out of the door
+# is a shape against the light behind it. Two in a row show you how fast the dark is coming (world/mood.gd).
+func lamp_post(x: float, z: float) -> void:
+	var free := free_near(x, z, 0.8)
+	var foot := spot(free.x, 0, free.y)
+	foot.y = g.ground_surface_height(foot)
+	post(foot-Vector3.UP*0.3, 1.5).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # or it would stand in a black ring
+	lantern(free.x, foot.y+1.2-base.y, free.y, 2.2, 6.5)
 
 # A mark on a wall or floor (props/marks/). `facing` is the way the surface looks, `top` where the mark's top edge points.
 func mark(picture: String, at: Vector3, facing: Vector3, wide: float, top := Vector3.UP, strength := 0.9) -> void:
@@ -197,7 +199,7 @@ func crash_site() -> void:
 	g.props.put("suitcase", hull, Vector3(0.55, 0.36, -2.9), Vector3(0, 70, 0))
 	g.props.put("shoe", hull, Vector3(0.35, 0.36, 0.2), Vector3(0, 200, 0))
 	g.props.put("wing_stub", hull, Vector3(-0.8, 2.25, -0.9), Vector3(0, 0, -6))
-	g.lamps.add(glow_light(hull, 2.0, Color("ff4a2e"), 1.3, 6.0, true))
+	g.lamps.add(glow_light(hull, 2.0, Color("ff4a2e"), 5.0, 12.0, true))
 	var tail_at := free_near(-3.5, 19.0, 3.4)
 	var tail := lay("plane_tail", tail_at.x, tail_at.y, 205, true, 0.35, 0, -9)
 	tail.translate_object_local(Vector3(0, 0, -4.0))  # its mesh sits where it was on the whole plane
@@ -287,7 +289,9 @@ func cabin(floor_middle: Vector3, facing: Vector3) -> void:
 	watches(put("coat", 1.35, 0, 1.98, 180), 55.0)
 	put("photo_b", -1.1, 1.45, -2.08)
 	put("shoe", 0.15, 0.02, 1.2, 130)
-	lantern(0.72, 0.75, -1.05, 1.5, 6.5)
+	lantern(0.72, 0.75, -1.05, 7.0, 14.0)
+	lamp_post(1.9, 7.5)
+	lamp_post(-1.9, 13.0)
 	ajar(-0.64, 2.32, 1.27, 106.0)
 	put("window", 2.76, 1.05, -0.7, -90)
 	put("window", -2.76, 1.05, 0.2, 90)
@@ -315,7 +319,9 @@ func lighthouse(floor_middle: Vector3, facing: Vector3) -> void:
 	put("bottles", 1.6, 0.05, 0.75, 60)
 	put("photo_a", -1.5, 0.53, -0.5, 40, false, -12)
 	put("shoe", 0.5, 0.05, 0.4, 200)
-	lantern(-1.65, 0.53, -0.3, 1.2, 6.0)
+	lantern(-1.65, 0.53, -0.3, 6.0, 13.0)
+	lamp_post(2.0, 7.5)
+	lamp_post(-2.0, 13.0)
 	mark("tally", spot(0, 1.7, -2.24), out, 1.2)
 	mark("hand", spot(-0.5, 1.35, -2.24), out, 0.24)
 	mark("stain", spot(0.3, 0.05, 1.2), Vector3.UP, 1.7, out)
@@ -333,8 +339,10 @@ func deck(a: Vector3, b: Vector3, width: float) -> void:
 		piece.look_at_from_position(piece.position, piece.position+way)
 		piece.scale = Vector3(width/1.5, 1, way.length()/count)
 
-func post(foot: Vector3, height: float) -> void:
-	g.props.put("post", g, foot, Vector3(0, 97.0*foot.x, 0)).scale.y = height*0.5
+func post(foot: Vector3, height: float) -> MeshInstance3D:
+	var wood: MeshInstance3D = g.props.put("post", g, foot, Vector3(0, 97.0*foot.x, 0))
+	wood.scale.y = height*0.5
+	return wood
 
 func rope(top: Vector3, length: float) -> Node3D:
 	var line := Node3D.new()
@@ -380,7 +388,7 @@ func mine() -> void:
 		enter(s.cell_center(tunnel[i]), s.mine_dir)
 		var wall_side := 1.0 if i%2 == 0 else -1.0
 		if i%3 == 1:
-			lantern(0.95*wall_side, 0.0, 0.3, 0.55, 5.0)
+			lantern(0.95*wall_side, 0.0, 0.3, 3.6, 7.0)
 		if i%3 == 2:
 			put("crate" if i%2 == 0 else "crate_open", 0.95*wall_side, 0, -0.4, 20.0*i)
 			put("tins", 0.8*wall_side, 0, 0.5, 70.0*i)
@@ -416,7 +424,7 @@ func lab(floor_middle: Vector3, facing: Vector3, ceiling: float) -> void:
 	put("cupboard", 2.25, 0, 0.6, 90, true)
 	put("clue_board", 2.44, high-1.15, -1.4, 90)
 	put("strip_light", 0, high-0.42, -0.4, 90, false, 0, 7)
-	var tube: OmniLight3D = glow_light(g, 0.0, Color("cfe0c8"), 1.5, 8.0, true)
+	var tube: OmniLight3D = glow_light(g, 0.0, Color("cfe0c8"), 4.0, 11.0, true)
 	tube.position = spot(0, high-0.5, -0.4)
 	g.lamps.add(tube)
 	put("page_a", 1.6, high-0.93, 0.6, 30)
@@ -435,7 +443,8 @@ func hut(floor_middle: Vector3, facing: Vector3) -> void:
 	put("bucket", -0.9, 0.48, -1.05)
 	put("bedroll", 0.1, 0, -0.2, 90)
 	put("bottles", -1.1, 0, 0.35, 30)
-	lantern(-1.05, 0.48, -1.25, 1.1, 5.5)
+	lantern(-1.05, 0.48, -1.25, 5.0, 13.0)
+	lamp_post(-2.0, 6.5)
 	lay("lobster_pot", 2.3, 1.3, 30)
 	lay("barrel", -2.1, 0.6, 0, true)
 	mark("stain", spot(0.2, 0.02, 0.3), Vector3.UP, 1.5, out)
@@ -457,7 +466,8 @@ func station(floor_middle: Vector3, facing: Vector3, mast_top: Vector3) -> void:
 	put("books", 1.85, 0.92, -0.45, 90)
 	put("tins", 1.85, 1.35, -0.6, 90)
 	put("bedroll", 0.35, 0, 0.75, 4)
-	lantern(0.0, 0.84, -1.5, 1.2, 6.0)
+	lantern(0.0, 0.84, -1.5, 6.0, 13.0)
+	lamp_post(2.0, 7.5)
 	ajar(-0.68, 2.2, 1.36, 98.0)
 	lay("generator", 3.1, -0.4, 90, true)
 	lay("drum", 3.0, 1.2, 0, true)
@@ -491,7 +501,7 @@ func camp(middle: Vector3, facing: Vector3) -> void:
 	lay("suitcase_open", -1.9, 0.2, 60)
 	lay("shoe", -0.6, 2.7, 150)
 	lay("cross", 3.2, -2.4, 20)
-	var embers: OmniLight3D = glow_light(g, 0.0, Color("ff5a1f"), 0.7, 4.0)
+	var embers: OmniLight3D = glow_light(g, 0.0, Color("ff5a1f"), 1.8, 7.0)
 	embers.position = g.ground_surface_height(spot(0, 0, 1.2))*Vector3.UP+spot(0, 0, 1.2)*Vector3(1, 0, 1)+Vector3.UP*0.25
 	g.lamps.add(embers)
 	mark("smear", spot(-0.9, 0, 3.6), Vector3.UP, 1.1, out)
@@ -510,6 +520,9 @@ func village(middle: Vector3) -> void:
 	lay("chair", -5.6, -1.6, -90)
 	lay("table", -4.9, -3.2, 12, true)
 	lay("lobster_pot", 2.4, 4.4, 60)
+	lamp_post(1.6, 2.6)
+	lamp_post(-4.4, 5.0)
+	lamp_post(2.6, -5.6)
 	mark("stain_dark", spot(-4.9, 0, -1.6), Vector3.UP, 2.6, out)
 
 # The top of the watchtower, where someone kept watch until the food ran out.
@@ -519,7 +532,7 @@ func tower(deck_middle: Vector3) -> void:
 	put("tins", 0.4, 0, -1.1, 20)
 	put("bottles", 0.95, 0, -1.0, 70)
 	put("photo_b", -0.2, 0, -1.3, 10, false, -14)
-	lantern(-0.95, 0, -1.2, 1.0, 5.5)
+	lantern(-0.95, 0, -1.2, 4.0, 13.0)
 	mark("tally", spot(0, 0.5, -1.48), out, 1.1)
 
 # The supply boat, thrown up the beach. The hole in her side leads into the hold.
@@ -529,7 +542,7 @@ func boat(at: Vector3, facing: Vector3) -> void:
 	for part in [["deck", Vector3.ZERO, Vector3.ZERO, true], ["wheelhouse", Vector3(0, 1.32, 2.7), Vector3(-4, 3, 5), true], ["mast", Vector3(0, 1.4, -1.3), Vector3(8, 20, -34), false], ["bedroll", Vector3(0.4, 0.35, 1.2), Vector3(0, 80, 0), false],
 			["crate_open", Vector3(-0.3, 0.3, -0.6), Vector3(0, 30, 8), false], ["barrel", Vector3(0.7, 0.35, -1.6), Vector3(0, 0, 80), false], ["net", Vector3(1.3, 0.6, 0.2), Vector3(0, 90, -14), false]]:
 		g.props.put(part[0], hull, part[1], part[2], part[3])
-	var hold := glow_light(hull, 0.9, Color("ffac5c"), 0.6, 4.5, true)
+	var hold := glow_light(hull, 0.9, Color("ffac5c"), 3.0, 9.0, true)
 	g.lamps.add(hold)
 	lay("barrel", 3.6, -2.4, 0, true)
 	lay("oars", -3.2, 1.8, 20, false, 0.0, 84)

@@ -22,8 +22,9 @@ The owner's decisions (5 December 2026):
 | Water | `update_water()` | 3 emitters move to the nearest stretches of river (broad rivers rush, streams babble); 2 sit at the nearest waterfalls |
 | One-shots | `update_spots()` | bird calls in the trees by day, trunks creaking in the wind, thunder 0.5–4.5 s after each lightning flash |
 | Creatures | `creatures/voices.gd`, `audio/creatures/` | each sound belongs to a movement (`HEARD`: creature, clip, recording, loudness, moment), so the host and every teammate hear the same with nothing sent. Footsteps, breath, growls, wing beats, shrieks, fists on the lighthouse door. The warning ones have captions. The Lowlight's steps and breath are in `story/threats.gd` |
-| Silence | `ambience_weights()` | crickets, frogs and cicadas go quiet when something that hunts is within 36 m (`lamps.danger_at`) |
-| In the house | `story/dressing.gd` `_process` | indoors at night, now and then a knock in the wall or a whisper behind you; doors left ajar creak |
+| Silence | `ambience_weights()` | crickets, frogs and cicadas go quiet when something that hunts is within 36 m, and thin out as the island's alert climbs (`lamps.danger_at`) |
+| In the house | `story/dressing.gd` `_process` | indoors at night, now and then a knock in the wall or a whisper behind you |
+| Doors and lamps | `world/doors.gd`, `world/lamps.gd` | doors left ajar creak, and slam during a hunt; a lamp that dies near you goes out with a soft puff |
 | Noise | `sound.noise` (metres, decays) | walking about 5 m (more on gravel, leaves, wood, water), crouching 1.5–2.5 m, sprinting 14+, bushes 7–16, landing 6–14, splashes 8–18. The crash-site Hollow (`update_creature`) and patrolling Hollows (`population.update_hollow`) come to look when you're inside it |
 | Files | `audio/steps/`, `audio/move/`, `audio/amb/` | 16-bit WAV. A folder of numbered takes is a set (random order without repeats, slight pitch and level changes) |
 | Credits | `audio/CREDITS.md` | every source recording: link, author, licence, download date (written by process.mjs) |

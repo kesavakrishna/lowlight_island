@@ -93,7 +93,10 @@ var rng := RandomNumberGenerator.new()
 var player := CharacterBody3D.new()
 var camera := Camera3D.new()
 var light := SpotLight3D.new()
+var spill := OmniLight3D.new()  # the little of its light that falls round your feet
 var lamps := preload("res://world/lamps.gd").new()  # every lamp that can flicker, your flashlight included
+var mood := preload("res://world/mood.gd").new()  # how the island shows that something is hunting you
+var doors := preload("res://world/doors.gd").new()  # doors left ajar, which slam and jam during a hunt
 var props := preload("res://world/props.gd").new()  # the modelled things: wrecks, furniture, items
 var sun := DirectionalLight3D.new()
 var moon := DirectionalLight3D.new()
@@ -227,8 +230,8 @@ var side := Vector3.BACK
 # in the water update (WATER-PLAN.md). Viewers such as the forest walk turn the story off.
 var story_enabled := true
 const EXPEDITION_PACE := 0.5         # the day-night cycle runs at half speed (about 7 minutes)
-const TORCH_LIGHT := 16.0            # yours and your teammates' flashlights: how bright, and how fast it fades with
-const TORCH_FALL := 0.7              # distance (slowly, so that a pale face up close isn't burnt white)
+const TORCH_LIGHT := 26.0            # yours and your teammates' flashlights: how bright, and how fast it fades with
+const TORCH_FALL := 0.4              # distance (slowly, so that a pale face up close isn't burnt white)
 # How grim the island looks (Kesav, 23 December 2026: horror, not holiday). 0 is v9's sunny tropics with neon
 # nights; 1 is a grey, dying jungle. It sets the daylight, the plants' colours and the night glow together.
 const GLOOM := 0.85
@@ -519,6 +522,10 @@ func _ready() -> void:
 			await get_tree().process_frame
 	water.setup(self)
 	add_child(water)
+	mood.g = self
+	add_child(mood)
+	doors.g = self  # before the buildings go up: they hang their doors here
+	add_child(doors)
 	if story_enabled:
 		story = preload("res://story/expedition.gd").new()
 		story.g = self
@@ -568,12 +575,15 @@ func _ready() -> void:
 	last_dry_ground = player.position
 	camera.add_child(light)
 	light.spot_range = 30
-	light.spot_angle = 30
+	light.spot_angle = 25
 	light.light_energy = TORCH_LIGHT
 	light.spot_attenuation = TORCH_FALL
 	light.shadow_enabled = true
 	light.light_color = Color("ffeed6")
-	light.light_volumetric_fog_energy = 6.0  # so the beam itself shows in the mist
+	light.add_child(spill)
+	spill.light_color = light.light_color
+	spill.omni_range = 6.0
+	spill.light_volumetric_fog_energy = 0.0
 	light.hide()
 	add_child(lamps)
 	lamps.setup(self)
@@ -5203,6 +5213,8 @@ func step_world(delta: float) -> void:
 		preview.hide()
 	eye_height = move_toward(eye_height,0.35 if me.down else (0.42 if prone else (1.42 if water.swimming else (0.82 if crouched else 1.65))),delta*5)
 	sound.step(delta, sprinting)
+	mood.step(delta)
+	doors.step(delta)
 	arms.step(delta, move)
 	camera.position = Vector3(arms.head_offset.x + lean*0.42, eye_height+arms.head_offset.y, 0.0)  # peeking leans the head out
 	camera.rotation.z = arms.roll - lean*0.12
@@ -5415,6 +5427,7 @@ func update_light(clock := -1.0) -> void:
 	if clock < 0.0:
 		clock = time
 	last_light_time = clock
+	var fury: float = mood.fury  # something is hunting you: darker still, and the mist closes in
 	var first_day := clampf((clock-FIRST_DAWN)/(DAY-FIRST_DAWN),-0.26,1.06)
 	var next_day := clampf((clock-NIGHT+2.0)/(DAY+12.0),-0.07,0.76)
 	var solar_phase := first_day if clock < (DAY+NIGHT)*0.5 else next_day
@@ -5424,15 +5437,16 @@ func update_light(clock := -1.0) -> void:
 	var darkness := 1.0-smoothstep(-0.14,0.15,solar_height)
 	var warm := (1.0-smoothstep(0.08,0.56,absf(solar_height)))*(1.0-darkness*0.78)
 	var glow := 1.0-smoothstep(FIRST_DAWN-12.0,FIRST_DAWN,clock) if clock < FIRST_DAWN else smoothstep(DAY,DAY+18.0,clock)*(1.0-smoothstep(NIGHT-14.0,NIGHT,clock))
-	glow *= 1.0-0.6*GLOOM
+	# v9: bloom at night only, above the HDR threshold, so just flames, lamps, glowing plants and the moon halo (by day it
+	# caught sky specks between leaves and flickered).
+	atmosphere.glow_enabled = glow > 0.01
+	atmosphere.glow_intensity = 0.7*glow
+	# In the dark even a faint glow is a lot: any brighter and the big fungi look like paper cut-outs. In a hunt they die too.
+	glow *= pow(1.0-GLOOM,1.6)*(1.0-0.8*fury)
 	# Night-glowing plants: bright enough at full dark to bloom (the glow threshold is 1.0, so ordinary
 	# leaves never bloom; that was the old flicker).
 	for material in glow_materials: nature.set_glow(material,glow*float(material.get_meta("night_energy",2.2)))
 	ecology.light_nearby(player.position,glow)
-	# v9 (owner: Pandora-level nights): bloom at night only, above the HDR threshold, so just the glowing
-	# plants, moss and the moon halo (by day it caught sky specks between leaves and flickered).
-	atmosphere.glow_enabled = glow > 0.01
-	atmosphere.glow_intensity = 0.7*glow
 	RenderingServer.global_shader_parameter_set("night_glow",glow)
 	motes.visible = glow > 0.0
 	mote_material.set_shader_parameter("intensity",glow)
@@ -5454,13 +5468,14 @@ func update_light(clock := -1.0) -> void:
 	sky_material.set_shader_parameter("moon_direction",moon_dir)
 	# Under the jungle roof: dimmer, greener ambient, filtered sun and a thicker green-grey haze.
 	var shade := canopy_shade
-	# v8: dark but readable nights (owner): a stronger moonlit-blue fill, so trunks, paths and silhouettes show
-	# without the flashlight; and less dimming under the canopy by day, where the sun's shadows already shade.
+	# Night (Kesav, 24 December 2026): what shows a creature is the light behind it, not light everywhere. GLOOM takes the
+	# even moonlit fill away (at 0 it is tanoojyt's dark but readable night) and puts mist there instead: it catches
+	# moonlight, lamplight and your beam, and whatever stands in it turns into a shape.
 	var moonlit := Color("82a2e0").lerp(Color("80969c"),GLOOM)
 	var forest_night := Color("7381d4").lerp(Color("6a7f82"),GLOOM)  # v9: violet-blue under the canopy at night
 	atmosphere.adjustment_saturation = lerpf(1.3,1.0,GLOOM)*(1.0-0.3*GLOOM*darkness)  # colour drains out of the night
 	atmosphere.ambient_light_color = Color("cfdde6").lerp(moonlit,darkness).lerp(Color("b4d4a8").lerp(forest_night,darkness),shade*0.5)
-	atmosphere.ambient_light_energy = lerpf(0.5-0.06*warm,1.0-0.55*GLOOM,darkness)*(1.0-lerpf(-0.22,-0.65+0.45*GLOOM,darkness)*shade)*(1.0-0.88*indoor)*(1.0-0.45*weather_dim)+flash*1.6*(1.0-indoor)
+	atmosphere.ambient_light_energy = lerpf(0.5-0.06*warm,1.0-GLOOM,darkness)*(1.0-lerpf(-0.22,-0.65*(1.0-GLOOM),darkness)*shade)*(1.0-0.88*indoor)*(1.0-0.45*weather_dim)*(1.0-0.65*fury*darkness)+flash*1.6*(1.0-indoor)
 	# v9: most of the fill comes from the sky (blue above, green bounce below); the tint colour above takes
 	# over under the canopy and at night.
 	atmosphere.ambient_light_sky_contribution = lerpf(0.85,0.3,darkness)*(1.0-0.45*shade)
@@ -5473,8 +5488,12 @@ func update_light(clock := -1.0) -> void:
 	var marsh := swamp_weight(player.position)
 	atmosphere.fog_density = lerpf(0.0011,0.0062,darkness)+marsh*lerpf(0.0022,0.008,darkness)+shade*lerpf(0.0036,0.0075,darkness)+maxf(weather_dim*0.008,gloom*0.007)+fog_extra
 	atmosphere.fog_height_density = darkness*0.12 + marsh*lerpf(0.24,0.4,darkness)
-	# v9: light shafts: a thin volumetric haze by day, thicker under the canopy and at low sun; very thin at night.
-	atmosphere.volumetric_fog_density = (0.006+0.022*shade+0.01*warm+0.01*gloom)*(1.0-0.75*darkness)*(1.0-0.5*indoor)
+	# v9: light shafts: a thin volumetric haze by day, thicker under the canopy and at low sun. The night's mist is
+	# thickest among trees; in the open it would hide the sky.
+	var trees := smoothstep(0.1,0.6,maxf(regional_cover(player.position),shade))
+	var day_mist := 0.006+0.022*shade+0.01*warm+0.01*gloom
+	var night_mist := lerpf(0.25*day_mist,lerpf(0.013,0.03,trees)+0.03*fury,GLOOM)
+	atmosphere.volumetric_fog_density = lerpf(day_mist+0.012*fury,night_mist,darkness)*(1.0-0.5*indoor)
 	atmosphere.volumetric_fog_albedo = Color("e8eef0").lerp(Color("ffd9a8"),warm).lerp(Color("c9ccbf"),gloom)
 	# Every water, terrain, rock and coral shader reads the sky and light from these globals.
 	RenderingServer.global_shader_parameter_set("sky_tint",horizon)
@@ -5482,7 +5501,8 @@ func update_light(clock := -1.0) -> void:
 	RenderingServer.global_shader_parameter_set("sun_dir",sun_dir)
 	RenderingServer.global_shader_parameter_set("moon_dir",moon_dir)
 	RenderingServer.global_shader_parameter_set("night_amount",darkness)
-	RenderingServer.global_shader_parameter_set("wind_strength",1.0+1.6*weather_dim)  # cohesion pass: the one wind, stronger in a storm
+	light.light_volumetric_fog_energy = lerpf(2.0,1.0,fury)  # the beam shows in the mist, but must not hide what is coming
+	RenderingServer.global_shader_parameter_set("wind_strength",1.0+maxf(1.6*weather_dim,1.9*fury))  # cohesion pass: the one wind, stronger in a storm or a hunt
 	RenderingServer.global_shader_parameter_set("cloud_light",0.0)  # v8: off, as in the build the owner wants back (v7 had moving cloud shadows)
 	# A soft, tapered strip of scattered sunlight at each canopy opening.
 	if not shafts.is_inside_tree():
@@ -5526,7 +5546,8 @@ func update_light(clock := -1.0) -> void:
 	sun.visible = sunlight > 0.012
 	moon.look_at(-moon_dir)
 	moon.light_color = moon_tint
-	moon.light_energy = darkness*(1.0-0.3*GLOOM)*(0.42+0.62*maxf(moon_dir.y,0.0))*(1.0-0.4*shade)*(1.0-0.6*weather_dim)
+	moon.light_energy = darkness*(1.0-0.3*GLOOM)*(0.42+0.62*maxf(moon_dir.y,0.0))*(1.0-0.4*shade)*(1.0-0.6*weather_dim)*(1.0-0.6*fury)
+	moon.light_volumetric_fog_energy = lerpf(1.0,lerpf(0.5,1.3,trees),GLOOM)
 	moon.visible = darkness > 0.02
 	population.set_glow(darkness)
 	RenderingServer.global_shader_parameter_set("sun_light",sun.light_color*sun.light_energy if sun.visible else Color.BLACK)
@@ -5564,7 +5585,7 @@ func refresh_local() -> void:
 	me.pitch = camera.rotation.x
 	me.crouched = crouched
 	me.prone = prone
-	me.light = light.visible
+	me.light = light.visible and mood.torch_out <= 0.0  # a dead flashlight gives nobody away
 	me.spores = spore_time > 0.0
 	me.wading = wading
 	me.climbing = not climb_path.is_empty()

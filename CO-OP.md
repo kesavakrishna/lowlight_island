@@ -71,7 +71,7 @@ Solo play is unchanged: click to start, and a catch ends the run.
 | Moving, climbing, hiding, building screens and platforms | Each player's own game | `island.gd` (unchanged solo code) |
 | What creatures know about a player (position, stance, light, cover, tree, spores) | Each player's game sends it 20 times a second | `net/survivor.gd`, `refresh_local()` |
 | The clock, every creature, detection, catches | Host | `update_creature`, `creatures/population.gd` |
-| Cave door, wood caches, screens and platforms, downs, revives, boarding, the end | Host decides, then tells everyone | `net/coop.gd` (`request`, `world_event`) |
+| Cave door, doors that slam in a hunt, wood caches, screens and platforms, downs, revives, boarding, the end | Host decides, then tells everyone | `net/coop.gd` (`request`, `world_event`) |
 | Expedition: pickups, pages, fitted parts, the lamp, the lighthouse door, days and weather, rope landslides, the ship | Host decides, then tells everyone | `story/*.gd` (`host()`, `coop()`), `net/coop.gd` |
 | Expedition: the nest, the alert meter, hunters, the siege, Mire Stalkers, Gliders, the Lowlight | Host; each hunts the nearest player | `story/threats.gd`, `update_sleepers` |
 | Expedition: breath, falls, injuries, bandages, lightning and floods, gear | Each player's own game | `story/expedition.gd`, `story/weather.gd` |
