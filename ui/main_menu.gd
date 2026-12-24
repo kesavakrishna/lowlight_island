@@ -5,9 +5,8 @@ extends CanvasLayer
 #             expedition; greyed without one), SETTINGS (the pause menu's panel), QUIT
 #   loading   after New or Load: the same picture, a progress bar and what is being built (island.stage)
 #   then it fades away over the start screen and the music fades out.
-# The picture (ui/menu_background.png, 1672x941) is drawn "cover" and gently animated by
-# ui/menu_background.gdshader. The buttons sit where the picture's own menu is drawn (ITEM_Y); a dark
-# shade covers that drawn menu until a clean picture replaces it.
+# The picture (ui/menu_background.png, 1672x941) is drawn "cover" and gently animated by ui/menu_background.gdshader,
+# which also flashes the lighthouse's lamp now and then (menu_flash_1 to _3: the same view with the lamp lit).
 # Music: "Guitar harmonics with echo" by quatricise (Freesound 882819), CC BY 4.0: credited on screen and in
 # audio/CREDITS.md. Keep the credit if the track stays.
 
@@ -34,7 +33,6 @@ var percent := Label.new()
 var bar := Control.new()
 var credit := Label.new()
 var fireflies := CPUParticles2D.new()
-var spores := CPUParticles2D.new()
 var black := ColorRect.new()
 var music := AudioStreamPlayer.new()
 var click := AudioStreamPlayer.new()
@@ -55,14 +53,15 @@ func setup(game, with_buttons: bool) -> void:
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	picture_mat.shader = preload("res://ui/menu_background.gdshader")
+	for i in [1, 2, 3]:
+		picture_mat.set_shader_parameter("flash_%d" % i, load("res://ui/menu_flash_%d.jpg" % i))
 	picture_mat.set_shader_parameter("dim", 0.0)
 	picture_mat.set_shader_parameter("fade", 1.0)
 	picture.material = picture_mat
 	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(picture)
-	for p in [fireflies, spores]:
-		root.add_child(p)
-	setup_particles()
+	root.add_child(fireflies)
+	setup_fireflies()
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	shade.draw.connect(draw_shade)
@@ -169,17 +168,13 @@ func layout() -> void:
 	percent.add_theme_font_size_override("font_size", roundi(16.0*scale_k))
 	credit.add_theme_font_size_override("font_size", maxi(roundi(12.0*scale_k), 11))
 	credit.position = Vector2(18.0*scale_k, size.y-30.0*scale_k)
-	fireflies.position = at(Vector2(1050, 640))
-	fireflies.emission_rect_extents = Vector2(620, 260)*scale_k
+	fireflies.position = at(Vector2(1000, 640))
+	fireflies.emission_rect_extents = Vector2(420, 60)*scale_k
 	fireflies.scale_amount_min = 0.5*scale_k
 	fireflies.scale_amount_max = 1.1*scale_k
-	spores.position = at(Vector2(1440, 650))
-	spores.emission_rect_extents = Vector2(240, 70)*scale_k
-	spores.scale_amount_min = 0.35*scale_k
-	spores.scale_amount_max = 0.7*scale_k
 	shade.queue_redraw()
 
-func setup_particles() -> void:
+func setup_fireflies() -> void:
 	var dot := GradientTexture2D.new()
 	dot.fill = GradientTexture2D.FILL_RADIAL
 	dot.fill_from = Vector2(0.5, 0.5)
@@ -193,16 +188,15 @@ func setup_particles() -> void:
 	dot.gradient = soft
 	var add := CanvasItemMaterial.new()
 	add.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	for p in [fireflies, spores]:
-		p.texture = dot
-		p.material = add
-		p.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
-		p.gravity = Vector2.ZERO
-		p.direction = Vector2(0, -1)
-		p.spread = 180.0
-		p.preprocess = 10.0
-		p.local_coords = false
-	fireflies.amount = 34
+	fireflies.texture = dot
+	fireflies.material = add
+	fireflies.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	fireflies.gravity = Vector2.ZERO
+	fireflies.direction = Vector2(0, -1)
+	fireflies.spread = 180.0
+	fireflies.preprocess = 10.0
+	fireflies.local_coords = false
+	fireflies.amount = 7
 	fireflies.lifetime = 9.0
 	fireflies.initial_velocity_min = 3.0
 	fireflies.initial_velocity_max = 9.0
@@ -215,20 +209,9 @@ func setup_particles() -> void:
 	warm.add_point(0.55, Color(0.85, 1.0, 0.5, 0.25))
 	warm.add_point(0.75, Color(1.0, 0.92, 0.55, 0.8))
 	fireflies.color_ramp = warm
-	spores.amount = 12
-	spores.lifetime = 7.0
-	spores.initial_velocity_min = 2.0
-	spores.initial_velocity_max = 5.0
-	spores.gravity = Vector2(0, -2.0)
-	var cyan := Gradient.new()
-	cyan.set_color(0, Color(0.5, 1.0, 1.0, 0.0))
-	cyan.set_color(1, Color(0.5, 1.0, 1.0, 0.0))
-	cyan.add_point(0.4, Color(0.55, 1.0, 0.95, 0.7))
-	spores.color_ramp = cyan
 
-# The separator above the first row. (The shade over the picture's drawn menu is in the picture's shader.)
+# The separator above the first row (the others belong to their rows).
 func draw_shade() -> void:
-	# The separator above the first row (the others belong to their rows).
 	var y := at(Vector2(0, ITEM_Y[0]-37.0)).y
 	if items.size() > 0 and items[0].visible:
 		shade.draw_line(Vector2(at(Vector2(TEXT_X, 0)).x, y), Vector2(at(Vector2(LINE_END, 0)).x, y), Color(1, 1, 1, 0.16*items[0].modulate.a), maxf(1.0, scale_k))
@@ -288,7 +271,7 @@ func finish() -> void:
 	blocks_input = false
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var t := create_tween().set_parallel()
-	for part in [loading, credit, fireflies, spores]:
+	for part in [loading, credit, fireflies]:
 		t.tween_property(part, "modulate:a", 0.0, 1.0).set_delay(0.5)
 	t.tween_property(picture_mat, "shader_parameter/fade", 0.0, 1.4).set_delay(0.6).set_trans(Tween.TRANS_SINE)
 	create_tween().tween_property(music, "volume_db", -60.0, 2.8).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
