@@ -137,13 +137,13 @@ The game saves automatically at each dawn, and when you rest at the cabin bunk. 
 
 Run everything with `world/run_checks.ps1`. `world/capture_expedition.gd` saves screenshots of every site, each creature and the weather, for review.
 
-**About the two failures (since fixed or cleared).** The cave check failed on 3 of 30 fixed islands (seeds 2, 3 and 22): the edge of the waterfall's upland shelf reached the cave and lifted its floor about 1.2 m, so the inside was partly buried. The shelf no longer lifts any landmark's flattened pad (`pad_keep` in `elevation()`), and all three caves are open. The jungle crossing check passed on all 30 islands, so that failure was not reproduced. `world/checks/scan-flaky.gd -- FIRST COUNT` repeats both checks over fixed islands.
+**About the two failures (from the older terrain).** Before world v7, the cave check failed on 3 of 30 fixed islands, because the waterfall's upland shelf lifted the cave floor; that was fixed in the old terrain code, which world v7's generator has since replaced. The jungle crossing check passed on 30 islands then. `world/checks/scan-flaky.gd -- FIRST COUNT` repeats both checks over fixed islands.
 
 ---
 
 ## Not built yet
 
-* **Co-op and the dev branch's systems are in** (see [CO-OP.md](CO-OP.md)): co-op for 2–4 players in both modes, reconnecting, pings, the shove, the map, hints, How to play, Options with key rebinding, run reports, notes, creature memory, Nerve, peeking, mantling and lying flat. What's left there needs people: playtests on separate PCs, and tuning from what they show.
+* **Co-op and the dev branch's systems are in** (see [CO-OP.md](CO-OP.md)): co-op for 2–4 players in the Expedition, reconnecting, pings, the shove, the map, hints, How to play, Options with key rebinding, run reports, notes, creature memory, Nerve, peeking, mantling and lying flat. What's left there needs people: playtests on separate PCs, and tuning from what they show.
 * **Smaller items from the story plan:** machete, lantern, smoke pots, scent herbs, a repairable zipline across the gorge.
 * **Rough edges:**
   * From the crash, the forest hides the lighthouse's opening flashes.

@@ -55,9 +55,9 @@ $resumed = Run-Pair "continue" @("--mode=continue", "--quit-after=40") @("--quit
 Both $resumed "\[coop\] resumed day \d+: 1 pages, 3 parts fitted, lamp lit true" "continue: both games restored the crew save (page, parts, lamp)"
 Both $resumed "whole crew reached the ship" "continue: the resumed run ended with both aboard the ship"
 
-# The client drops 5 s in, before the ship comes; after rejoining it plays only the last seconds of the run,
-# so fewer snapshots reach it.
-$reconnect = Run-Pair "reconnect" @("--quit-after=170") @("--drop-after=5", "--quit-after=45") 5
+# The client drops 5 s in, before the ship comes. By the time it has rebuilt the island the ship is waiting, so
+# its bot boards at once and the run can end before any snapshot reaches the rebuilt game (-1: not checked).
+$reconnect = Run-Pair "reconnect" @("--quit-after=170") @("--drop-after=5", "--quit-after=45") -1
 Check ($reconnect[0] -match "\[net\] peer \d+ rejoined as \d+") "reconnect: the host gave the client its place back"
 Both $reconnect "\[coop\] back" "reconnect: both games saw the client come back"
 Both $reconnect "\[coop\] ping" "reconnect: pings reached both games"

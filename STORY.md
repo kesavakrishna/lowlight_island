@@ -62,9 +62,9 @@ Days repeat in the expedition (no six-minute deadline). The clock runs at half s
 | Saving | Autosaves at each dawn. "Rest and save" at the cabin bunk. C on the title screen continues (`user://expedition_save.json`): the island is rebuilt from its seed and the state restored |
 | Lore and the hidden ending | Every page found is remembered across runs (`user://expedition_lore.json`) and listed in the journal. Boarding with all 10 pages from this run gives the true ending: what happened to the keeper |
 
-### Co-op (not built)
+### Co-op
 
-Co-op for 2–4 players is the one stage-5 item left. Every system assumes a single `player`: creature senses and catches, all interactions, the HUD, the camera, the tests. It needs its own pass. The earlier plan still applies: Godot high-level multiplayer over ENet with one player as host, where the host owns the world, the clock, creatures, items and the lighthouse. Start with two players on a LAN.
+Built (CO-OP.md): 2–4 players over ENet with one player as host, from MULTIPLAYER on the main menu. The host owns the clock, every creature and the shared story (pickups, pages, fitted parts, the lamp, the lighthouse door, days, weather, the ship); each player's own breath, falls, injuries and gear stay in their game. A caught or fallen player goes down until a teammate helps them up; the crew's expedition saves on the host and continues from the lobby.
 
 ## Tests and review
 
