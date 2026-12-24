@@ -190,11 +190,13 @@ func make_avatar(s) -> Node3D:
 	var lamp := SpotLight3D.new()
 	lamp.name = "Lamp"
 	lamp.position = Vector3(0, 1.55, -0.22)
-	lamp.spot_range = 24
+	lamp.spot_range = 30
 	lamp.spot_angle = 30
-	lamp.light_energy = 2.4
+	lamp.light_energy = g.TORCH_LIGHT
 	lamp.light_color = Color("ffddae")
+	lamp.light_projector = g.light.light_projector
 	lamp.hide()
+	g.lamps.add(lamp)
 	body.add_child(lamp)
 	var tag := Label3D.new()
 	tag.name = "Name"

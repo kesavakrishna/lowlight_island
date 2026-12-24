@@ -93,6 +93,7 @@ var rng := RandomNumberGenerator.new()
 var player := CharacterBody3D.new()
 var camera := Camera3D.new()
 var light := SpotLight3D.new()
+var lamps := preload("res://world/lamps.gd").new()  # every lamp that can flicker, your flashlight included
 var sun := DirectionalLight3D.new()
 var moon := DirectionalLight3D.new()
 var atmosphere := Environment.new()
@@ -224,6 +225,7 @@ var side := Vector3.BACK
 # in the water update (WATER-PLAN.md). Viewers such as the forest walk turn the story off.
 var story_enabled := true
 const EXPEDITION_PACE := 0.5         # the day-night cycle runs at half speed (about 7 minutes)
+const TORCH_LIGHT := 30.0            # yours and your teammates' flashlights
 # How grim the island looks (Kesav, 23 December 2026: horror, not holiday). 0 is v9's sunny tropics with neon
 # nights; 1 is a grey, dying jungle. It sets the daylight, the plants' colours and the night glow together.
 const GLOOM := 0.85
@@ -561,12 +563,14 @@ func _ready() -> void:
 	player.position.y = ground_surface_height(player.position)+0.1
 	last_dry_ground = player.position
 	camera.add_child(light)
-	light.spot_range = 24
+	light.spot_range = 30
 	light.spot_angle = 30
-	light.light_energy = 16.0  # 2.4 was set for the old renderer, and barely showed in this one
+	light.light_energy = TORCH_LIGHT
 	light.shadow_enabled = true
 	light.light_color = Color("ffddae")
 	light.hide()
+	add_child(lamps)
+	lamps.setup(self)
 	howl.stream = HOWL
 	howl.volume_db = -8.0
 	howl.unit_size = 8.0

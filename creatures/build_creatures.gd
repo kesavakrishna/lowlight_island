@@ -6,13 +6,14 @@ extends SceneTree
 
 const Kit := preload("res://creatures/creature_kit.gd")
 const SHADER := preload("res://creatures/creature.gdshader")
+const SKIN := preload("res://creatures/creature_skin.gdshader")
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	var only := ""
 	if "--only" in args:
 		only = args[args.find("--only") + 1]
-	var builders := {"Hollow": hollow, "Veilcap": veilcap, "Thornback": thornback}
+	var builders := {"Hollow": sculpted.bind("Hollow"), "Veilcap": veilcap, "Thornback": thornback}
 	for creature_name in builders:
 		if only != "" and creature_name != only:
 			continue
@@ -23,9 +24,9 @@ func _initialize() -> void:
 			quit(1)
 			return
 		var err := ResourceSaver.save(scene, "res://creatures/" + creature_name + ".scn", ResourceSaver.FLAG_COMPRESS)
-		var skeleton: Skeleton3D = root.get_node("Skeleton")
-		print("%s: %d bones, %d vertices, %d triangles, save %s" % [creature_name, skeleton.get_bone_count(),
-			root.get_meta("vertex_count"), root.get_meta("triangle_count"), error_string(err)])
+		var mesh: Mesh = root.get_node("Skeleton/Body").mesh
+		print("%s: %d bones, %d triangles, save %s" % [creature_name, root.get_node("Skeleton").get_bone_count(),
+			mesh.surface_get_array_index_len(0) / 3, error_string(err)])
 		root.free()
 		if err != OK:
 			quit(1)
@@ -47,120 +48,37 @@ static func bump(x: float, centre: float, width: float) -> float:
 	return exp(-d * d)
 
 # ---------------------------------------------------------------------------------------------
-# HOLLOW: 2.4 m, gaunt, eyeless, vertical mouth, very long arms, split spine ridge.
-# Ash-white with a cold blue undertone so it catches moonlight; maroon spine and mouth.
+# Sculpted creatures: a model and its painted textures in creatures/<name>/, set up the way the game expects
+# (Skeleton > Body, one material whose `glow` the game turns up at night).
 # ---------------------------------------------------------------------------------------------
-func hollow() -> Node3D:
-	var SKIN := Color(0.70, 0.72, 0.745, 0.0)
-	var HEAD := Color(0.74, 0.755, 0.775, 0.0)
-	var SPINE := Color(0.33, 0.075, 0.085, 0.0)
-	var MOUTH := Color(0.2, 0.035, 0.045, 0.0)
-	var NAIL := Color(0.56, 0.5, 0.35, 0.0)
-	var nail_tip := func(q: float) -> Color: return SKIN.lerp(NAIL, smoothstep(0.75, 0.95, q))
-	var k := Kit.new()
-	k.bone("root", "", Vector3.ZERO)
-	k.bone("hips", "root", Vector3(0, 1.2, 0.02))
-	k.bone("spine", "hips", Vector3(0, 1.45, 0.01))
-	k.bone("chest", "spine", Vector3(0, 1.72, -0.05))
-	k.bone("neck", "chest", Vector3(0, 1.96, -0.155))
-	k.bone("head", "neck", Vector3(0, 2.09, -0.23), Vector3(0, 2.37, -0.31))
-	k.bone("jaw", "head", Vector3(0, 2.13, -0.25), Vector3(0, 2.08, -0.40))
-	for s in [1.0, -1.0]:
-		var x := side_name(s)
-		k.bone("clav" + x, "chest", Vector3(s * 0.06, 1.89, -0.11))
-		k.bone("uparm" + x, "clav" + x, Vector3(s * 0.25, 1.88, -0.09))
-		k.bone("forearm" + x, "uparm" + x, Vector3(s * 0.33, 1.40, -0.05))
-		k.bone("hand" + x, "forearm" + x, Vector3(s * 0.37, 0.94, -0.06), Vector3(s * 0.37, 0.84, -0.06))
-		for f in range(4):
-			var z := -0.06 + (-0.034 + f * 0.0227)
-			var reach: float = [0.9, 1.0, 0.97, 0.82][f]
-			k.bone("finger%d%s" % [f, x], "hand" + x, Vector3(s * 0.372, 0.835, z), Vector3(s * 0.364, 0.835 - 0.12 * reach, z - 0.012))
-			k.bone("fingertip%d%s" % [f, x], "finger%d%s" % [f, x], Vector3(s * 0.364, 0.835 - 0.12 * reach, z - 0.012), Vector3(s * 0.347, 0.835 - 0.23 * reach, z - 0.035))
-		k.bone("thumb" + x, "hand" + x, Vector3(s * 0.365, 0.9, -0.095), Vector3(s * 0.35, 0.78, -0.145))
-		k.bone("thigh" + x, "hips", Vector3(s * 0.12, 1.17, 0.02))
-		k.bone("shin" + x, "thigh" + x, Vector3(s * 0.135, 0.66, -0.035))
-		k.bone("foot" + x, "shin" + x, Vector3(s * 0.145, 0.11, 0.03))
-		k.bone("toe" + x, "foot" + x, Vector3(s * 0.15, 0.035, -0.13), Vector3(s * 0.155, 0.02, -0.25))
-	k.finish_bones()
+func sculpted(creature_name: String) -> Node3D:
+	var folder := "res://creatures/%s/" % creature_name.to_lower()
+	var model: Node = load(folder + creature_name + ".glb").instantiate()
+	var skeleton: Skeleton3D = model.find_children("*", "Skeleton3D", true, false)[0]
+	var body: MeshInstance3D = model.find_children("*", "MeshInstance3D", true, false)[0]
+	var skin := ShaderMaterial.new()
+	skin.shader = SKIN
+	for map in ["color", "normal", "orm"]:
+		skin.set_shader_parameter(map + "_map", load(folder + creature_name.to_lower() + "_" + map + ".jpg"))
+	var root := Node3D.new()
+	root.name = creature_name
+	adopt(skeleton, root, root, "Skeleton")
+	adopt(body, skeleton, root, "Body")
+	body.skeleton = NodePath("..")
+	body.material_override = skin
+	body.extra_cull_margin = 1.5  # its limbs reach far outside the box of its resting pose
+	model.free()
+	return root
 
-	# Torso: narrow waist, hollow belly, ribs on the flanks, an open spine down the back.
-	var torso_fx := func(_s: float, a: float, c: Vector3) -> Array:
-		var y := c.y
-		var front := maxf(sin(a), 0.0)
-		var back := maxf(-sin(a), 0.0)
-		var flank := absf(cos(a))
-		var r := 1.0
-		var ribs := smoothstep(1.47, 1.56, y) * (1.0 - smoothstep(1.78, 1.87, y))
-		r += ribs * 0.04 * maxf(0.0, sin(y * 95.0)) * (0.3 + 0.7 * flank) * (1.0 - back * 0.85)
-		r -= smoothstep(1.27, 1.37, y) * (1.0 - smoothstep(1.46, 1.53, y)) * front * 0.17
-		r += smoothstep(1.62, 1.75, y) * back * flank * 0.05  # shoulder blades
-		var groove := smoothstep(0.82, 0.98, back) * smoothstep(1.12, 1.25, y) * (1.0 - smoothstep(1.98, 2.04, y))
-		r += groove * (0.035 * maxf(0.0, sin(y * 72.0)) - 0.045)
-		var col = SKIN.lerp(SPINE, smoothstep(0.93, 0.995, back) * smoothstep(1.1, 1.22, y) * (1.0 - smoothstep(1.97, 2.03, y))) if back > 0.85 else null
-		return [r, col]
-	k.loft([Vector3(0, 1.06, 0.03), Vector3(0, 1.2, 0.03), Vector3(0, 1.35, 0.03), Vector3(0, 1.45, 0.02), Vector3(0, 1.58, -0.01),
-			Vector3(0, 1.72, -0.05), Vector3(0, 1.84, -0.09), Vector3(0, 1.93, -0.125), Vector3(0, 2.0, -0.165)],
-		[Vector2(0.13, 0.1), Vector2(0.165, 0.11), Vector2(0.135, 0.095), Vector2(0.105, 0.085), Vector2(0.13, 0.1),
-			Vector2(0.165, 0.12), Vector2(0.195, 0.115), Vector2(0.16, 0.1), Vector2(0.06, 0.06)],
-		SKIN, ["hips", "spine", "chest", "neck"], 28, true, false, torso_fx, 6)
-	k.loft([Vector3(0, 1.94, -0.15), Vector3(0, 2.03, -0.2), Vector3(0, 2.12, -0.25)], [0.056, 0.05, 0.05],
-		SKIN, ["chest", "neck", "head"], 14, false, false)
-
-	# Head: tall bald dome, no eyes (only shallow pits), a vertical mouth on the lower face.
-	var head_fx := func(u: Vector3) -> Array:
-		var front := maxf(-u.z, 0.0)
-		var r := 1.0
-		var col = HEAD
-		var m := Vector2(u.x / 0.32, (u.y + 0.5) / 0.42).length()
-		if front > 0.25:
-			var inside := 1.0 - smoothstep(0.72, 1.0, m)
-			r -= inside * 0.3 * front
-			r += 0.045 * smoothstep(0.8, 1.0, m) * (1.0 - smoothstep(1.0, 1.3, m)) * front
-			col = HEAD.lerp(MOUTH, inside)
-		for side in [-1.0, 1.0]:
-			var pit := 1.0 - smoothstep(0.0, 0.22, Vector2(u.x - side * 0.4, u.y - 0.06).length())
-			r -= pit * 0.06 * front
-			col = col.lerp(HEAD.darkened(0.35), pit * front)
-		r -= 0.05 * bump(u.y, -0.15, 0.2) * absf(u.x) * front  # sunken cheeks
-		return [r, col]
-	k.blob(Vector3(0, 2.22, -0.29), Vector3(0.098, 0.148, 0.118), HEAD, ["head", "jaw"], Basis(Vector3.RIGHT, 0.12), 24, 18, head_fx)
-
-	for s in [1.0, -1.0]:
-		var x := side_name(s)
-		var arm_fx := func(_s: float, a: float, c: Vector3) -> Array:
-			var back := maxf(-sin(a), 0.0)
-			return [1.0 + 0.22 * bump(c.y, 1.4, 0.05) * back + 0.08 * bump(c.y, 1.62, 0.12), null]
-		k.blob(Vector3(s * 0.235, 1.87, -0.09), Vector3(0.075, 0.075, 0.07), SKIN, ["clav" + x, "uparm" + x], Basis(), 14, 10)
-		k.loft([Vector3(s * 0.1, 1.9, -0.11), Vector3(s * 0.25, 1.88, -0.09), Vector3(s * 0.3, 1.65, -0.07), Vector3(s * 0.33, 1.4, -0.05),
-				Vector3(s * 0.355, 1.17, -0.05), Vector3(s * 0.37, 0.95, -0.06)],
-			[0.05, 0.062, 0.044, 0.04, 0.042, 0.029], SKIN, ["chest", "clav" + x, "uparm" + x, "forearm" + x, "hand" + x], 14, false, false, arm_fx, 5)
-		k.blob(Vector3(s * 0.372, 0.885, -0.06), Vector3(0.021, 0.064, 0.047), SKIN, ["forearm" + x, "hand" + x], Basis(), 12, 10)
-		for f in range(4):
-			var base: Vector3 = k.heads[k.id("finger%d%s" % [f, x])]
-			var mid: Vector3 = k.heads[k.id("fingertip%d%s" % [f, x])]
-			var tip: Vector3 = k.tails[k.id("fingertip%d%s" % [f, x])]
-			k.loft([base + Vector3(0, 0.03, 0), base, mid, tip], [0.012, 0.012, 0.0095, 0.004], nail_tip,
-				["hand" + x, "finger%d%s" % [f, x], "fingertip%d%s" % [f, x]], 7, false, true, Callable(), 4)
-		k.loft([Vector3(s * 0.37, 0.92, -0.08), Vector3(s * 0.365, 0.9, -0.095), Vector3(s * 0.358, 0.84, -0.125), Vector3(s * 0.35, 0.78, -0.145)],
-			[0.013, 0.013, 0.01, 0.004], nail_tip, ["hand" + x, "thumb" + x], 7, false, true)
-		var leg_fx := func(_s: float, a: float, c: Vector3) -> Array:
-			var front := maxf(sin(a), 0.0)
-			var back := maxf(-sin(a), 0.0)
-			return [1.0 + 0.28 * bump(c.y, 0.66, 0.05) * front + 0.18 * bump(c.y, 0.5, 0.09) * back, null]
-		k.blob(Vector3(s * 0.085, 1.2, 0.045), Vector3(0.08, 0.08, 0.065), SKIN, ["hips", "thigh" + x], Basis(), 14, 10)
-		k.loft([Vector3(s * 0.095, 1.3, 0.02), Vector3(s * 0.125, 1.0, 0.0), Vector3(s * 0.135, 0.8, -0.02), Vector3(s * 0.135, 0.66, -0.035),
-				Vector3(s * 0.14, 0.47, -0.01), Vector3(s * 0.142, 0.28, 0.02), Vector3(s * 0.145, 0.1, 0.03)],
-			[0.085, 0.072, 0.056, 0.047, 0.055, 0.038, 0.03], SKIN, ["hips", "thigh" + x, "shin" + x, "foot" + x], 16, true, false, leg_fx, 5)
-		k.loft([Vector3(s * 0.145, 0.06, 0.08), Vector3(s * 0.145, 0.075, 0.025), Vector3(s * 0.148, 0.042, -0.07), Vector3(s * 0.15, 0.03, -0.125)],
-			[Vector2(0.03, 0.03), Vector2(0.038, 0.034), Vector2(0.044, 0.022), Vector2(0.044, 0.016)], SKIN, ["shin" + x, "foot" + x, "toe" + x], 12, true, false)
-		for t in range(4):
-			var off := (t - 1.5) * 0.021
-			var reach: float = [0.08, 0.1, 0.095, 0.075][t]
-			k.loft([Vector3(s * (0.15 + off), 0.03, -0.11), Vector3(s * (0.15 + off * 1.2), 0.026, -0.13 - reach * 0.5), Vector3(s * (0.15 + off * 1.45), 0.012, -0.13 - reach)],
-				[0.011, 0.009, 0.004], nail_tip, ["foot" + x, "toe" + x], 7, false, true, Callable(), 3)
-	return k.build_scene("Hollow", material({
-		"grain": 16.0, "variation": 0.28, "mottle_color": Color(0.46, 0.49, 0.54), "mottle": 0.4, "mottle_scale": 5.0,
-		"wet": 0.3, "wrinkle": 0.75}))
+# Moves a node under a new parent, with a name the game knows, so that it is saved with the scene.
+static func adopt(node: Node3D, parent: Node, scene_root: Node, node_name: String) -> void:
+	if node.get_parent() != null:
+		node.get_parent().remove_child(node)
+	node.owner = null
+	node.name = node_name
+	node.transform = Transform3D.IDENTITY
+	parent.add_child(node)
+	node.owner = scene_root
 
 # ---------------------------------------------------------------------------------------------
 # VEILCAP: slender faceless figure, mushroom caps from the shoulders and back, root tendrils

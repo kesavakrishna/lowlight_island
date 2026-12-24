@@ -548,6 +548,7 @@ func build_cabin() -> void:
 	lamp.light_color = Color("ffbf73")
 	lamp.light_energy = 0.9
 	lamp.omni_range = 5.5
+	g.lamps.add(lamp)
 	g.name_place(base, "Keeper's Cabin")
 
 func build_lighthouse() -> void:
@@ -607,6 +608,8 @@ func build_lighthouse() -> void:
 	beam.spot_angle = 7.0
 	beam.light_energy = 24.0
 	beam.hide()
+	g.lamps.add(lamp_light)
+	g.lamps.add(beam)
 	# A big unfogged glow, so the lamp reads from across the island.
 	flare = MeshInstance3D.new()
 	var quad := QuadMesh.new()
