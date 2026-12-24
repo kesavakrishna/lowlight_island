@@ -4,6 +4,21 @@ The owner's decisions after the island tour (1 December 2026). Tour pictures: `w
 
 ## Next session: start here
 
+**Speed pass (24 December 2026; RTX 4060 laptop, 1080p Medium, seed 1057).** Tools: `world/profile_costs.gd` (what each part costs at a view, by switching it off; `play` keeps the game step and the light update running as in play; `split` splits the frame into drawing and everything else) and `world/profile_scripts.gd` (every per-frame script and the game step, timed call by call).
+
+* Fixed, with the look unchanged (`world/checks/test-speed.gd` compares the new lookups with the old full scans):
+  * The climb prompt (the HUD and the hints) and "which tree am I standing in" scanned all 2,500 trees every tick (1.7 + 1.1 ms). They now use an 8 m grid (`index_perches`): 0.02 ms.
+  * The twelve water stalkers each asked whether the player was in the water every tick, by day too (0.7 ms). Now it is asked once per survivor.
+  * The HUD set its text up to a dozen times a tick; now once.
+  * Together: the game step (`step_world`) went from 4.0–4.7 ms to 1.2–2.1 ms a tick.
+  * The shadow-only trees reach 60 m past the preset's shadows (`set_shadow_reach`: Low 130 m, Medium 160 m; High and Ultra keep 230 m). That is 54–111 fewer shadow draws and about 0.5 ms on Medium. Pictures at a low sun (game time 40 and 135, five views) are identical.
+* Tried and dropped: batching sparse plants over 2×2 or 3×3 cells. It looked identical and cut 60% of the batches, but a bigger batch is drawn from further away with all its plants. That put 60% more triangles through the shadow pass, and the card went from 9.7 to 12.9 ms at the summit.
+* What limits the frame here:
+  * Drawing takes 9–15 ms: handing over 800–2,800 draw calls, then waiting for the card. Everything else (scripts, game step, physics) takes about 2.5 ms.
+  * Half resolution, MSAA off or SSAO off make the card faster but not the frame. Sun shadows off saves 2.2 ms at the summit (1,263 shadow draws).
+  * Direct3D 12 is five times slower than Vulkan here, and fullscreen is no faster than a window.
+* Frame rate, before → after (old and new code run in alternation, twice, with the game step running): no measurable change on this laptop. Crash is about 13 ms (77 fps), Jungle 12.5 ms (80), Summit 16 ms (62) and Crash at night 13.5 ms (74). Here the frame is set by drawing and the card, so the processor time saved shows only where the processor is the limit. The next real gains are in drawing: plants are 3–6 ms and sun shadows 2 ms of the frame.
+
 **Current state (4 December 2026, late).** Read this block first; the older notes below it describe how the work has been done.
 
 * **Nothing since `bd6b185` is committed.** That covers about 130 files across the cohesion, pop-in/water/vines/swamp, one-art-direction and Verdant passes (sections below). The owner said: don't commit or push until they say so. When they do: commit on branch `world-v7` as `git -c user.name=tanoojyt -c user.email=<owner's email> commit`, without changing the global git config. Never commit `engine/` or `world/review/`.

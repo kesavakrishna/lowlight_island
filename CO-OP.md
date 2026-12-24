@@ -68,8 +68,8 @@ Solo play is unchanged: click to start, and a catch ends the run.
 
 | Part | Owner | Where |
 |---|---|---|
-| Moving, climbing, hiding, building screens and platforms | Each player's own game | `island.gd` (unchanged solo code) |
-| What creatures know about a player (position, stance, light, cover, tree, spores) | Each player's game sends it 20 times a second | `net/survivor.gd`, `refresh_local()` |
+| Moving, climbing, hiding, building screens and platforms, swimming, the raft, floating logs and crates | Each player's own game (a raft is in its builder's game; teammates see it under its rider) | `island.gd` (unchanged solo code), `world/water.gd`, `world/floaters.gd` |
+| What creatures and teammates know about a player (position, stance, light, cover, tree, spores, swimming, the raft) | Each player's game sends it 20 times a second | `net/survivor.gd`, `refresh_local()`, `pack_state()` |
 | The clock, every creature, detection, catches | Host | `update_creature`, `creatures/population.gd` |
 | Cave door, doors that slam in a hunt, wood caches, screens and platforms, downs, revives, boarding, the end | Host decides, then tells everyone | `net/coop.gd` (`request`, `world_event`) |
 | Expedition: pickups, pages, fitted parts, the lamp, the lighthouse door, days and weather, rope landslides, the ship | Host decides, then tells everyone | `story/*.gd` (`host()`, `coop()`), `net/coop.gd` |
@@ -177,12 +177,11 @@ From README, STORY.md, WHAT-WE-BUILT.md, CLAUDE.md and MODEL-LIST.md:
   - grass grows on the mine floor and through the sinkhole floor
   - the lighthouse's opening flashes are hidden by forest from the crash
   - siege Hollows can clip through a trunk
-  - the Mire Stalker and the Gliders are simple shapes
 - **Expedition items not built:** machete, lantern, smoke pots, scent herbs, a repairable zipline across the gorge.
 - **World:**
   - a second waterfall or gorge set piece
   - model-based rocks
   - fauna
   - the 74 entries in MODEL-LIST.md, which are made by the model maker and drop in by name
-- **Performance:** no frame-rate measurement yet on the GTX 1650.
-- **Co-op visuals:** teammates are simple figures (jacket, legs, arms, pack, name tag), and nobody sees a teammate climb or hold a tool.
+- **Performance:** not measured on a GTX 1650 yet. On an RTX 4060 laptop at 1080p (24 December 2026, seed 1057, Medium) the summit, the crash site and the jungle run at 69, 91 and 94 fps, under the ~110 that matches 60 on a GTX 1650; the other views 120 to 167.
+- **Co-op visuals:** teammates are simple figures (jacket, legs, arms, pack, name tag). They are drawn standing, crouching, lying flat, down, swimming (or treading water) and on their raft (`update_avatar`, checked by `world/checks/test-coop-avatar.gd`), but nobody sees a teammate climb or hold a tool, and floating logs and crates move separately in each game.

@@ -2017,6 +2017,7 @@ const FAR_CELL := 64.0
 const FAR_BEGIN := 190.0
 const FILLER_BEGIN := 100.0  # the batched young trees, palms and ferns hand over sooner
 var tree_casters := {}  # speed pass: [species, 64 m cell] -> tree poses, drawn as shadow-only MultiMeshes
+var caster_views: Array[MultiMeshInstance3D] = []  # the batches made from them (set_shadow_reach)
 
 func flush_tree_casters() -> void:
 	for key in tree_casters:
@@ -2036,6 +2037,7 @@ func flush_tree_casters() -> void:
 		caster.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		caster.visibility_range_end = 230.0
 		add_child(caster)
+		caster_views.append(caster)
 	tree_casters.clear()
 
 var far_crowns := {}  # (64 m cell x, z, layer 0 trees / 1 batched fillers) -> Array of [pose, species]
@@ -2109,6 +2111,13 @@ func set_plant_detail(share: float) -> void:
 			# spread, as the whole-cell distances gave before); the batch is culled once its nearest could be gone.
 			var end: float = float(chunk.get_meta("reach"))*share+float(chunk.get_meta("cell"))
 			nature.fade(chunk, end-float(chunk.get_meta("margin", 10.0)), end)
+
+# Speed pass: the shadow-only trees reach 60 m past the preset's shadow distance (a tree further out only
+# reaches the shadow's faded edge, with a low sun), never beyond the 230 m they always had: Low and Medium draw
+# far fewer of them into the shadow map; High and Ultra are as before.
+func set_shadow_reach(reach: float) -> void:
+	for caster in caster_views:
+		caster.visibility_range_end = minf(reach+60.0, 230.0)
 
 func set_far_distance(d: float) -> void:
 	far_distance = d
@@ -4718,15 +4727,53 @@ func nearby_wood() -> Node3D:
 			return cache
 	return null
 
+# Speed pass: the trees by 8 m cell, so the lookups asked every tick (the climb prompt in the HUD and the hints,
+# which tree you stand in) look at a few trees instead of all 2,500 (about 1.7 and 1.1 ms a tick). Filled on
+# first use, and again if the list changes; refit_blocked_forks, the last step that moves seats, clears it.
+var perch_cells := {}        # cell -> the trees whose foot or trunk point is in it (nearby_tree)
+var perch_reach := {}        # cell -> the trees whose crown reach overlaps it (tree_perch_at)
+var perch_of_wood := {}      # collider -> the first tree it belongs to, or whose upper fork it belongs to
+var perch_cells_count := -1
+
+func index_perches() -> void:
+	if perch_cells_count == perches.size():
+		return
+	perch_cells.clear()
+	perch_reach.clear()
+	perch_of_wood.clear()
+	for i in perches.size():
+		var site: TreePerch = perches[i]
+		for p in [site.base, site.trunk]:
+			var cell := Vector2i(floori(p.x/8.0), floori(p.z/8.0))
+			if not perch_cells.has(cell):
+				perch_cells[cell] = []
+			perch_cells[cell].append(i)
+		for x in range(floori((site.trunk.x-site.reach)/8.0), floori((site.trunk.x+site.reach)/8.0)+1):
+			for z in range(floori((site.trunk.z-site.reach)/8.0), floori((site.trunk.z+site.reach)/8.0)+1):
+				if not perch_reach.has(Vector2i(x, z)):
+					perch_reach[Vector2i(x, z)] = []
+				perch_reach[Vector2i(x, z)].append(i)
+		for fork: TreePerch in [site, site.higher]:
+			if fork != null:
+				for rid in fork.wood:
+					if not perch_of_wood.has(rid):
+						perch_of_wood[rid] = i
+	perch_cells_count = perches.size()
+
 func nearby_tree() -> TreePerch:
-	var closest: TreePerch
+	index_perches()
+	var closest := -1
 	var best := 3.6
-	for site in perches:
-		var distance := minf(player.position.distance_to(site.base),player.position.distance_to(site.trunk))
-		if distance < best:
-			closest = site
-			best = distance
-	return closest
+	var here := Vector2i(floori(player.position.x/8.0), floori(player.position.z/8.0))
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			for i in perch_cells.get(here+Vector2i(dx, dz), []):
+				var site: TreePerch = perches[i]
+				var distance := minf(player.position.distance_to(site.base),player.position.distance_to(site.trunk))
+				if distance < best or (distance == best and i < closest):  # a tie goes to the first tree, as before
+					closest = i
+					best = distance
+	return perches[closest] if closest >= 0 else null
 
 func set_door_closed(closed: bool) -> void:
 	door.visible = closed
@@ -4844,6 +4891,7 @@ func refit_blocked_forks() -> void:
 				if seat_free.call(site):
 					break
 		root.higher.base = root.base
+	perch_cells_count = -1  # seats moved: index the trees again
 
 # The tree's lowest fork (forks only link upward, so RefCounted perches never form a cycle).
 func lower_of(site: TreePerch) -> TreePerch:
@@ -4876,14 +4924,16 @@ func tree_perch_at(pos: Vector3) -> TreePerch:
 			if hit.get_normal().y>.55 and hit.get_collider() is StaticBody3D and hit.get_collider().has_meta("climbable"):
 				support=hit.get_collider_rid()
 				break
-	for root in perches:
-		if support.is_valid() and (support in root.wood or (root.higher!=null and support in root.higher.wood)):
-			best=root
-			break
-		var d := Vector2(pos.x-root.trunk.x,pos.z-root.trunk.z).length()
-		if d < root.reach and d < best_distance:
-			best = root
-			best_distance = d
+	index_perches()
+	if support.is_valid() and perch_of_wood.has(support):
+		best = perches[perch_of_wood[support]]
+	else:
+		for i in perch_reach.get(Vector2i(floori(pos.x/8.0), floori(pos.z/8.0)), []):
+			var root: TreePerch = perches[i]
+			var d := Vector2(pos.x-root.trunk.x,pos.z-root.trunk.z).length()
+			if d < root.reach and d < best_distance:
+				best = root
+				best_distance = d
 	if best != null and best.higher != null and absf(pos.y-best.higher.seat.y) < absf(pos.y-best.seat.y):
 		return best.higher
 	return best
@@ -5588,6 +5638,9 @@ func refresh_local() -> void:
 	me.light = light.visible and mood.torch_out <= 0.0  # a dead flashlight gives nobody away
 	me.spores = spore_time > 0.0
 	me.wading = wading
+	me.swimming = water.swimming
+	me.rafting = floaters.rafting and floaters.raft != null
+	me.raft_yaw = floaters.raft.rotation.y if me.rafting else 0.0
 	me.climbing = not climb_path.is_empty()
 	me.climb_end_y = climb_path[climb_path.size()-1].y if me.climbing else player.position.y
 	me.perch = perch
@@ -5824,15 +5877,15 @@ func update_hud() -> void:
 		limit = FIRST_DAWN
 	if story != null:
 		phase = "DAY %d  %s" % [story.day, phase]
-	hud.text = "%s  %ds     WOOD %d     DECOYS %d     STAMINA %d     NERVE %d\n%s" % [phase,ceili((limit-time)/EXPEDITION_PACE),wood,decoys,roundi(stamina),roundi(nerve*100.0),objective]
+	var text := "%s  %ds     WOOD %d     DECOYS %d     STAMINA %d     NERVE %d\n%s" % [phase,ceili((limit-time)/EXPEDITION_PACE),wood,decoys,roundi(stamina),roundi(nerve*100.0),objective]
 	if prone:
-		hud.text += "\nLying flat (%s to get up)" % Prefs.key_name("prone")
+		text += "\nLying flat (%s to get up)" % Prefs.key_name("prone")
 	if story != null:
-		hud.text += story.hud_lines()
+		text += story.hud_lines()
 	if water.swimming:
-		hud.text += "\nSwimming: WASD where you look   Space up   C down   Shift fast stroke"
+		text += "\nSwimming: WASD where you look   Space up   C down   Shift fast stroke"
 	if floaters.rafting:
-		hud.text += "\nOn the raft: W/S paddle where you look   A/D turn   E step off"
+		text += "\nOn the raft: W/S paddle where you look   A/D turn   E step off"
 	if coop != null:
 		var crew: Array = []
 		for s in survivors:
@@ -5840,33 +5893,35 @@ func update_hud() -> void:
 				var state := "aboard" if s.escaped else ("DOWN" if s.down else ("gone" if s.away else "%d m" % roundi(s.position.distance_to(player.position))))
 				crew.append("%s %s" % [s.name, state])
 		if not crew.is_empty():
-			hud.text += "\nCREW  " + "   ".join(crew)
+			text += "\nCREW  " + "   ".join(crew)
 		if me.down:
-			hud.text += "\nYou're down. Stay still: a teammate can help you up."
+			text += "\nYou're down. Stay still: a teammate can help you up."
 		if coop.revive_target != null:
-			hud.text += "\nHelping %s up... %d%%" % [coop.revive_target.name, roundi(coop.revive_time/coop.REVIVE_TIME*100.0)]
+			text += "\nHelping %s up... %d%%" % [coop.revive_target.name, roundi(coop.revive_time/coop.REVIVE_TIME*100.0)]
 	if test_invisible:
-		hud.text += "\nINVISIBLE (TEST)  F9 to turn off"
+		text += "\nINVISIBLE (TEST)  F9 to turn off"
 	if spore_time > 0.0:
-		hud.text += "\nSpores on you %ds: wade into water to wash them off" % ceili(spore_time)
+		text += "\nSpores on you %ds: wade into water to wash them off" % ceili(spore_time)
 	if snare_time > 0.0:
-		hud.text += "\nRoots are holding your legs"
+		text += "\nRoots are holding your legs"
 	if detection > 0.03 and not chase:
-		hud.text += "\nCreature awareness %d%%" % roundi(detection*100)
+		text += "\nCreature awareness %d%%" % roundi(detection*100)
 	if crouched and perch == null and foliage_hidden() and not light.visible:
-		hud.text += "\nConcealed in foliage"
+		text += "\nConcealed in foliage"
 	if crouched and perch_leafy() and not light.visible and climb_path.is_empty():
-		hud.text += "\nHidden in the leaves"
+		text += "\nHidden in the leaves"
+	hud.text = text  # once a tick: the label lays its text out again only when it changed
 	var actions := {"wood":"Collect wood","climb":"Climb tree","descend":"Climb down","place_screen":"Place screen   •   T Rotate   •   B Cancel","build_door":"Build cave door","open_door":"Open cave door","close_door":"Close cave door","revive":"Help them up (hold)"}
 	var key := action()
 	var label: String = str(actions[key]) if actions.has(key) else (floaters.label(key) if floaters.label(key) != "" else (story.label(key) if story != null else key))
-	prompt.text = "+" if key.is_empty() else "+\n%s  %s" % [Prefs.key_name("use"), label]
+	var aim := "+" if key.is_empty() else "+\n%s  %s" % [Prefs.key_name("use"), label]
 	if platform_spot() != null:
-		prompt.text += "\n%s  Build platform (2 planks)" % Prefs.key_name("platform")
+		aim += "\n%s  Build platform (2 planks)" % Prefs.key_name("platform")
 	if perch != null and perch.higher != null and climb_path.is_empty() and not placing_screen and near_trunk():
-		prompt.text += "\n%s  Climb higher" % Prefs.key_name("climb")
+		aim += "\n%s  Climb higher" % Prefs.key_name("climb")
 	if perch != null and climb_path.is_empty() and not near_trunk():
-		prompt.text += "\nWalk back to the trunk to climb"
+		aim += "\nWalk back to the trunk to climb"
+	prompt.text = aim
 
 # Expedition island alert: creatures notice you up to 80% faster as it climbs (0 in the rescue).
 func alert_boost() -> float:
