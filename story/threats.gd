@@ -5,15 +5,15 @@ extends RefCounted
 #                 floor that climbs each day (more on a blood moon). It sharpens every creature's senses
 #                 (population.noticing via island.alert_boost) and above 0.6 sends Hollow hunters after you.
 #                 The lit lamp holds it at 1.
-#   Siege         Lit lamp + night: Hollows converge on the lighthouse door and batter it; planks reinforce it.
+#   Siege         Lit lamp + night: Hollows converge on the lighthouse door and hammer on it; planks reinforce it.
 #   Mire Stalker  Rivers and marshes at night. Stalks anyone wading, lunges after a short wind-up. Leave the
 #                 water and it gives up; it never comes near the fords.
 #   Canopy Glider Jungle canopy at night. Circles anyone up a tree and swoops; unless you hold on (crouched
 #                 at the trunk, or hidden in the leaves) it knocks you off, and the fall can injure or kill.
 #   The Lowlight  A towering drowned man with a light in his ribs. Wakes when the alert peaks or the lamp is lit.
 #                 Slow, relentless, hears movement and light from far; only hiding loses it, and a flare stuns it.
-# Everything here is built procedurally, except the Lowlight: his own model (creatures/build_lowlight.gd) on the
-# Hollow's skeleton, at three times the size.
+# The models and movements are in creatures/ (build_creatures.gd, animate_creatures.gd). The Lowlight's is his own
+# (build_lowlight.gd), on the Hollow's skeleton, at three times the size.
 
 var g   # island.gd
 var s   # story/expedition.gd
@@ -175,6 +175,10 @@ func update_hunters(delta: float) -> void:
 func door_outside() -> Vector3:
 	return s.lighthouse-s.sea_dir*3.4
 
+# Is the Lowlight close enough to beat on the door?
+func at_the_door() -> bool:
+	return not lowlight.is_empty() and lowlight.away <= 0.0 and flat_distance(lowlight.body.position, door_outside()) < 4.5 and s.door_closed and not s.door_broken
+
 func update_siege(delta: float) -> void:
 	if not (s.lit and night()):
 		return
@@ -214,9 +218,16 @@ func update_siege(delta: float) -> void:
 				c.heading = atan2(-dir.x, -dir.z)
 				c.body.rotation.y = c.heading
 				g.population.play(c, "walk")
-		if d < 2.8 and s.door_closed and not s.door_broken:
+		var hammering: bool = d < 2.8 and s.door_closed and not s.door_broken
+		if c.state == "batter" and not hammering:
+			c.state = "investigate"
+			c.target = door
+		if hammering:
 			batter += HOLLOW_BATTER*noise
 			c.timer = 0.0
+			if c.state in ["investigate", "search"]:
+				c.state = "batter"
+				c.target = s.lighthouse
 			bouts[c] = float(bouts.get(c, 0.0))+delta
 			if bouts[c] > HOLLOW_BOUT:  # it gives up and wanders off for good
 				spent[c] = true
@@ -224,7 +235,7 @@ func update_siege(delta: float) -> void:
 				c.home = s.ground(door-s.sea_dir*rng.randf_range(90.0, 140.0)+Vector3(rng.randf_range(-40, 40), 0, rng.randf_range(-40, 40)))
 	if siege_tick <= 0.0:
 		siege_tick = 1.0
-	if not lowlight.is_empty() and lowlight.away <= 0.0 and flat_distance(lowlight.body.position, door) < 4.5 and s.door_closed and not s.door_broken:
+	if at_the_door():
 		batter += LOWLIGHT_BATTER*noise
 		lowlight.bout += delta
 		if lowlight.bout > LOWLIGHT_BOUT:  # it stalks off for a while, then comes back
@@ -330,45 +341,35 @@ func build_stalkers() -> void:
 		stalkers.append(make_stalker(p))
 
 func make_stalker(home: Vector3) -> Dictionary:
-	var root := Node3D.new()
-	g.add_child(root)
-	root.position = Vector3(home.x, surface_at(home)-0.1, home.z)
-	var hide := StandardMaterial3D.new()
-	hide.albedo_color = Color("1d2620")
-	hide.roughness = 0.6
-	var segments: Array = []
-	for i in range(6):
-		var seg := MeshInstance3D.new()
-		var shape := SphereMesh.new()
-		shape.radius = 0.42-i*0.05
-		shape.height = 0.5-i*0.05
-		seg.mesh = shape
-		seg.material_override = hide
-		seg.scale = Vector3(1.0, 0.7, 1.6)
-		root.add_child(seg)
-		seg.position = Vector3(0, -0.1, i*0.62)
-		segments.append(seg)
-	var jaw := MeshInstance3D.new()
-	var snout := BoxMesh.new()
-	snout.size = Vector3(0.5, 0.18, 0.9)
-	jaw.mesh = snout
-	jaw.material_override = hide
-	root.add_child(jaw)
-	jaw.position = Vector3(0, -0.02, -0.75)
-	var eyes: Array = []
-	for x in [-0.17, 0.17]:
-		var eye := MeshInstance3D.new()
-		var ball := SphereMesh.new()
-		ball.radius = 0.06
-		ball.height = 0.12
-		eye.mesh = ball
-		eye.material_override = glow(Color("e8d35a"), 3.0)
-		root.add_child(eye)
-		eye.position = Vector3(x, 0.12, -0.45)
-		eyes.append(eye)
-	root.hide()
-	return {"body": root, "segments": segments, "eyes": eyes, "home": home, "state": "sleep", "timer": 0.0,
-		"heading": rng.randf()*TAU, "cooldown": 0.0, "anim": kill_anim(root), "phase": rng.randf()*TAU}
+	var made := animated("MireStalker")
+	var body: Node3D = made[0]
+	body.position = Vector3(home.x, surface_at(home)-0.1, home.z)
+	body.scale = Vector3.ONE*1.15
+	var st := {"body": body, "anim": made[1], "home": home, "state": "sleep", "timer": 0.0, "heading": rng.randf()*TAU, "cooldown": 0.0}
+	act(st, "swim")
+	st.anim.seek(rng.randf()*2.8)  # so that no two of them move together
+	appear(st, false)
+	return st
+
+# A creature's model and its movements, with its eyes shining.
+func animated(kind: String) -> Array:
+	var body: Node3D = load("res://creatures/%s.scn" % kind).instantiate()
+	g.add_child(body)
+	(body.get_node("Skeleton/Body").material_override as ShaderMaterial).set_shader_parameter("glow", 1.0)
+	var anim := AnimationPlayer.new()
+	body.add_child(anim)
+	anim.add_animation_library("", load("res://creatures/%s_anims.res" % kind))
+	g.voices.give(kind, body, anim)
+	return [body, anim]
+
+func act(who: Dictionary, clip: String) -> void:
+	if who.get("clip") != clip:
+		who.clip = clip
+		who.anim.play(clip, 0.25)
+
+func appear(who: Dictionary, there: bool) -> void:
+	who.body.visible = there
+	who.anim.active = there
 
 func player_in_water(f = null) -> bool:
 	if f == null:
@@ -390,7 +391,7 @@ func steer_stalker(st: Dictionary, goal: Vector3, speed: float, delta: float) ->
 		var next: Vector3 = body.position+step
 		if water_at(next) and not near_ford(next):
 			body.position = Vector3(next.x, surface_at(next)-0.1, next.z)
-			st.heading = rotate_toward(st.heading, atan2(step.x, step.z), 5.0*delta)
+			st.heading = rotate_toward(st.heading, atan2(-step.x, -step.z), 5.0*delta)
 			body.rotation.y = st.heading
 			return
 
@@ -411,15 +412,14 @@ func update_stalkers(delta: float) -> void:
 		if not night():
 			if st.state != "sleep":
 				st.state = "sleep"
-				body.hide()
+				appear(st, false)
 			continue
+		appear(st, d <= 260.0)
 		if d > 260.0:
-			body.hide()
 			continue
-		body.show()
-		st.phase += delta*(7.0 if st.state in ["stalk", "lunge"] else 2.5)
-		for i in range(st.segments.size()):
-			st.segments[i].position.x = sin(st.phase-i*0.8)*0.12*i
+		if st.anim.current_animation == "kill":  # it has someone (co-op: the others play on)
+			continue
+		act(st, {"stalk": "stalk", "lunge": "lunge"}.get(st.state, "swim"))
 		st.timer += delta
 		match st.state:
 			"sleep", "lurk":
@@ -448,6 +448,8 @@ func update_stalkers(delta: float) -> void:
 				if st.timer > 0.9:
 					if d < 2.9 and player_in_water(f) and not f.invisible:
 						g.catch_survivor(f, body, st.anim, "Mire Stalker")
+						var close: Vector3 = p+(body.position-p)*Vector3(1, 0, 1)*minf(1.2/maxf(d, 0.1), 1.0)
+						g.create_tween().tween_property(body, "position", Vector3(close.x, body.position.y, close.z), 0.4)
 						if g.coop == null:
 							return
 					st.state = "lurk"
@@ -464,38 +466,13 @@ func stalking() -> bool:
 # ---- Canopy Gliders -----------------------------------------------------------------------------
 
 func make_glider(at: Vector3) -> Dictionary:
-	var root := Node3D.new()
-	g.add_child(root)
-	root.position = at
-	var skin := StandardMaterial3D.new()
-	skin.albedo_color = Color("2a2a33")
-	var body := MeshInstance3D.new()
-	var torso := CapsuleMesh.new()
-	torso.radius = 0.12
-	torso.height = 0.6
-	body.mesh = torso
-	body.material_override = skin
-	body.rotation.x = PI*0.5
-	root.add_child(body)
-	var wings: Array = []
-	for side_sign in [-1.0, 1.0]:
-		var pivot := Node3D.new()
-		root.add_child(pivot)
-		var wing := MeshInstance3D.new()
-		var membrane := BoxMesh.new()
-		membrane.size = Vector3(0.75, 0.02, 0.45)
-		wing.mesh = membrane
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color("3c3448")
-		mat.emission_enabled = true
-		mat.emission = Color("5b3f8f")
-		mat.emission_energy_multiplier = 0.6
-		wing.material_override = mat
-		pivot.add_child(wing)
-		wing.position.x = side_sign*0.4
-		wings.append([pivot, side_sign])
-	return {"body": root, "wings": wings, "angle": rng.randf()*TAU, "radius": rng.randf_range(4.5, 7.5),
-		"height": rng.randf_range(2.5, 5.0), "state": "circle", "timer": 0.0, "flap": rng.randf()*TAU}
+	var made := animated("CanopyGlider")
+	var gl := {"body": made[0], "anim": made[1], "angle": rng.randf()*TAU, "radius": rng.randf_range(4.5, 7.5),
+		"height": rng.randf_range(2.5, 5.0), "state": "circle", "timer": 0.0}
+	gl.body.position = at
+	act(gl, "circle")
+	gl.anim.seek(rng.randf()*2.4)
+	return gl
 
 var glider_target = null           # the survivor the gliders circle
 
@@ -534,11 +511,10 @@ func update_gliders(delta: float) -> void:
 	for i in range(gliders.size()-1, -1, -1):
 		var gl: Dictionary = gliders[i]
 		var root: Node3D = gl.body
-		gl.flap += delta*(14.0 if gl.state == "swoop" else 8.0)
-		for w in gl.wings:
-			w[0].rotation.z = w[1]*sin(gl.flap)*0.7
+		var before := root.position
 		gl.timer += delta
 		if leaving:
+			act(gl, "leave")
 			root.position += Vector3.UP*6.0*delta
 			if gl.timer > 6.0:
 				root.queue_free()
@@ -560,9 +536,11 @@ func update_gliders(delta: float) -> void:
 					gl.timer = 0.0
 				elif gl.timer > 3.0:
 					gl.state = "circle"
-		var heading: Vector3 = (p-root.position)*Vector3(1, 0, 1)
-		if heading.length() > 0.1:
-			root.rotation.y = atan2(heading.x, heading.z)
+		act(gl, gl.state)
+		# It looks where it flies, so while it circles you are always on its right, where its head is turned.
+		var way: Vector3 = (root.position-before)*Vector3(1, 0, 1)
+		if way.length() > 0.2*delta:
+			root.rotation.y = lerp_angle(root.rotation.y, atan2(-way.x, -way.z), minf(delta*8.0, 1.0))
 	if leaving and gliders.is_empty():
 		glider_cooldown = 30.0
 
@@ -618,6 +596,7 @@ func spawn_lowlight(center: Vector3) -> void:
 		var anim := AnimationPlayer.new()
 		body.add_child(anim)
 		anim.add_animation_library("", preload("res://creatures/Lowlight_anims.res"))
+		g.voices.give("Lowlight", body, anim)
 		anim.play("walk")
 		anim.speed_scale = 0.5
 		lowlight = {"body": body, "anim": anim, "target": center, "state": "hunt", "timer": 0.0, "stun": 0.0,
@@ -702,7 +681,11 @@ func update_lowlight(delta: float) -> void:
 			lowlight.anim.play(clip, 0.4)
 			lowlight.anim.speed_scale = 0.5   # after a catch it would still be at full speed
 	else:
-		lowlight.anim.play("scan", 0.4)
+		var hammering: bool = at_the_door()
+		lowlight.anim.play("break_door" if hammering else "scan", 0.4)
+		if hammering:
+			lowlight.heading = rotate_toward(lowlight.heading, atan2(-s.sea_dir.x, -s.sea_dir.z), 2.0*delta)
+			body.rotation.y = lowlight.heading
 		if lowlight.timer > 8.0:
 			lowlight.timer = 0.0
 			lowlight.target = p if d < 80.0 else body.position+Vector3(rng.randf_range(-60, 60), 0, rng.randf_range(-60, 60))

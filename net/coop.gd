@@ -193,7 +193,9 @@ func make_avatar(s) -> Node3D:
 	lamp.spot_range = 30
 	lamp.spot_angle = 30
 	lamp.light_energy = g.TORCH_LIGHT
-	lamp.light_color = Color("ffddae")
+	lamp.spot_attenuation = g.TORCH_FALL
+	lamp.light_color = g.light.light_color
+	lamp.light_volumetric_fog_energy = g.light.light_volumetric_fog_energy
 	lamp.light_projector = g.light.light_projector
 	lamp.hide()
 	g.lamps.add(lamp)
@@ -336,14 +338,11 @@ func _process(delta: float) -> void:
 				var body: Node3D = g.story.sleepers[i].body
 				body.position = body.position.lerp(sleeper_goal[i][0], k)
 				body.rotation.y = lerp_angle(body.rotation.y, sleeper_goal[i][1], k)
-			for gl in glider_puppets:
-				gl.flap += delta * 9.0
-				for w in gl.wings:
-					w[0].rotation.z = w[1] * sin(gl.flap) * 0.7
 
 # Animation clips by number, so snapshots stay inside one network packet.
 const CLIPS := ["", "idle", "walk", "run", "scan", "listen", "pounce", "howl", "climb", "break_door", "kill", "dormant", "wake",
-	"flinch", "spore_burst", "root_snare", "look_around", "sleep", "charge", "ram_warning", "ram", "stun", "swipe", "smash"]
+	"flinch", "spore_burst", "root_snare", "look_around", "sleep", "charge", "ram_warning", "ram", "stun", "swipe", "smash",
+	"swim", "stalk", "lunge", "circle", "swoop", "leave"]
 const KINDS := ["Hollow", "Veilcap", "Thornback"]
 const STORY_RATE := 0.2
 var story_clock := 0.0
@@ -420,10 +419,10 @@ func story_snapshot() -> Array:
 		nest.append([sl.body.position, sl.body.rotation.y, clip_id(sl.anim.current_animation)])
 	var water: Array = []
 	for sk in st.threats.stalkers:
-		water.append([sk.body.visible, sk.body.position, sk.body.rotation.y, sk.state])
+		water.append([sk.body.visible, sk.body.position, sk.body.rotation.y, sk.state, clip_id(sk.anim.current_animation)])
 	var wings: Array = []
 	for gl in st.threats.gliders:
-		wings.append([gl.body.position, gl.body.rotation.y])
+		wings.append([gl.body.position, gl.body.rotation.y, clip_id(gl.clip)])
 	var giant: Array = []
 	if not st.threats.lowlight.is_empty():
 		giant = [st.threats.lowlight.body.position, st.threats.lowlight.body.rotation.y, clip_id(st.threats.lowlight.anim.current_animation)]
@@ -450,10 +449,12 @@ func apply_story_snapshot(data: Array) -> void:
 	var water: Array = data[4]
 	for i in mini(water.size(), st.threats.stalkers.size()):
 		var sk = st.threats.stalkers[i]
-		sk.body.visible = water[i][0]
+		st.threats.appear(sk, water[i][0])
 		sk.body.position = sk.body.position.lerp(water[i][1], 0.5)
 		sk.body.rotation.y = water[i][2]
 		sk.state = water[i][3]
+		if int(water[i][4]) > 0:
+			st.threats.act(sk, CLIPS[int(water[i][4])])
 	var wings: Array = data[5]
 	while glider_puppets.size() < wings.size():
 		glider_puppets.append(st.threats.make_glider(wings[glider_puppets.size()][0]))
@@ -462,6 +463,7 @@ func apply_story_snapshot(data: Array) -> void:
 	for i in wings.size():
 		glider_puppets[i].body.position = glider_puppets[i].body.position.lerp(wings[i][0], 0.6)
 		glider_puppets[i].body.rotation.y = wings[i][1]
+		st.threats.act(glider_puppets[i], CLIPS[int(wings[i][2])])
 	st.threats.gliders = glider_puppets
 	var giant: Array = data[6]
 	if giant.is_empty():

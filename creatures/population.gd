@@ -114,18 +114,7 @@ func scar(c: Creature, how: String) -> void:
 
 func add_scar(c: Creature) -> void:
 	c.scars += 1
-	var mark := MeshInstance3D.new()
-	var strip := BoxMesh.new()
-	strip.size = Vector3(0.05, 0.42, 0.05)
-	mark.mesh = strip
-	var pale := StandardMaterial3D.new()
-	pale.albedo_color = Color("d9c9b0")
-	pale.emission_enabled = true
-	pale.emission = Color("6b5a48")
-	mark.material_override = pale
-	c.body.add_child(mark)
-	mark.position = Vector3(-0.12 + 0.12 * c.scars, 1.35 + 0.08 * c.scars, 0.18)
-	mark.rotation.z = 0.5 - 0.35 * c.scars
+	(c.body.get_node("Skeleton/Body") as MeshInstance3D).set_instance_shader_parameter("scars", float(c.scars))
 
 # For the run report: what each creature learned.
 func memory_report() -> Array:
@@ -149,6 +138,7 @@ func add(kind: String, at: Vector3, night: int) -> Creature:
 	c.anim = AnimationPlayer.new()
 	c.body.add_child(c.anim)
 	c.anim.add_animation_library("", LIBRARIES[kind])
+	game.voices.give(kind, c.body, c.anim)
 	c.body.hide()
 	list.append(c)
 	c.personality = PERSONALITIES[absi(hash(Vector2i(list.size(), int(game.world_seed) % 100000))) % PERSONALITIES.size()]
@@ -528,6 +518,12 @@ func update_hollow(c: Creature, delta: float, chasers: int) -> void:
 				c.state = "chase"
 			elif (player_hidden() and c.timer > 12.0) or c.timer > 30.0:
 				end_chase(c, "patrol")
+		"batter":
+			# Fists and forehead on the lighthouse door (story/threats.gd sends it there and calls it off).
+			play(c, "break_door")
+			face(c, c.target, 4.0, delta)
+			if c.detection >= 1.0 and can_chase(chasers):
+				c.state = "chase"
 		"investigate", "search":
 			if c.state == "investigate" and c.body.position.distance_to(c.target) > 1.2:
 				play(c, "walk")
@@ -599,7 +595,7 @@ func update_veilcap(c: Creature, delta: float, chasers: int) -> void:
 				c.timer = 0.0
 			elif fmod(c.timer, 22.0) > 16.0:
 				var goal := c.home + Vector3(cos(c.patrol + c.timer * 0.1), 0, sin(c.patrol + c.timer * 0.1)) * 5.0
-				play(c, "walk" if move(c, goal, 0.8, delta) else "idle", 0.4)
+				play(c, "walk" if move(c, goal, 0.8, delta) else "idle", 0.4, 0.62)  # her walk covers 1.3 m a second
 			else:
 				play(c, "idle", 0.4)
 		"hunt":

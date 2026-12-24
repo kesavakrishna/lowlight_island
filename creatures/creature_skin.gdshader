@@ -10,14 +10,14 @@ uniform float glow_floor = 0.0;  // glowing parts keep this much light by day
 uniform float glow_energy = 2.5;
 instance uniform float scars = 0.0;  // burns and claw marks from fights with the players, 0 to 3
 
-varying vec3 rest;
+varying vec2 rest;  // where this point is on the resting body, in metres: the model keeps it in its second UV
 
 void vertex() {
-	rest = VERTEX;
+	rest = UV2;
 }
 
 // Pale raked lines across the back and ribs, one more bundle for each scar.
-float scar_lines(vec3 p) {
+float scar_lines(vec2 p) {
 	float marks = 0.0;
 	for (int i = 0; i < 3; i++) {
 		if (float(i) >= scars) break;
