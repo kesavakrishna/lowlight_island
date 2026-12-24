@@ -127,9 +127,30 @@ func check() -> void:
 	report(float(w.forest_day)+float(w.open_day) > 0.5 and float(w.night)+float(w.night_open) < 0.1, "midday: the day beds play, not the night ones (day %.2f, night %.2f)" % [float(w.forest_day)+float(w.open_day), float(w.night)+float(w.night_open)])
 	game.time = 200.0
 	game.update_light()
+	game.creature.position = start+Vector3(300, 0, 0)  # out of the way: the insects go quiet near it
 	await steps(game, 0.6)
 	w = s.ambience_weights()
 	report(float(w.night)+float(w.night_open) > 0.5 and float(w.forest_day)+float(w.open_day) < 0.1, "night: crickets and the night forest (night %.2f)" % [float(w.night)+float(w.night_open)])
+	game.creature.position = start+Vector3(5, 0, 0)
+	game.creature.show()
+	w = s.ambience_weights()
+	report(float(w.night)+float(w.night_open) < 0.3, "the insects fall silent when something hunts nearby (night %.2f)" % [float(w.night)+float(w.night_open)])
+
+	# The creatures' voices.
+	var lost: Array[String] = []
+	for kind in game.voices.HEARD:
+		var moves: AnimationLibrary = load("res://creatures/%s_anims.res" % kind)
+		for clip in game.voices.HEARD[kind]:
+			if not moves.has_animation(clip):
+				lost.append("%s/%s" % [kind, clip])
+			for sound in game.voices.HEARD[kind][clip]:
+				if s.sound_set("creatures/"+sound[0]).streams_count == 0:
+					lost.append(sound[0])
+	report(lost.is_empty(), "every movement that is heard exists, and so does its sound (missing: %s)" % [lost])
+	game.creature_anim.play("run")
+	for i in range(60):
+		await process_frame
+	report(game.voices.speakers.any(func(x: Array) -> bool: return x[1] != null), "a Hollow running past is heard")
 	game.water.set_process(false)  # it would set underwater from the camera every frame
 	game.water.underwater = true
 	for i in range(60):

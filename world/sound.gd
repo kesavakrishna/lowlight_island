@@ -419,13 +419,15 @@ func ambience_weights() -> Dictionary:
 	var wind := clampf(0.3+0.5*height+0.6*storm+0.25*(gust-0.5), 0.0, 1.0)
 	var inside := clampf(indoor, 0.0, 1.0)
 	var out := 1.0-inside*0.85
+	# The insects and frogs fall silent when something that hunts is near: often the first warning you get.
+	var calm: float = 1.0-0.9*smoothstep(0.0, 0.45, g.lamps.danger_at(p, 36.0))
 	var w := {
 		"forest_day": forest*day*(1.0-0.6*storm),
 		"open_day": open*day*(1.0-0.6*storm),
-		"night": forest*night*(1.0-0.4*storm),
-		"night_open": open*night*(1.0-0.4*storm),
-		"marsh_night": marsh*night*(1.0-0.5*storm),
-		"cicadas": clampf(day*night*4.0, 0.0, 1.0)*(0.4+0.6*forest)*(1.0-storm),
+		"night": forest*night*(1.0-0.4*storm)*calm,
+		"night_open": open*night*(1.0-0.4*storm)*calm,
+		"marsh_night": marsh*night*(1.0-0.5*storm)*calm,
+		"cicadas": clampf(day*night*4.0, 0.0, 1.0)*(0.4+0.6*forest)*(1.0-storm)*calm,
 		"wind_leaves": forest*wind,
 		"wind_open": open*(0.5+0.5*wind),
 		"wind_strong": maxf(height, storm)*wind,
