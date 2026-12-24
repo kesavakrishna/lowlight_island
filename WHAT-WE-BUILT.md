@@ -155,7 +155,7 @@ Run everything with `world/run_checks.ps1`. `world/capture_expedition.gd` saves 
 * **Rough edges:**
   * From the crash, the forest hides the lighthouse's opening flashes.
   * Grass grows on the mine floor and through the sinkhole.
-  * Thunder is silent: only creature howls make sound, by the original design.
+  * Thunder is silent: only creature howls and the Lowlight's footsteps and breathing make sound, by design.
   * The Stalker and Gliders are simple shapes.
   * Speed hasn't been measured on a GTX 1650.
 

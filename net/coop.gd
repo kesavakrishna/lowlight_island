@@ -475,7 +475,7 @@ func apply_story_snapshot(data: Array) -> void:
 			var anim := AnimationPlayer.new()
 			body.add_child(anim)
 			anim.add_animation_library("", preload("res://creatures/Lowlight_anims.res"))
-			st.threats.lowlight = {"body": body, "anim": anim}
+			st.threats.lowlight = {"body": body, "anim": anim, "foot": ""}
 		var lb: Node3D = st.threats.lowlight.body
 		lb.position = lb.position.lerp(giant[0], 0.5)
 		lb.rotation.y = giant[1]
@@ -483,9 +483,7 @@ func apply_story_snapshot(data: Array) -> void:
 		var lanim: AnimationPlayer = st.threats.lowlight.anim
 		if lclip != "" and lanim.current_animation != lclip and lanim.has_animation(lclip):
 			lanim.play(lclip, 0.3)
-		var d: float = lb.position.distance_to(g.player.position)
-		if d < 45.0:
-			g.shake = maxf(g.shake, 0.2 * (1.0 - d / 45.0))
+			lanim.speed_scale = 1.0 if lclip == "kill" else 0.5   # as on the host
 
 @rpc("authority", "unreliable_ordered")
 func _rpc_snap(data: Array) -> void:

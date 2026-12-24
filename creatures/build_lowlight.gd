@@ -1,6 +1,7 @@
 extends SceneTree
 # Turns creatures/lowlight/Lowlight.glb into the boss that the game loads.
 #   creatures/Lowlight.scn        laid out like the other creatures (Skeleton > Body), with the ember's light in his ribs
+#                                 and speakers for his breathing and footsteps, which story/threats.gd plays
 #   creatures/Lowlight_anims.res  the Hollow's clips, plus the two halves of his face, which the Hollow doesn't have
 # Run it again after changing his model or the Hollow's clips, once Godot has imported the change:
 #   engine/Godot.exe --headless --path . --script creatures/build_lowlight.gd
@@ -33,6 +34,9 @@ func _initialize() -> void:
 	light.light_energy = 2.4
 	light.omni_range = 16.0
 	light.omni_attenuation = 1.4
+	adopt(speaker("breath", 6.0, 32.0), chest, boss, "Breath")
+	adopt(speaker("step_left", 8.0, 70.0), boss, boss, "StepLeft")
+	adopt(speaker("step_right", 8.0, 70.0), boss, boss, "StepRight")
 
 	var scene := PackedScene.new()
 	scene.pack(boss)
@@ -52,6 +56,24 @@ func adopt(node: Node3D, parent: Node, scene_root: Node, node_name: String) -> v
 	node.transform = Transform3D.IDENTITY
 	parent.add_child(node)
 	node.owner = scene_root
+
+# Plays the takes in audio/lowlight/<folder> in a random order, so that no two in a row sound the same.
+# It is at full volume within `near` metres and silent beyond `far`, and gets duller with distance.
+func speaker(folder: String, near: float, far: float) -> AudioStreamPlayer3D:
+	var takes := AudioStreamRandomizer.new()
+	takes.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
+	takes.random_pitch = 1.08
+	takes.random_volume_offset_db = 2.0
+	var path := "res://audio/lowlight/" + folder
+	for file in ResourceLoader.list_directory(path):
+		takes.add_stream(-1, load(path + "/" + file))
+	var player := AudioStreamPlayer3D.new()
+	player.stream = takes
+	player.pitch_scale = 0.85      # deeper than a man's, since he is over three times as tall
+	player.unit_size = near
+	player.max_distance = far
+	player.attenuation_filter_cutoff_hz = 1500.0
+	return player
 
 # His face opens wherever the Hollow drops its jaw. The rest of the time the two halves slowly breathe.
 func face_clips() -> AnimationLibrary:

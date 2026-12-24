@@ -276,6 +276,7 @@ func check() -> void:
 	var awake: bool = not s.threats.lowlight.is_empty()
 	s.flares = 1
 	var body: Node3D = s.threats.lowlight.body if awake else null
+	report(awake and body.get_node("Skeleton/Chest/Breath").playing and body.get_node(s.threats.lowlight.foot).playing, "the Lowlight can be heard breathing and walking")
 	if awake:
 		body.position = game.player.position+Vector3(12, 0, 0)
 		s.threats.use_flare()

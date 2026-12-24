@@ -614,10 +614,29 @@ func spawn_lowlight(center: Vector3) -> void:
 		anim.play("walk")
 		anim.speed_scale = 0.5
 		lowlight = {"body": body, "anim": anim, "target": center, "state": "hunt", "timer": 0.0, "stun": 0.0,
-			"howl": 6.0, "step": 0.0, "heading": 0.0, "bout": 0.0, "away": 0.0}
+			"howl": 6.0, "foot": "", "heading": 0.0, "bout": 0.0, "away": 0.0}
 		lowlight_day = s.day
 		g.say_all("The ground shudders. Something enormous has woken.", 4.0)
 		return
+
+# What you notice of him nearby: his breathing, and the thud and shake each time a foot lands.
+# Every player's game does this for itself, around its own player.
+func lowlight_presence() -> void:
+	var body: Node3D = lowlight.body
+	var breath: AudioStreamPlayer3D = body.get_node("Skeleton/Chest/Breath")
+	if not breath.playing:
+		breath.play()
+	if lowlight.anim.current_animation != "walk":
+		return
+	# In the 0.95 s walk clip, his right foot lands at 0.31 s and his left half a clip later.
+	var foot := "StepRight" if wrapf(lowlight.anim.current_animation_position-0.31, 0.0, 0.95) < 0.475 else "StepLeft"
+	if foot == lowlight.foot:
+		return
+	lowlight.foot = foot
+	body.get_node(foot).play()
+	var d := flat_distance(body.position, g.player.position)
+	if d < 45.0:
+		g.shake = maxf(g.shake, 0.35*(1.0-d/45.0))
 
 func update_lowlight(delta: float) -> void:
 	g.refresh_local()
@@ -642,10 +661,6 @@ func update_lowlight(delta: float) -> void:
 	if lowlight.howl <= 0.0:
 		lowlight.howl = 30.0
 		g.creature_howl(body.position, true)
-	lowlight.step -= delta
-	if lowlight.step <= 0.0 and d < 45.0:
-		lowlight.step = 1.2
-		g.shake = maxf(g.shake, 0.35*(1.0-d/45.0))
 	if lowlight.stun > 0.0:
 		lowlight.stun -= delta
 		lowlight.anim.play("scan")
@@ -673,6 +688,7 @@ func update_lowlight(delta: float) -> void:
 				break
 		if lowlight.anim.current_animation != "walk":
 			lowlight.anim.play("walk", 0.4)
+			lowlight.anim.speed_scale = 0.5   # after a catch it would still be at full speed
 	else:
 		lowlight.anim.play("scan", 0.4)
 		if lowlight.timer > 8.0:
@@ -696,8 +712,10 @@ func step(delta: float, speed: float) -> void:
 	update_lowlight(delta)
 	local_step(delta)
 
-# Every game: flare lights burn down (a co-op client runs only this; the host runs the rest).
+# Every game: the Lowlight's sounds, and flare lights burning down (a co-op client runs only this; the host runs the rest).
 func local_step(delta: float) -> void:
+	if not lowlight.is_empty():
+		lowlight_presence()
 	for i in range(flares_live.size()-1, -1, -1):
 		flares_live[i][1] -= delta
 		var light: OmniLight3D = flares_live[i][0]
