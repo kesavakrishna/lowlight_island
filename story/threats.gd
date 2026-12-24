@@ -32,7 +32,7 @@ var bouts := {}                      # siege Hollow -> seconds spent at the door
 var knock_warn := 0.0
 const SIEGE_WAVE_CAP := 6
 const HOLLOW_BATTER := 1.0           # door points per second, quiet (x NOISE_MULT when you are not)
-const LOWLIGHT_BATTER := 3.0
+const LOWLIGHT_BATTER := 2.0
 const NOISE_MULT := 4.0
 const HOLLOW_BOUT := 20.0
 const LOWLIGHT_BOUT := 25.0
@@ -589,12 +589,27 @@ func glider_hit() -> void:
 
 # ---- the Lowlight -------------------------------------------------------------------------------
 
+# How far you can walk from `center` in one direction before the water is up to your knees. The lighthouse usually
+# has a small island of its own, so on the night of the lamp the drowned keeper starts at its shore, as if he
+# had walked up out of the sea.
+func dry_reach(center: Vector3, way: Vector3) -> float:
+	var far := 0.0
+	while far < 140.0 and g.water.depth_at(center+way*(far+2.0)) < 0.5:
+		far += 2.0
+	return far
+
 func spawn_lowlight(center: Vector3) -> void:
 	for attempt in range(60):
 		var a := rng.randf()*TAU
-		var p := center+Vector3(cos(a), 0, sin(a))*rng.randf_range(110.0, 140.0)
+		var way := Vector3(cos(a), 0, sin(a))
+		var far := rng.randf_range(110.0, 140.0)
+		if s.lit:
+			far = minf(far, dry_reach(center, way))
+			if far < 50.0:
+				continue
+		var p := center+way*far
 		p.y = g.ground_surface_height(p)
-		if g.coast_depth(p) < 10.0 or g.swamp_weight(p) > 0.3 or p.y < -0.2:
+		if not s.lit and (g.coast_depth(p) < 10.0 or g.swamp_weight(p) > 0.3 or p.y < -0.2):
 			continue
 		var body: Node3D = preload("res://creatures/Lowlight.scn").instantiate()
 		g.add_child(body)
@@ -659,16 +674,18 @@ func update_lowlight(delta: float) -> void:
 		return
 	var hidden: bool = (f.crouched and not f.light and (f.foliage or f.leafy)) or f.invisible
 	var moving: bool = f.speed > 0.6
-	if not hidden and d < 170.0 and (f.light or moving or d < 25.0):
-		lowlight.target = p
 	lowlight.away = maxf(lowlight.away-delta, 0.0)
-	if s.lit and s.inside_lighthouse(p) and s.door_closed and not s.door_broken and lowlight.away <= 0.0:
-		lowlight.target = door_outside()
+	if s.lit and s.inside_lighthouse(p) and s.door_closed and not s.door_broken:
+		if lowlight.away <= 0.0:
+			lowlight.target = door_outside()
+	elif not hidden and d < 170.0 and (f.light or moving or d < 25.0):
+		lowlight.target = p
 	var goal: Vector3 = lowlight.target
 	var dir := Vector3(goal.x-body.position.x, 0, goal.z-body.position.z)
 	if dir.length() > 1.5:
 		dir = dir.normalized()
 		var chest := body.position+Vector3.UP*2.5
+		var clip := "scan"  # if every way is blocked he stands and looks around
 		for degrees in [0.0, 35.0, -35.0, 70.0, -70.0]:
 			var steer := dir.rotated(Vector3.UP, deg_to_rad(degrees))
 			if not g.blocked(chest, chest+steer*2.0):
@@ -679,9 +696,10 @@ func update_lowlight(delta: float) -> void:
 				body.position = next
 				lowlight.heading = rotate_toward(lowlight.heading, atan2(-steer.x, -steer.z), 2.0*delta)
 				body.rotation.y = lowlight.heading
+				clip = "walk"
 				break
-		if lowlight.anim.current_animation != "walk":
-			lowlight.anim.play("walk", 0.4)
+		if lowlight.anim.current_animation != clip:
+			lowlight.anim.play(clip, 0.4)
 			lowlight.anim.speed_scale = 0.5   # after a catch it would still be at full speed
 	else:
 		lowlight.anim.play("scan", 0.4)
