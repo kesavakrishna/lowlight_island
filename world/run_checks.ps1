@@ -46,6 +46,7 @@ Run-Check "world/checks/test-sound.gd" $false
 Run-Check "world/checks/test-arms.gd" $false
 Run-Check "world/checks/test-stuck.gd" $false
 Run-Check "world/checks/test-coop-avatar.gd" $false
+Run-Check "world/checks/test-speed.gd" $false
 "done" | Add-Content $out
 if ($failed) { exit 1 }
 

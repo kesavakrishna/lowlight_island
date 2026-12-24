@@ -93,6 +93,7 @@ func apply() -> void:
 		RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, RenderingServer.SHADOW_QUALITY_SOFT_HIGH][p.soft])
 	g.sun.directional_shadow_max_distance = p.shadow_reach
 	g.moon.directional_shadow_max_distance = p.shadow_reach*0.9
+	g.set_shadow_reach(p.shadow_reach)  # speed pass: the shadow-only trees reach with it
 	# v9: four shadow cascades on High and Ultra, two on Medium and Low (about 5 fps in the forest); the
 	# volumetric light shafts at a resolution per preset.
 	g.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if p.get("splits", 2) == 4 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS

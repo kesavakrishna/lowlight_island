@@ -400,6 +400,7 @@ func update_stalkers(delta: float) -> void:
 	g.refresh_local()
 	var any_stalking := false
 	var warn_who = null
+	var wet := {}  # speed pass: each survivor in the water or not, asked once a step (the same for every stalker)
 	for st in stalkers:
 		var body: Node3D = st.body
 		st.cooldown = maxf(st.cooldown-delta, 0.0)
@@ -408,7 +409,6 @@ func update_stalkers(delta: float) -> void:
 			f = g.me
 		st.focus = f
 		var p: Vector3 = f.position
-		var in_water: bool = player_in_water(f) and f.active()
 		var d := flat_distance(body.position, p)
 		if not night():
 			if st.state != "sleep":
@@ -420,6 +420,9 @@ func update_stalkers(delta: float) -> void:
 			continue
 		if st.anim.current_animation == "kill":  # it has someone (co-op: the others play on)
 			continue
+		if not wet.has(f):
+			wet[f] = player_in_water(f)
+		var in_water: bool = wet[f] and f.active()
 		act(st, {"stalk": "stalk", "lunge": "lunge"}.get(st.state, "swim"))
 		st.timer += delta
 		match st.state:

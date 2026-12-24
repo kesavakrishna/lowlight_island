@@ -51,12 +51,19 @@ engine/Godot.exe --path . --windowed --resolution 1600x900 --script world/captur
 engine/Godot.exe --path . --windowed --resolution 1600x900 --script world/capture_scenery.gd -- <seed> [spots]  # scenic coverage, best/worst views day and night: world/review/scenery/<seed>/
 
 # Frame rate per quality preset (window, vsync off); target: Medium at 60 fps on a GTX 1650 (~110 on an RTX 2060)
+# (this one switches the game step off; profile_costs.gd "play" keeps it running, as in play)
 engine/Godot.exe --path . --resolution 1920x1080 --script world/profile_expedition.gd -- <seed> [preset] [views]
+
+# Speed pass tools (window; --audio-driver Dummy keeps them quiet): what each part of the island costs at a
+# view, by switching it off ("play": only the whole frame, with the game step; "split": drawing vs everything else)
+engine/Godot.exe --path . --audio-driver Dummy --resolution 1920x1080 --script world/profile_costs.gd -- <seed> Medium [play] [split] [views]
+# every per-frame script and the game step (step_world), timed call by call
+engine/Godot.exe --path . --audio-driver Dummy --resolution 1920x1080 --script world/profile_scripts.gd -- <seed>
 ```
 
 * A full island build takes about 40 s headless, so each check takes minutes. Use a long timeout, and run checks one at a time.
 * Windowed capture scripts often segfault on exit after saving their pictures. That is harmless.
-* Other important checks: `test-water-fit.gd -- <seed>` (drawn water hanging over dry ground; should stay near 1%), `test-stuck.gd`, `test-new-trees.gd`, `test-expedition-threats.gd` (full population), `creatures/test_creatures.gd`.
+* Other important checks: `test-water-fit.gd -- <seed>` (drawn water hanging over dry ground; should stay near 1%), `test-stuck.gd`, `test-new-trees.gd`, `test-expedition-threats.gd` (full population), `creatures/test_creatures.gd`, `test-speed.gd` (the speed pass's faster lookups give the old answers).
 * The older checks in `run_checks.ps1` stage one creature: they run with `LOWLIGHT_SOLO_CREATURE=1`.
 * Tests point `story/expedition.gd`'s static `save_path`/`lore_path` at test files so a real save in `user://` is never touched.
 * Settings (quality preset etc.) are saved in `%APPDATA%/Godot/app_userdata/Lowlight Island/settings.cfg`, and captures use them.
@@ -91,7 +98,7 @@ engine/Godot.exe --path . --resolution 1920x1080 --script world/profile_expediti
   * custom shaders end with `ALBEDO = pow(max(ALBEDO, vec3(0.0)), vec3(2.2))`;
   * flora `StandardMaterial3D`s get `vertex_color_is_srgb = true` (in island.gd after the flora materials are set up).
   * New materials in this style need the same conversion, or they come out pale.
-* **No preset uses MSAA.** Its edge samples fall outside leaf triangles, where those conversions gave invalid values that showed as green specks at night. FXAA instead.
+* **Anti-aliasing:** Low uses FXAA; Medium and High use 2× MSAA and Ultra 4× (`ui/settings.gd`, since 8 December 2026; the owner's speed step keeps 2× MSAA, V8-ART-PLAN.md). MSAA once caused green specks at night, where edge samples outside leaf triangles took invalid values through the conversions above. If the specks come back, look there first.
 * Environment: linear tone mapping, flat tinted ambient, and the old sky colours and haze (`update_light`). Cloud shadows are off (`cloud_light` = 0).
 * **`GLOOM` in `island.gd` (0.85) sets how grim the island looks** (Kesav, 23 December 2026: horror, not holiday). 0 is v9's sunny tropics with neon nights, 1 a grey, dying jungle. It moves the sky, haze and sun (`update_light`) and the night glow (`foxfire`). Through the shader global `gloom` it also moves the plants (`nature_palette`), the water, the glowing moss and the butterflies.
 * **Kesav's horror direction (24 December 2026): the feeling of Phasmophobia, never its assets.** Ordinary places where something went wrong, hardly any light but your own, and quiet warnings before anything happens (lamps falter, insects fall silent, doors creak). See "Horror look" in V8-ART-PLAN.md.

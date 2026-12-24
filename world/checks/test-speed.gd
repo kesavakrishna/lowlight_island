@@ -1,0 +1,101 @@
+extends SceneTree
+# Speed pass: the faster lookups give exactly the answers of the full scans they replaced.
+#   engine/Godot_console.exe --headless --fixed-fps 60 --path . --script world/checks/test-speed.gd
+var g
+var failures := 0
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func check(ok: bool, what: String) -> void:
+	print(("PASS " if ok else "FAIL ")+what)
+	if not ok:
+		failures += 1
+
+# The old nearby_tree: every tree, foot or trunk point within 3.6 m, the first one on a tie.
+func scan_nearby(p: Vector3):
+	var closest = null
+	var best := 3.6
+	for site in g.perches:
+		var distance := minf(p.distance_to(site.base), p.distance_to(site.trunk))
+		if distance < best:
+			closest = site
+			best = distance
+	return closest
+
+# The old tree_perch_at without a collider underfoot: the nearest trunk whose crown reaches you.
+func scan_standing(pos: Vector3):
+	var best = null
+	var best_distance := INF
+	for root in g.perches:
+		var d := Vector2(pos.x-root.trunk.x, pos.z-root.trunk.z).length()
+		if d < root.reach and d < best_distance:
+			best = root
+			best_distance = d
+	if best != null and best.higher != null and absf(pos.y-best.higher.seat.y) < absf(pos.y-best.seat.y):
+		return best.higher
+	return best
+
+func run() -> void:
+	g = load("res://island.tscn").instantiate()
+	g.world_seed = 1057
+	root.add_child(g)
+	await physics_frame
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var same := 0
+	var standing_same := 0
+	var found := 0
+	var tried := 0
+	g.player.position = Vector3(0, 500, 0)  # tree_perch_at only reads the collider underfoot at the player's own position
+	for site in g.perches:
+		for k in 3:
+			var p: Vector3 = (site.base if k < 2 else site.trunk)+Vector3(rng.randf_range(-6, 6), rng.randf_range(-2, 2), rng.randf_range(-6, 6))
+			var keep: Vector3 = g.player.position
+			g.player.position = p
+			var near = g.nearby_tree()
+			g.player.position = keep
+			tried += 1
+			if near == scan_nearby(p):
+				same += 1
+			if scan_nearby(p) != null:
+				found += 1
+			if g.tree_perch_at(p) == scan_standing(p):
+				standing_same += 1
+	check(same == tried and found > tried/4, "the climb prompt finds the same tree as the full scan: %d/%d (%d in reach)" % [same, tried, found])
+	check(standing_same == tried, "the tree you stand in is the same as the full scan's: %d/%d" % [standing_same, tried])
+	var owners_same := 0
+	var colliders := 0
+	for site in g.perches:
+		for fork in [site, site.higher]:
+			if fork == null:
+				continue
+			for rid in fork.wood:
+				colliders += 1
+				var first := -1
+				for i in g.perches.size():
+					var r = g.perches[i]
+					if rid in r.wood or (r.higher != null and rid in r.higher.wood):
+						first = i
+						break
+				if g.perch_of_wood.get(rid, -2) == first:
+					owners_same += 1
+	check(owners_same == colliders and colliders > 0, "each branch collider belongs to the same tree as before: %d/%d" % [owners_same, colliders])
+	var keep_preset: String = g.settings.preset
+	var reach_of := {}
+	for preset in ["Low", "Medium", "High", "Ultra"]:
+		g.settings.preset = preset
+		g.settings.apply()
+		reach_of[preset] = g.caster_views.map(func(c: Node) -> float: return c.visibility_range_end)
+	g.settings.preset = keep_preset
+	g.settings.apply()
+	var all_at := func(preset: String, d: float) -> bool: return reach_of[preset].all(func(r: float) -> bool: return is_equal_approx(r, d))
+	check(not g.caster_views.is_empty() and all_at.call("Low", 130.0) and all_at.call("Medium", 160.0) and all_at.call("High", 230.0) and all_at.call("Ultra", 230.0),
+		"the shadow-only trees reach 60 m past each preset's shadows, at most the 230 m they had (%d batches)" % g.caster_views.size())
+	var t := Time.get_ticks_usec()
+	for i in 500:
+		g.nearby_tree()
+		g.tree_perch_at(g.perches[i % g.perches.size()].seat)
+	print("both lookups: %.3f ms a tick (were about 2.8 ms)" % ((Time.get_ticks_usec()-t)/1000.0/500))
+	print("%d failures" % failures)
+	quit(1 if failures > 0 else 0)
