@@ -172,7 +172,7 @@ func lamp_post(x: float, z: float) -> void:
 	var foot := spot(free.x, 0, free.y)
 	foot.y = g.ground_surface_height(foot)
 	post(foot-Vector3.UP*0.3, 1.5).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # or it would stand in a black ring
-	lantern(free.x, foot.y+1.2-base.y, free.y, 2.2, 6.5)
+	lantern(free.x, foot.y+1.2-base.y, free.y, 1.5, 5.5)
 
 # A mark on a wall or floor (props/marks/). `facing` is the way the surface looks, `top` where the mark's top edge points.
 func mark(picture: String, at: Vector3, facing: Vector3, wide: float, top := Vector3.UP, strength := 0.9) -> void:

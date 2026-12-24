@@ -91,7 +91,7 @@ Kesav wants the island to feel like a horror game. This goes against some of the
 
 * **What shows a creature is the light behind it.** At night the even fill light is nearly gone (`1.0-GLOOM` in `update_light`), and mist takes its place: thick among trees, thin in the open so that it doesn't hide the sky. It catches the moon, the lamps and your beam. At `GLOOM` 0 the readable night comes back.
 * **Lamps** are strong enough to spill out of a doorway, and look dimmer from inside the room, as if your eyes had got used to it. Lantern posts (`dressing.lamp_post()`) light only their own patch of ground: a lamp in front of a creature puts it in plain view and spoils it.
-* **The flashlight** has a narrower beam that reaches further.
+* **The flashlight** has a narrower beam that reaches further, a little spill round your feet, and gets weaker the closer something is, which also keeps a pale face from being burnt white.
 * **Skin:** light sinks into the creatures and comes out red where they are thin (`creature_skin.gdshader`). Off on the Low preset.
 * **The island's mood** (`world/mood.gd`): during a hunt the lamps die one by one, mist and wind close in, doors slam and jam (`world/doors.gd`) and your flashlight cuts out. Rules in STORY.md. The alert number and the distance to the Lowlight are off the screen.
 * From Kesav's list of effects, already in the game before this: procedural patterns, normal and roughness maps, ambient occlusion, soft shadows, caustics, volumetric fog, bloom, and a film tone curve. Left out on purpose: a rim light (an outline makes creatures easier to see), planar reflections (they draw the island a second time), and ACES (it turned twice as much of the cabin picture pure black as AgX does).

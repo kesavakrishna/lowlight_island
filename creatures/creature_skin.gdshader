@@ -42,6 +42,6 @@ void fragment() {
 	// Light sinks into the skin, and where the body is thin (a wing, a hand, an ear) it comes out red on the other side.
 	SSS_STRENGTH = 0.45;
 	SSS_TRANSMITTANCE_COLOR = vec4(0.85, 0.22, 0.12, 1.0);
-	SSS_TRANSMITTANCE_DEPTH = 0.08;
+	SSS_TRANSMITTANCE_DEPTH = 0.2;
 	EMISSION = color * orm.b * max(glow, glow_floor) * glow_energy;
 }

@@ -230,8 +230,8 @@ var side := Vector3.BACK
 # in the water update (WATER-PLAN.md). Viewers such as the forest walk turn the story off.
 var story_enabled := true
 const EXPEDITION_PACE := 0.5         # the day-night cycle runs at half speed (about 7 minutes)
-const TORCH_LIGHT := 26.0            # yours and your teammates' flashlights: how bright, and how fast it fades with
-const TORCH_FALL := 0.4              # distance (slowly, so that a pale face up close isn't burnt white)
+const TORCH_LIGHT := 22.0            # yours and your teammates' flashlights: how bright, and how fast it fades with
+const TORCH_FALL := 0.3              # distance (slowly: it has to reach into the dark without burning what is close)
 # How grim the island looks (Kesav, 23 December 2026: horror, not holiday). 0 is v9's sunny tropics with neon
 # nights; 1 is a grey, dying jungle. It sets the daylight, the plants' colours and the night glow together.
 const GLOOM := 0.85

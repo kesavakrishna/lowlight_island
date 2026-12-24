@@ -48,11 +48,13 @@ func _process(delta: float) -> void:
 		if not lamp.light.is_visible_in_tree() or lamp.light.distance_fade_enabled and at.distance_to(g.camera.global_position) > 75.0:
 			continue  # nobody sees it
 		burn(lamp, lamp.dies and g.mood.covers(at), delta)
-		var level := brightness(clock+lamp.rhythm, danger_at(at))*guttering(lamp)
+		var danger := danger_at(at)
+		var level := brightness(clock+lamp.rhythm, danger)*guttering(lamp)
 		if lamp.blinks and fmod(clock, 3.2) > 1.3:
 			level = 0.0
 		if lamp.light == g.light:
-			level *= torch_level()
+			# It weakens as something closes in on you, which also keeps a pale face from being burnt white.
+			level *= torch_level()*lerpf(1.0, 0.3, smoothstep(0.84, 0.95, danger))
 			g.spill.light_energy = 0.45*level
 		elif lamp.light is OmniLight3D:
 			level *= eyes_used_to_it
