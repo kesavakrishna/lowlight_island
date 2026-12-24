@@ -130,7 +130,7 @@ The run report lists every creature's personality, lessons and scars.
   the host's run report. It takes about 8 minutes, and the results go to `world\soak.log`.
 - `world\checks\scan-flaky.gd -- FIRST COUNT` builds fixed islands and checks the cave interior and
   every jungle crossing, printing the seed and the blocker for any failure.
-- `world\run_checks.ps1` still covers solo play. All the original checks pass with the co-op changes.
+- `world\run_checks.ps1` covers solo play. After the one-branch merge (23 December 2026), every check that passed on `world-v7` still passes, and the ones that fail failed the same way there (V8-ART-PLAN.md lists them).
 - Launch options for testing (after `--`):
   - `--host`, `--join=ADDRESS`, `--name=NAME`, `--autostart=N`, `--mode=expedition|continue`, `--seed=N`, `--test-saves`
   - `--bot`, `--bot=idle`, `--bot=chaos`, `--invisible`, `--reports` (headless runs write reports only with this)

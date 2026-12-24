@@ -7,19 +7,27 @@ $failed = $false
 Set-Location $v
 $out = Join-Path $v "world\checks.log"
 "" | Set-Content $out
+$limit = 45   # minutes per check: a check that hits a script error never quits, so it is stopped
+$log = Join-Path $env:TEMP "lowlight_check.log"
 function Run-Check($script, $solo) {
 	if ($solo) { $env:LOWLIGHT_SOLO_CREATURE = "1" } else { Remove-Item Env:LOWLIGHT_SOLO_CREATURE -ErrorAction SilentlyContinue }
 	"== $script" + ($(if ($solo) { " (solo)" } else { "" })) | Add-Content $out
-	$lines = & $engine --headless --fixed-fps 60 --path . --script $script 2>&1 | ForEach-Object { "$_" }
-	$lines | Where-Object { $_ -match "FAIL|SCRIPT ERROR|Parse Error" } | Select-Object -First 12 | Add-Content $out
-	$pass = ($lines | Where-Object { $_ -match "PASS" }).Count
-	$fail = ($lines | Where-Object { $_ -match "FAIL" }).Count
-	"pass $pass fail $fail exit $LASTEXITCODE" | Add-Content $out
-	if ($LASTEXITCODE -ne 0 -or $fail -gt 0 -or ($lines -match "SCRIPT ERROR|Parse Error")) { $script:failed = $true }
+	$p = Start-Process -FilePath $engine -PassThru -NoNewWindow -RedirectStandardOutput $log -RedirectStandardError "$log.err" `
+		-ArgumentList @("--headless", "--fixed-fps", "60", "--path", ".", "--script", $script)
+	$null = $p.Handle   # keeps ExitCode readable once it ends
+	if (-not $p.WaitForExit($limit*60000)) {
+		taskkill /PID $p.Id /T /F | Out-Null   # /T: the console exe runs the game as a child process
+		"FAIL timed out after $limit minutes" | Add-Content $out
+	}
+	$lines = @(Get-Content $log, "$log.err" -ErrorAction SilentlyContinue)
+	$lines | Where-Object { $_ -cmatch "FAIL|SCRIPT ERROR|Parse Error" } | Select-Object -First 12 | Add-Content $out
+	$pass = ($lines | Where-Object { $_ -cmatch "PASS" }).Count
+	$fail = ($lines | Where-Object { $_ -cmatch "FAIL" }   # case-sensitive: "0 failures" is not a failure).Count
+	"pass $pass fail $fail exit $($p.ExitCode)" | Add-Content $out
+	if ($p.ExitCode -ne 0 -or $fail -gt 0 -or ($lines -cmatch "SCRIPT ERROR|Parse Error")) { $script:failed = $true }
 }
+# smoke_island.gd and test-open-world-v2.gd test the island from before world v7 (V8-ART-PLAN.md), so they are left out.
 Run-Check "creatures/test_creatures.gd" $false
-Run-Check "world/checks/smoke_island.gd" $false
-Run-Check "world/checks/test-open-world-v2.gd" $false
 Run-Check "world/checks/test-branch-pursuit-v2.gd" $true
 Run-Check "world/checks/test-branch-climb-v2.gd" $true
 Run-Check "world/checks/test-jump-lod-v2.gd" $true
@@ -33,6 +41,9 @@ Run-Check "world/checks/test-ecosystem.gd" $false
 Run-Check "world/checks/test-expedition.gd" $true
 Run-Check "world/checks/test-expedition-threats.gd" $false
 Run-Check "world/checks/test-water.gd" $false
+Run-Check "world/checks/test-sound.gd" $false
+Run-Check "world/checks/test-arms.gd" $false
+Run-Check "world/checks/test-stuck.gd" $false
 "done" | Add-Content $out
 if ($failed) { exit 1 }
 

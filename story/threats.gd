@@ -580,7 +580,8 @@ func spawn_lowlight(center: Vector3) -> void:
 	for attempt in range(60):
 		var a := rng.randf()*TAU
 		var way := Vector3(cos(a), 0, sin(a))
-		var far := rng.randf_range(110.0, 140.0)
+		# Farther out after each refusal: there can be only sea and shore within 140 m.
+		var far := rng.randf_range(110.0, 140.0)+attempt*5.0
 		if s.lit:
 			far = minf(far, dry_reach(center, way))
 			if far < 50.0:

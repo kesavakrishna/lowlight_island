@@ -31,7 +31,7 @@ engine/Godot_console.exe --headless --path . --check-only --script world/water.g
 engine/Godot_console.exe --headless --fixed-fps 60 --path . --script world/checks/test-water.gd
 engine/Godot_console.exe --headless --fixed-fps 60 --path . --script world/checks/test-expedition.gd
 
-# Every check, results in world/checks.log (PowerShell)
+# Every check, results in world/checks.log (PowerShell; each check stops after 45 min)
 world/run_checks.ps1
 
 # Co-op: two copies on this PC play scripted runs over the network (about 10 min); three chaos bots (about 5 min)
