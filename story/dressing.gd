@@ -35,6 +35,8 @@ func _process(delta: float) -> void:
 			h[3] = angle
 			if g.started and h[0].global_position.distance_to(g.player.position) < 14.0:
 				g.sound.spot("amb/creak", h[0].global_position, -9.0)
+	if not g.camera.is_inside_tree():
+		return  # still loading: the player and the camera come last
 	# While you look away, the coat and the doll turn to you.
 	for w in watchers:
 		var way: Vector3 = g.camera.global_position-w[0].global_position
