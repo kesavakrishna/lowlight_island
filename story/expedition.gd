@@ -463,6 +463,7 @@ func slab(a: Vector3, b: Vector3, width: float, thick: float, color: Color) -> S
 func wall(pos: Vector3, size: Vector3, yaw: float, color: Color, stone := false) -> StaticBody3D:
 	var body: StaticBody3D = g.box(pos, size, color)
 	body.rotation.y = yaw
+	body.get_child(0).layers |= g.props.LAMP_BLOCKER
 	if stone:
 		g.surface(body.get_child(0), color, Vector3(13, 17, 13), 0.62, true)
 	else:
@@ -885,7 +886,6 @@ func build_station() -> void:
 	mast.y = g.ground_surface_height(mast)
 	dressing.station(base, face, mast+Vector3.UP*12.1)
 	var bench := base-face*1.4
-	wood(g, bench+Vector3.UP*0.8, Vector3(2.2, 0.08, 0.7), Color("5e5243")).rotation.y = yaw
 	var fuel := item_node("fuel_can", bench+Vector3.UP*0.84-right*0.5, face)
 	add_pickup("fuel", fuel.position, "Take the fuel can", "fuel", -1, fuel, "FUEL")
 	var glasses := item_node("binoculars", bench+Vector3.UP*0.84+right*0.4, face)

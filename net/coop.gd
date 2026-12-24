@@ -479,6 +479,7 @@ func apply_story_snapshot(data: Array) -> void:
 			var anim := AnimationPlayer.new()
 			body.add_child(anim)
 			anim.add_animation_library("", preload("res://creatures/Lowlight_anims.res"))
+			g.voices.give("Lowlight", body, anim)
 			st.threats.lowlight = {"body": body, "anim": anim, "foot": ""}
 		var lb: Node3D = st.threats.lowlight.body
 		lb.position = lb.position.lerp(giant[0], 0.5)

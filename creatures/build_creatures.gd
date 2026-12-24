@@ -47,6 +47,7 @@ func sculpted(creature_name: String) -> Node3D:
 	body.skeleton = NodePath("..")
 	body.material_override = skin
 	body.extra_cull_margin = 1.5  # its limbs reach far outside the box of its resting pose
+	body.layers |= preload("res://world/props.gd").LAMP_BLOCKER  # a lantern throws its shadow on the wall
 	model.free()
 	return root
 

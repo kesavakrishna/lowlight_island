@@ -90,7 +90,6 @@ func fit_out(ship: Node3D) -> void:
 	for lamp in [[Vector3(0, 3.4, 1.7), Color("ffd890"), 2.0, 9.0], [Vector3(0, 6.7, -2.6), Color("fff2d0"), 3.0, 22.0], [Vector3(-2.2, 2.9, -1.0), Color("ff3020"), 0.3, 5.0], [Vector3(2.2, 2.9, -1.0), Color("30ff60"), 0.25, 5.0]]:
 		var light := glow_light(hull, lamp[0].y, lamp[1], lamp[2], lamp[3])
 		light.position = lamp[0]
-		light.shadow_enabled = false
 		light.distance_fade_enabled = false
 	searchlight = SpotLight3D.new()
 	hull.add_child(searchlight)
@@ -135,14 +134,17 @@ func lay(prop: String, x: float, z: float, turn := 0.0, solid := false, sink := 
 	item.position.y = g.ground_surface_height(item.position)-sink
 	return item
 
-func glow_light(parent: Node3D, height: float, color: Color, bright: float, reach: float) -> OmniLight3D:
+# A small light. With `shadows`, walls, props and creatures stop it. Plants never do: they sway, and a light whose shadows
+# sway is drawn all over again every frame, which once cost as much as the rest of the forest.
+func glow_light(parent: Node3D, height: float, color: Color, bright: float, reach: float, shadows := false) -> OmniLight3D:
 	var light := OmniLight3D.new()
 	parent.add_child(light)
 	light.position.y = height
 	light.light_color = color
 	light.light_energy = bright
 	light.omni_range = reach
-	light.shadow_enabled = true
+	light.shadow_enabled = shadows
+	light.shadow_caster_mask = g.props.LAMP_BLOCKER
 	light.distance_fade_enabled = true
 	light.distance_fade_begin = 45.0
 	light.distance_fade_length = 10.0
@@ -166,7 +168,7 @@ func lantern(x: float, y: float, z: float, bright := 1.6, reach := 6.5) -> void:
 	flame.material_override = fire
 	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # or its own frame would black out the room
-	g.lamps.add(glow_light(body, 0.17, Color("ffac5c"), bright, reach), fire)
+	g.lamps.add(glow_light(body, 0.17, Color("ffac5c"), bright, reach, true), fire)
 
 # A mark on a wall or floor (props/marks/). `facing` is the way the surface looks, `top` where the mark's top edge points.
 func mark(picture: String, at: Vector3, facing: Vector3, wide: float, top := Vector3.UP, strength := 0.9) -> void:
@@ -195,7 +197,7 @@ func crash_site() -> void:
 	g.props.put("suitcase", hull, Vector3(0.55, 0.36, -2.9), Vector3(0, 70, 0))
 	g.props.put("shoe", hull, Vector3(0.35, 0.36, 0.2), Vector3(0, 200, 0))
 	g.props.put("wing_stub", hull, Vector3(-0.8, 2.25, -0.9), Vector3(0, 0, -6))
-	g.lamps.add(glow_light(hull, 2.0, Color("ff4a2e"), 1.3, 6.0))
+	g.lamps.add(glow_light(hull, 2.0, Color("ff4a2e"), 1.3, 6.0, true))
 	var tail_at := free_near(-3.5, 19.0, 3.4)
 	var tail := lay("plane_tail", tail_at.x, tail_at.y, 205, true, 0.35, 0, -9)
 	tail.translate_object_local(Vector3(0, 0, -4.0))  # its mesh sits where it was on the whole plane
@@ -414,7 +416,7 @@ func lab(floor_middle: Vector3, facing: Vector3, ceiling: float) -> void:
 	put("cupboard", 2.25, 0, 0.6, 90, true)
 	put("clue_board", 2.44, high-1.15, -1.4, 90)
 	put("strip_light", 0, high-0.42, -0.4, 90, false, 0, 7)
-	var tube: OmniLight3D = glow_light(g, 0.0, Color("cfe0c8"), 1.5, 8.0)
+	var tube: OmniLight3D = glow_light(g, 0.0, Color("cfe0c8"), 1.5, 8.0, true)
 	tube.position = spot(0, high-0.5, -0.4)
 	g.lamps.add(tube)
 	put("page_a", 1.6, high-0.93, 0.6, 30)
@@ -443,6 +445,8 @@ func hut(floor_middle: Vector3, facing: Vector3) -> void:
 func station(floor_middle: Vector3, facing: Vector3, mast_top: Vector3) -> void:
 	enter(floor_middle, facing)
 	put("clue_board", -0.7, 1.05, -1.95)
+	for x in [-0.55, 0.55]:  # two tables pushed together: the fuel and the binoculars are on them
+		put("table", x, 0, -1.4, 90.0-90.0*signf(x), true).scale = Vector3(0.88, 1.12, 0.9)
 	put("desk", -1.5, 0, 0.3, -90, true)
 	put("radio", -1.55, 0.76, 0.1, -90)
 	put("page_a", -1.4, 0.77, 0.75, 70)
@@ -464,7 +468,7 @@ func station(floor_middle: Vector3, facing: Vector3, mast_top: Vector3) -> void:
 	mark("claws_deep", spot(1.4, 1.5, 2.21), out, 0.9)
 	mark("no_light", spot(1.98, 1.95, -0.4), -right, 1.4)
 	# The mast light that drew them up the slope.
-	var beacon: OmniLight3D = glow_light(g, 0.0, Color("ff3b22"), 4.0, 26.0)
+	var beacon: OmniLight3D = glow_light(g, 0.0, Color("ff3b22"), 4.0, 26.0, true)
 	beacon.position = mast_top
 	beacon.distance_fade_enabled = false
 	var bulb := SphereMesh.new()
@@ -525,7 +529,7 @@ func boat(at: Vector3, facing: Vector3) -> void:
 	for part in [["deck", Vector3.ZERO, Vector3.ZERO, true], ["wheelhouse", Vector3(0, 1.32, 2.7), Vector3(-4, 3, 5), true], ["mast", Vector3(0, 1.4, -1.3), Vector3(8, 20, -34), false], ["bedroll", Vector3(0.4, 0.35, 1.2), Vector3(0, 80, 0), false],
 			["crate_open", Vector3(-0.3, 0.3, -0.6), Vector3(0, 30, 8), false], ["barrel", Vector3(0.7, 0.35, -1.6), Vector3(0, 0, 80), false], ["net", Vector3(1.3, 0.6, 0.2), Vector3(0, 90, -14), false]]:
 		g.props.put(part[0], hull, part[1], part[2], part[3])
-	var hold := glow_light(hull, 0.9, Color("ffac5c"), 0.6, 4.5)
+	var hold := glow_light(hull, 0.9, Color("ffac5c"), 0.6, 4.5, true)
 	g.lamps.add(hold)
 	lay("barrel", 3.6, -2.4, 0, true)
 	lay("oars", -3.2, 1.8, 20, false, 0.0, 84)

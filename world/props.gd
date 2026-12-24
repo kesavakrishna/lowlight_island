@@ -4,6 +4,7 @@ extends Node
 
 const KITS := ["plane", "boat", "house", "items", "coast", "mine"]
 const SMALL := 0.7  # metres; anything smaller isn't drawn from far away
+const LAMP_BLOCKER := 32  # the render layer of whatever throws a shadow in lamplight: walls, props and creatures
 
 var meshes := {}    # name -> mesh
 
@@ -27,6 +28,7 @@ func put(prop: String, parent: Node3D, at: Vector3, turn := Vector3.ZERO, solid 
 	var item := MeshInstance3D.new()
 	item.name = prop
 	item.mesh = meshes[prop]
+	item.layers |= LAMP_BLOCKER
 	parent.add_child(item)
 	item.position = at
 	item.rotation_degrees = turn

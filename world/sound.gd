@@ -120,6 +120,10 @@ static func ensure_buses() -> void:
 			AudioServer.add_bus_effect(i, room)     # 1: indoors
 			AudioServer.set_bus_effect_enabled(i, 0, false)
 			AudioServer.set_bus_effect_enabled(i, 1, false)
+		if name == "Creatures":
+			var limiter := AudioEffectHardLimiter.new()  # three Hollows shrieking at once must not crackle
+			limiter.ceiling_db = -3.0
+			AudioServer.add_bus_effect(i, limiter)
 
 func setup(game) -> void:
 	g = game
