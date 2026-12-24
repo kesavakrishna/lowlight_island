@@ -1,5 +1,6 @@
 extends SceneTree
-# Speed pass: the faster lookups give exactly the answers of the full scans they replaced.
+# Speed pass: the faster lookups give exactly the answers of the full scans they replaced, and the generator,
+# whose loops run on worker threads, builds the same ground every time.
 #   engine/Godot_console.exe --headless --fixed-fps 60 --path . --script world/checks/test-speed.gd
 var g
 var failures := 0
@@ -92,6 +93,37 @@ func run() -> void:
 	var all_at := func(preset: String, d: float) -> bool: return reach_of[preset].all(func(r: float) -> bool: return is_equal_approx(r, d))
 	check(not g.caster_views.is_empty() and all_at.call("Low", 130.0) and all_at.call("Medium", 160.0) and all_at.call("High", 230.0) and all_at.call("Ultra", 230.0),
 		"the shadow-only trees reach 60 m past each preset's shadows, at most the 230 m they had (%d batches)" % g.caster_views.size())
+	# Load time: bare() tests only the floors near you; the old one tested every floor.
+	var floors: Array = g.trails.floors
+	var bare_same := 0
+	var under_floors := 0
+	for k in 20000:
+		var p := Vector3(rng.randf_range(-800, 800), 0, rng.randf_range(-800, 800))
+		if k % 2 == 1 and not floors.is_empty():  # half of them by a floor's edge
+			var f: Array = floors[(k/2) % floors.size()]
+			p = f[0]+Vector3(rng.randf_range(-1.3, 1.3), 0, rng.randf_range(-1.3, 1.3))*f[1]
+		var old: bool = g.trails.on(p) or floors.any(func(f: Array) -> bool: return Vector2(p.x-f[0].x, p.z-f[0].z).length() < f[1])
+		if g.trails.bare(p) == old:
+			bare_same += 1
+		if old and not g.trails.on(p):
+			under_floors += 1
+	check(bare_same == 20000 and under_floors > 0, "bare ground is the same as the full scan's: %d/20000 (%d under floors)" % [bare_same, under_floors])
+	# Load time: a race between the generator's threads would make two builds of one seed differ.
+	var a = load("res://world/generator/worldgen.gd").new()
+	var b = load("res://world/generator/worldgen.gd").new()
+	a.build(1057)
+	b.build(1057)
+	var differ := []
+	var compared := 0
+	for prop in a.get_property_list():
+		var v = a.get(prop.name)
+		if prop.usage & PROPERTY_USAGE_SCRIPT_VARIABLE == 0 or typeof(v) == TYPE_OBJECT or prop.name == "noise":  # (the noise makers)
+			continue
+		compared += 1
+		if v != b.get(prop.name):
+			differ.append(prop.name)
+	check(differ.is_empty() and compared > 10 and a.rng.state == b.rng.state,
+		"two builds of one island's ground agree to the last bit (%d grids and lists; differing: %s)" % [compared, differ])
 	var t := Time.get_ticks_usec()
 	for i in 500:
 		g.nearby_tree()

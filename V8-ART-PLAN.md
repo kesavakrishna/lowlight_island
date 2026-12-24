@@ -19,6 +19,18 @@ The owner's decisions after the island tour (1 December 2026). Tour pictures: `w
   * Direct3D 12 is five times slower than Vulkan here, and fullscreen is no faster than a window.
 * Frame rate, before → after (old and new code run in alternation, twice, with the game step running): no measurable change on this laptop. Crash is about 13 ms (77 fps), Jungle 12.5 ms (80), Summit 16 ms (62) and Crash at night 13.5 ms (74). Here the frame is set by drawing and the card, so the processor time saved shows only where the processor is the limit. The next real gains are in drawing: plants are 3–6 ms and sun shadows 2 ms of the frame.
 
+**Loading time (24 December 2026; same laptop, seed 1057, with another game running).** The island is exactly the same as before. `world/build_digest.gd` hashes everything a build makes (the generator, the island's data, every node, mesh, plant batch and collision shape). Seeds 1057 and 4242 give the same digests before and after, in the editor and in a release build.
+
+* Build time, before → after: 71.6 → 53.4 s in a release build (the shipped game, `Build-Windows.ps1`), and 87.2 → 68.7 s in the editor.
+* What changed:
+  * The generator's grid loops (island, regions, height, topology, blur) and each terrain tile's ground run on worker threads (`gen.each_row`). A loop body writes only its own row's cells, through a local; writing a member or a list's element from several threads crashed the release build. `test-speed.gd` builds the ground twice and checks that the two agree to the last bit; a race planted on purpose made 55,000 cells differ.
+  * In a debug build (the editor), every call into the engine takes one global lock. Loops that call noise get at most 4 threads there: with 8 they ran three times slower than with 6. A release build gives them every thread.
+  * `smooth_height` (2.2× faster) and the coast, weight and fresh-water lookups are written out, with the same sums in the same order. `trails.bare()`, asked 180,000 times a build, looks only at the floors near it.
+  * The loading bar's stage times (`LOAD_PLAN`) are measured again, with the loading screen showing.
+* Where the time goes now (release build, loading screen showing, in seconds): ground and water 7.1 (water 4.7), terrain 4.6, the forest 11.0, forest floor 2.8, grass 5.5, cliff skins 5.3, floor cover 2.2, clutter 3.0, far forest 3.0.
+  * The renderer takes in the build's 70,000 meshes and plant batches as frames are drawn: about 5 s in all. Fewer, bigger batches (the drawing work) would cut this.
+  * The forest, the cliff skins and the other placement draw from the island's shared `rng` in order, so they can't be threaded without changing the island.
+
 **Current state (4 December 2026, late).** Read this block first; the older notes below it describe how the work has been done.
 
 * **Nothing since `bd6b185` is committed.** That covers about 130 files across the cohesion, pop-in/water/vines/swamp, one-art-direction and Verdant passes (sections below). The owner said: don't commit or push until they say so. When they do: commit on branch `world-v7` as `git -c user.name=tanoojyt -c user.email=<owner's email> commit`, without changing the global git config. Never commit `engine/` or `world/review/`.

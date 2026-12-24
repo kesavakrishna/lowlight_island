@@ -439,24 +439,25 @@ func cascade_at(p: Vector3) -> int:
 # run (R) or a resumed save (C on the start screen) goes straight to the loading view.
 static var menu_shown := false
 var menu: CanvasLayer = null
-# How far through the build each stage ends (ms, measured on seed 1057: about 61 s headless), and what the
+# How far through the build each stage ends (ms, measured on seed 1057 with this loading screen showing: about
+# 54 s with a release build, 24 December 2026), and what the
 # loading screen says while the next one runs.
 const LOAD_PLAN := {
-	"start": [0, "Shaping the island"], "generate_layout": [10600, "Mapping the forests"],
-	"map_forest": [12960, "Gathering plants and stones"], "nature": [21490, "Raising the land"],
-	"build_terrain": [29650, "Setting cliffs and towers"], "karst.place_karst": [31050, "Wearing the trails"],
-	"trails.build": [32040, "Growing the rainforest"], "ecology.reserve_nursewood": [32070, "Growing the rainforest"],
-	"build_rainforest": [32210, "Growing the jungle"], "build_jungle": [32490, "Growing the understory"],
-	"add_understory": [32660, "Growing the forests across the island"], "plant_outer_island": [41020, "Planting the forest floor"],
-	"dress_forest_floor": [41370, "Planting the forest floor"], "batch_forest": [41370, "Building the treehouse"],
-	"build_treehouse": [41400, "Hanging the leaves"], "add_leaves": [41480, "Growing the grass"],
-	"add_grass": [46110, "Dressing the riverbanks"], "karst.dress_water": [46220, "Weathering the cliffs"],
-	"karst.skin_steep": [50490, "Carpeting the forest floor"], "floor_cover": [52280, "Scattering logs and stones"],
-	"clutter.build": [54750, "Settling the stones"], "karst.flush_cobbles": [54760, "Fitting the branches"],
-	"refit_blocked_forks": [54940, "Growing the reef"], "reef.build": [55150, "Waking the wildlife"],
-	"critters.build": [55460, "Setting things afloat"], "floaters.build": [55480, "Something stirs in the dark"],
-	"build_creature": [55600, "Painting the distant forest"], "build_far_forest": [57520, "Finishing touches"],
-	"grass_layer.build": [57530, "Something is watching"], "done": [61300, "Ready"],
+	"start": [0, "Shaping the island"], "generate_layout": [7060, "Mapping the forests"],
+	"map_forest": [7470, "Gathering plants and stones"], "nature": [9030, "Raising the land"],
+	"build_terrain": [13590, "Setting cliffs and towers"], "karst.place_karst": [15060, "Wearing the trails"],
+	"trails.build": [16040, "Growing the rainforest"], "ecology.reserve_nursewood": [16070, "Growing the rainforest"],
+	"build_rainforest": [16300, "Growing the jungle"], "build_jungle": [16570, "Growing the understory"],
+	"add_understory": [16810, "Growing the forests across the island"], "plant_outer_island": [27840, "Planting the forest floor"],
+	"dress_forest_floor": [30610, "Planting the forest floor"], "batch_forest": [30740, "Building the treehouse"],
+	"build_treehouse": [30760, "Hanging the leaves"], "add_leaves": [31170, "Growing the grass"],
+	"add_grass": [36620, "Dressing the riverbanks"], "karst.dress_water": [37790, "Weathering the cliffs"],
+	"karst.skin_steep": [43090, "Carpeting the forest floor"], "floor_cover": [45290, "Scattering logs and stones"],
+	"clutter.build": [48280, "Settling the stones"], "karst.flush_cobbles": [49160, "Fitting the branches"],
+	"refit_blocked_forks": [49260, "Growing the reef"], "reef.build": [49540, "Waking the wildlife"],
+	"critters.build": [49750, "Setting things afloat"], "floaters.build": [49760, "Something stirs in the dark"],
+	"build_creature": [49770, "Painting the distant forest"], "build_far_forest": [52760, "Finishing touches"],
+	"grass_layer.build": [54300, "Something is watching"], "done": [54790, "Ready"],
 }
 
 # One finished stage of the build: timing, and with the menu showing, the progress bar and a frame drawn.
@@ -2433,12 +2434,12 @@ func karst_lift(pos: Vector3, depth: float, u: float) -> float:
 	return 0.0
 
 func elevation(pos: Vector3) -> float:
-	var h: float = gen.height_at(pos)
+	var h: float = gen.smooth_height(pos)  # (height_at only calls it)
 	var c: float = gen.coast_at(pos)
 	if c < 6.0 and water.lagoon_on:
 		return maxf(water.shape_seabed(pos, h, c), -32.0)  # the showcase lagoon and the deep shelf (world/water.gd)
 	# A little fine relief on open dry ground, so the 2 m terrain isn't faceted between the 4 m grid points.
-	var dry: float = smoothstep(3.0, 9.0, gen.fresh_distance_at(pos))*smoothstep(4.0, 20.0, gen.coast_at(pos))
+	var dry: float = smoothstep(3.0, 9.0, gen.fresh_distance_at(pos))*smoothstep(4.0, 20.0, c)
 	if dry > 0.0:
 		h += terrain_noise.get_noise_2d(pos.x*3.0, pos.z*3.0)*0.22*dry
 	return h
@@ -2499,88 +2500,109 @@ func build_terrain() -> void:
 		for x in CHUNK:
 			var i := z*(CHUNK+1)+x
 			indices.append_array(PackedInt32Array([i,i+1,i+CHUNK+1,i+1,i+CHUNK+2,i+CHUNK+1]))
+	# Load time: the tiles to build (as before), each tile's ground worked out on the worker threads (each reads
+	# the generator and writes only its own arrays), then the meshes and collision made in the same order.
+	var corners: Array[Vector3] = []
+	var keys: Array[Vector2i] = []
 	for cz in range(-10,10):
 		for cx in range(-10,10):
 			var corner := Vector3(cx*128,0,cz*128)
 			# Open-sea tiles far out are skipped (world/water.gd lays a deep floor under them), but the
 			# seabed shelf and the showcase lagoon need real terrain: the water is clear enough to see it.
 			if coast_depth(corner+Vector3(64,0,64)) < -60 and water.deep_tile(corner): continue
-			var heights := PackedFloat32Array()
-			var vertices := PackedVector3Array()
-			var normals := PackedVector3Array()
-			var colors := PackedColorArray()
-			var marshes := PackedVector2Array()  # v8: UV.x = how much this is wetland (mud and moss between pools)
-			var habitats := PackedByteArray()
-			for z in range(CHUNK+1):
-				for x in range(CHUNK+1):
-					var p := corner+Vector3(x*GRID_STEP,0,z*GRID_STEP)
-					# World v7 (speed): read the generator's grids directly, bilinear by hand; the full
-					# elevation() only near the coast, where the lagoon shapes the bed.
-					var fx: float = (p.x-gen.ORIGIN)/gen.CELL
-					var fz: float = (p.z-gen.ORIGIN)/gen.CELL
-					var gx: int = clampi(int(fx), 0, gen.N-2)
-					var gz: int = clampi(int(fz), 0, gen.N-2)
-					var tx: float = clampf(fx-gx, 0.0, 1.0)
-					var tz: float = clampf(fz-gz, 0.0, 1.0)
-					var gi: int = gz*gen.N+gx
-					var w00 := (1.0-tx)*(1.0-tz)
-					var w10 := tx*(1.0-tz)
-					var w01 := (1.0-tx)*tz
-					var w11 := tx*tz
-					var gn: int = gen.N
-					var coast: float = g_coast[gi]*w00+g_coast[gi+1]*w10+g_coast[gi+gn]*w01+g_coast[gi+gn+1]*w11
-					var wet: float = g_fresh[gi]*w00+g_fresh[gi+1]*w10+g_fresh[gi+gn]*w01+g_fresh[gi+gn+1]*w11
-					var y: float
-					if coast < 8.0:
-						y = elevation(p)
-					else:
-						y = gen.smooth_height(p)  # v8: a smooth curve between grid points (was bilinear: a crease on every grid line)
-						var dry: float = smoothstep(3.0, 9.0, wet)*smoothstep(4.0, 20.0, coast)
-						if dry > 0.0:
-							y += terrain_noise.get_noise_2d(p.x*3.0, p.z*3.0)*0.22*dry
-					heights.append(y)
-					vertices.append(Vector3(x*GRID_STEP,y,z*GRID_STEP))
-					var cover: float = (g_forest[gi]*w00+g_forest[gi+1]*w10+g_forest[gi+gn]*w01+g_forest[gi+gn+1]*w11)+0.55*(g_high[gi]*w00+g_high[gi+1]*w10+g_high[gi+gn]*w01+g_high[gi+gn+1]*w11)+0.35*(g_wet[gi]*w00+g_wet[gi+1]*w10+g_wet[gi+gn]*w01+g_wet[gi+gn+1]*w11)
-					var closure := smoothstep(0.1, 0.9, cover)*smoothstep(4,22,coast)  # v8: a broad ramp; terrain.gdshader cuts it with noise (a sharp one showed the 2 m triangles)
-					var pool := 0.0  # the plunge pools under the falls have a pale limestone bed (turquoise water)
-					if wet < 14.0:
-						for f in gen.falls:
-							var foot: Vector3 = f.foot
-							pool = maxf(pool, 1.0-smoothstep(float(f.width)*0.5+4.0, float(f.width)*0.5+11.0, Vector2(p.x-foot.x, p.z-foot.z).length()))
-					marshes.append(Vector2(g_wet[gi]*w00+g_wet[gi+1]*w10+g_wet[gi+gn]*w01+g_wet[gi+gn+1]*w11, 0.0))
-					colors.append(Color(closure,1.0-smoothstep(2,16,wet),1.0-smoothstep(4,11,coast),1.0-pool))
-					if x%2==0 and z%2==0:
-						var rock := 0 if x==0 else int(absf(y-heights[heights.size()-2])>.5)
-						var zone := 2 if wet<20 else (3 if rock else (1 if terrain_noise.get_noise_2d(p.x*.91+95,p.z*.91-77)>.09 else 0))
-						habitats.append(zone)
-			for z in range(CHUNK+1):
-				for x in range(CHUNK+1):
-					var l := z*65+maxi(0,x-1)
-					var r := z*65+mini(64,x+1)
-					var north := maxi(0,z-1)*65+x
-					var south := mini(64,z+1)*65+x
-					normals.append(Vector3((heights[l]-heights[r])/maxf(2,(r-l)*2),1,(heights[north]-heights[south])/maxf(2,(south-north)*2/65)).normalized())
-			height_tiles[Vector2i(cx,cz)] = heights
-			habitat_tiles[Vector2i(cx,cz)] = habitats
-			terrain_colors[Vector2i(cx,cz)] = colors  # world update: for the grass maps (world/grass.gd)
-			var arrays := []
-			arrays.resize(Mesh.ARRAY_MAX)
-			arrays[Mesh.ARRAY_VERTEX]=vertices
-			arrays[Mesh.ARRAY_NORMAL]=normals
-			arrays[Mesh.ARRAY_COLOR]=colors
-			arrays[Mesh.ARRAY_TEX_UV]=marshes
-			arrays[Mesh.ARRAY_INDEX]=indices
-			var tile := ArrayMesh.new()
-			tile.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-			var ground := MeshInstance3D.new()
-			ground.mesh=tile
-			ground.position=corner
-			ground.material_override=mat
-			add_child(ground)
-			var hit := CollisionShape3D.new()
-			hit.position=corner
-			hit.shape=tile.create_trimesh_shape()
-			terrain_body.add_child(hit)
+			corners.append(corner)
+			keys.append(Vector2i(cx,cz))
+	var tiles := []
+	tiles.resize(corners.size())
+	gen.each_row(corners.size(), func(k: int) -> void:
+		var corner := corners[k]
+		var heights := PackedFloat32Array()
+		var vertices := PackedVector3Array()
+		var normals := PackedVector3Array()
+		var colors := PackedColorArray()
+		var marshes := PackedVector2Array()  # v8: UV.x = how much this is wetland (mud and moss between pools)
+		var habitats := PackedByteArray()
+		for z in range(CHUNK+1):
+			for x in range(CHUNK+1):
+				var p := corner+Vector3(x*GRID_STEP,0,z*GRID_STEP)
+				# World v7 (speed): read the generator's grids directly, bilinear by hand; the full
+				# elevation() only near the coast, where the lagoon shapes the bed.
+				var fx: float = (p.x-gen.ORIGIN)/gen.CELL
+				var fz: float = (p.z-gen.ORIGIN)/gen.CELL
+				var gx: int = clampi(int(fx), 0, gen.N-2)
+				var gz: int = clampi(int(fz), 0, gen.N-2)
+				var tx: float = clampf(fx-gx, 0.0, 1.0)
+				var tz: float = clampf(fz-gz, 0.0, 1.0)
+				var gi: int = gz*gen.N+gx
+				var w00 := (1.0-tx)*(1.0-tz)
+				var w10 := tx*(1.0-tz)
+				var w01 := (1.0-tx)*tz
+				var w11 := tx*tz
+				var gn: int = gen.N
+				var coast: float = g_coast[gi]*w00+g_coast[gi+1]*w10+g_coast[gi+gn]*w01+g_coast[gi+gn+1]*w11
+				var wet: float = g_fresh[gi]*w00+g_fresh[gi+1]*w10+g_fresh[gi+gn]*w01+g_fresh[gi+gn+1]*w11
+				var y: float
+				if coast < 8.0:
+					y = elevation(p)
+				else:
+					y = gen.smooth_height(p)  # v8: a smooth curve between grid points (was bilinear: a crease on every grid line)
+					var dry: float = smoothstep(3.0, 9.0, wet)*smoothstep(4.0, 20.0, coast)
+					if dry > 0.0:
+						y += terrain_noise.get_noise_2d(p.x*3.0, p.z*3.0)*0.22*dry
+				heights.append(y)
+				vertices.append(Vector3(x*GRID_STEP,y,z*GRID_STEP))
+				var cover: float = (g_forest[gi]*w00+g_forest[gi+1]*w10+g_forest[gi+gn]*w01+g_forest[gi+gn+1]*w11)+0.55*(g_high[gi]*w00+g_high[gi+1]*w10+g_high[gi+gn]*w01+g_high[gi+gn+1]*w11)+0.35*(g_wet[gi]*w00+g_wet[gi+1]*w10+g_wet[gi+gn]*w01+g_wet[gi+gn+1]*w11)
+				var closure := smoothstep(0.1, 0.9, cover)*smoothstep(4,22,coast)  # v8: a broad ramp; terrain.gdshader cuts it with noise (a sharp one showed the 2 m triangles)
+				var pool := 0.0  # the plunge pools under the falls have a pale limestone bed (turquoise water)
+				if wet < 14.0:
+					for f in gen.falls:
+						var foot: Vector3 = f.foot
+						pool = maxf(pool, 1.0-smoothstep(float(f.width)*0.5+4.0, float(f.width)*0.5+11.0, Vector2(p.x-foot.x, p.z-foot.z).length()))
+				marshes.append(Vector2(g_wet[gi]*w00+g_wet[gi+1]*w10+g_wet[gi+gn]*w01+g_wet[gi+gn+1]*w11, 0.0))
+				colors.append(Color(closure,1.0-smoothstep(2,16,wet),1.0-smoothstep(4,11,coast),1.0-pool))
+				if x%2==0 and z%2==0:
+					var rock := 0 if x==0 else int(absf(y-heights[heights.size()-2])>.5)
+					var zone := 2 if wet<20 else (3 if rock else (1 if terrain_noise.get_noise_2d(p.x*.91+95,p.z*.91-77)>.09 else 0))
+					habitats.append(zone)
+		for z in range(CHUNK+1):
+			for x in range(CHUNK+1):
+				var l := z*65+maxi(0,x-1)
+				var r := z*65+mini(64,x+1)
+				var north := maxi(0,z-1)*65+x
+				var south := mini(64,z+1)*65+x
+				normals.append(Vector3((heights[l]-heights[r])/maxf(2,(r-l)*2),1,(heights[north]-heights[south])/maxf(2,(south-north)*2/65)).normalized())
+		tiles[k] = [heights, vertices, normals, colors, marshes, habitats], true)
+	for k in corners.size():
+		var corner := corners[k]
+		var cx := keys[k].x
+		var cz := keys[k].y
+		var heights: PackedFloat32Array = tiles[k][0]
+		var vertices: PackedVector3Array = tiles[k][1]
+		var normals: PackedVector3Array = tiles[k][2]
+		var colors: PackedColorArray = tiles[k][3]
+		var marshes: PackedVector2Array = tiles[k][4]
+		var habitats: PackedByteArray = tiles[k][5]
+		height_tiles[Vector2i(cx,cz)] = heights
+		habitat_tiles[Vector2i(cx,cz)] = habitats
+		terrain_colors[Vector2i(cx,cz)] = colors  # world update: for the grass maps (world/grass.gd)
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX]=vertices
+		arrays[Mesh.ARRAY_NORMAL]=normals
+		arrays[Mesh.ARRAY_COLOR]=colors
+		arrays[Mesh.ARRAY_TEX_UV]=marshes
+		arrays[Mesh.ARRAY_INDEX]=indices
+		var tile := ArrayMesh.new()
+		tile.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+		var ground := MeshInstance3D.new()
+		ground.mesh=tile
+		ground.position=corner
+		ground.material_override=mat
+		add_child(ground)
+		var hit := CollisionShape3D.new()
+		hit.position=corner
+		hit.shape=tile.create_trimesh_shape()
+		terrain_body.add_child(hit)
 	# The sea is built by world/water.gd (a moving wave grid); all fresh water here, from the generator.
 	build_fresh_water()
 	build_swamp_mist()
@@ -3405,9 +3427,9 @@ func vegetation_ground(pos: Vector3) -> bool:
 		and swamp_weight(pos) < 0.52 and ground_grade(pos) < 0.69 and not karst.in_rock(pos))
 
 func ground_surface_height(p: Vector3) -> float:
-	var key := Vector2i(floori(p.x/128),floori(p.z/128))
-	if not height_tiles.has(key): return elevation(p)
-	var heights: PackedFloat32Array = height_tiles[key]
+	var tile = height_tiles.get(Vector2i(floori(p.x/128),floori(p.z/128)))  # one lookup (2 million calls a build)
+	if tile == null: return elevation(p)
+	var heights: PackedFloat32Array = tile
 	var x := fposmod(p.x,128.0)*.5
 	var z := fposmod(p.z,128.0)*.5
 	var i := mini(63,floori(z))*65+mini(63,floori(x))

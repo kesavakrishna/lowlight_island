@@ -84,6 +84,17 @@ func idx(x: int, z: int) -> int:
 func cell_pos(x: int, z: int) -> Vector2:
 	return Vector2(ORIGIN+x*CELL, ORIGIN+z*CELL)
 
+# Load time: body(row) for every row, on the worker threads. Each row reads shared data and writes only its own
+# cells (through a local: writing a member or a list's element from many threads at once is a race), so the
+# result is the same to the last bit. In a debug build (the editor) every call into the engine (a noise lookup)
+# takes one global lock: loops making such calls scale to about 6 threads and then collapse (8 threads were 3x
+# slower than 6 on an 8-core laptop), so there they get at most 4.
+func each_row(count: int, body: Callable, calls_engine: bool) -> void:
+	var threads := -1
+	if calls_engine and OS.is_debug_build():
+		threads = clampi(OS.get_processor_count()/2-1, 1, 4)
+	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(body, count, threads, true))
+
 func build(seed_in: int) -> void:
 	seed_value = seed_in
 	rng.seed = seed_in
@@ -140,7 +151,7 @@ func build_island() -> void:
 		var a := rng.randf()*TAU
 		var r := rng.randf_range(830, 880)  # v8: the same gap beyond the smaller island's coast as before (was 1010-1060)
 		islets.append(Vector3(centre.x+cos(a)*r, rng.randf_range(35, 80), centre.y+sin(a)*r))
-	for z in range(N):
+	each_row(N, func(z: int) -> void:
 		for x in range(N):
 			var p := cell_pos(x, z)
 			var w := Vector2(nz_warp.get_noise_2d(p.x, p.y), nz_warp.get_noise_2d(p.x+500, p.y-300))*90.0
@@ -153,7 +164,7 @@ func build_island() -> void:
 			var v := radius-q.length()
 			for islet in islets:
 				v = maxf(v, islet.y-Vector2(p.x-islet.x, p.y-islet.z).length())
-			land[z*N+x] = v
+			land[z*N+x] = v, true)
 	# Signed distance to the coast (two-pass chamfer on the land mask), + inland, - offshore.
 	coast = chamfer(land)
 
@@ -199,6 +210,8 @@ func chamfer(field: PackedFloat32Array) -> PackedFloat32Array:
 	return out
 
 # ---- 2 regions ---------------------------------------------------------------------------------------
+const BEACH_BASE := {GRASS: 30.0, FOREST: 18.0, WET: 8.0, HIGH: 4.0}  # beach width by region (m)
+
 func build_regions() -> void:
 	# Region cells: Poisson-ish seeds over the land, then ranked into types to meet the mix.
 	var points: Array[Vector2] = []
@@ -220,7 +233,7 @@ func build_regions() -> void:
 	const CN := N/4
 	var coarse := PackedInt32Array()
 	coarse.resize(CN*CN)
-	for z in range(CN):
+	each_row(CN, func(z: int) -> void:
 		for x in range(CN):
 			var p := cell_pos(x*4+2, z*4+2)
 			p += Vector2(nz_warp.get_noise_2d(p.x*1.7, p.y*1.7), nz_warp.get_noise_2d(p.x*1.7+90, p.y*1.7-40))*60.0  # natural borders
@@ -231,10 +244,10 @@ func build_regions() -> void:
 				if d < bd:
 					bd = d
 					best = k
-			coarse[z*CN+x] = best
+			coarse[z*CN+x] = best, true)
 	var owner := PackedInt32Array()
 	owner.resize(N*N)
-	for z in range(N):
+	each_row(N, func(z: int) -> void:
 		for x in range(N):
 			var i := z*N+x
 			if coast[i] <= 0.0:
@@ -258,8 +271,10 @@ func build_regions() -> void:
 						if d < bd:
 							bd = d
 							best = k
-			owner[i] = best
-			area[best] += 1.0
+			owner[i] = best, true)
+	for i in range(N*N):  # area per seed, counted in the same order as before
+		if owner[i] >= 0:
+			area[owner[i]] += 1.0
 	var total := 0.0
 	for a in area:
 		total += a
@@ -305,7 +320,8 @@ func build_regions() -> void:
 		var w := PackedFloat32Array()
 		w.resize(N*N)
 		weights.append(w)
-	for z in range(N):
+	each_row(N, func(z: int) -> void:
+		var regions_row := region  # threads write cells through a local, never the member itself
 		for x in range(N):
 			var i := z*N+x
 			var p := cell_pos(x, z)
@@ -314,11 +330,12 @@ func build_regions() -> void:
 				r = kind[owner[i]]
 			# Coast by region (owner, round 3): wide sandy beaches by grassland, a narrower strand by forest,
 			# a thin muddy edge by wetland (mangroves), almost none under the highland sea cliffs.
-			var beach_width: float = {GRASS: 30.0, FOREST: 18.0, WET: 8.0, HIGH: 4.0}.get(r, 26.0)+(14.0 if r == GRASS else 6.0)*nz_beach.get_noise_2d(p.x, p.y)
+			var beach_width: float = BEACH_BASE.get(r, 26.0)+(14.0 if r == GRASS else 6.0)*nz_beach.get_noise_2d(p.x, p.y)
 			if coast[i] < beach_width:
 				r = BEACH
-			region[i] = r
-			weights[r][i] = 1.0
+			regions_row[i] = r
+			var w: PackedFloat32Array = weights[r]  # (weights[r][i] = ... would also write the list back: a race)
+			w[i] = 1.0, true)
 	for r in range(REGIONS):
 		weights[r] = blur(blur(weights[r], 6), 6)
 
@@ -328,33 +345,34 @@ func blur(src: PackedFloat32Array, radius: int) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	out.resize(N*N)
 	var span := 2*radius+1
-	for z in range(N):
+	each_row(N, func(z: int) -> void:
 		var acc := 0.0
 		for x in range(-radius, radius+1):
 			acc += src[z*N+clampi(x, 0, N-1)]
 		for x in range(N):
 			tmp[z*N+x] = acc/span
-			acc += src[z*N+clampi(x+radius+1, 0, N-1)]-src[z*N+clampi(x-radius, 0, N-1)]
-	for x in range(N):
+			acc += src[z*N+clampi(x+radius+1, 0, N-1)]-src[z*N+clampi(x-radius, 0, N-1)], false)
+	each_row(N, func(x: int) -> void:  # the columns
 		var acc := 0.0
 		for z in range(-radius, radius+1):
 			acc += tmp[clampi(z, 0, N-1)*N+x]
 		for z in range(N):
 			out[z*N+x] = acc/span
-			acc += tmp[clampi(z+radius+1, 0, N-1)*N+x]-tmp[clampi(z-radius, 0, N-1)*N+x]
+			acc += tmp[clampi(z+radius+1, 0, N-1)*N+x]-tmp[clampi(z-radius, 0, N-1)*N+x], false)
 	return out
 
 # ---- 3 height ----------------------------------------------------------------------------------------
 func build_height() -> void:
 	height.resize(N*N)
-	for z in range(N):
+	each_row(N, func(z: int) -> void:
+		var heights := height  # threads write cells through a local, never the member itself
 		for x in range(N):
 			var i := z*N+x
 			var p := cell_pos(x, z)
 			var c := coast[i]
 			if c <= 0.0:
 				# The shelf drops away offshore; v9: gently for the first 20 m, where the waves break and run up.
-				height[i] = maxf(lerpf(-1.3+c*0.06, -1.6+c*0.11-0.0004*c*c, smoothstep(0.0, 20.0, -c)), -32.0)
+				heights[i] = maxf(lerpf(-1.3+c*0.06, -1.6+c*0.11-0.0004*c*c, smoothstep(0.0, 20.0, -c)), -32.0)
 				continue
 			var base := 0.6+minf(c*0.035, 5.0)
 			var wg := weights[GRASS][i]
@@ -382,10 +400,10 @@ func build_height() -> void:
 			# every beach, so waves had no slope to run up) and rejoins the old profile 25 m inland.
 			var shore := lerpf(SEA+0.34, 0.3, smoothstep(0.0, 25.0, c)*(1.0-cliff)+cliff)  # just above high tide (owner)
 			h = minf(h, shore+c*lerpf(0.09, 1.6, cliff)+maxf(c-40.0, 0.0)*0.6)
-			height[i] = h
-	# Flatten the crash site (the expedition starts at the origin).
-	for z in range(N):
-		for x in range(N):
+			heights[i] = h, true)
+	# Flatten the crash site (the expedition starts at the origin): the cells within 60 m of it.
+	for z in range(N/2-16, N/2+17):
+		for x in range(N/2-16, N/2+17):
 			var p := cell_pos(x, z)
 			var d := p.length()
 			if d < 60.0:
@@ -1043,7 +1061,12 @@ func fresh_water_distance() -> void:
 # ---- 5 topology --------------------------------------------------------------------------------------
 func build_topology() -> void:
 	topology.resize(N*N)
-	for z in range(N):
+	each_row(N, func(z: int) -> void:
+		var wg := weights[GRASS]
+		var wf := weights[FOREST]
+		var ww := weights[WET]
+		var wh := weights[HIGH]
+		var topo := topology  # threads write cells through a local, never the member itself
 		for x in range(N):
 			var i := z*N+x
 			var t := 0
@@ -1059,14 +1082,14 @@ func build_topology() -> void:
 				MARSH: t |= T_MARSH
 			if fresh_dist[i] > 0.0 and fresh_dist[i] < 10.0:
 				t |= T_BANK
-			if weights[GRASS][i] > 0.5: t |= T_GRASS
-			if weights[FOREST][i] > 0.5: t |= T_FOREST
-			if weights[WET][i] > 0.5: t |= T_WETLAND
-			if weights[HIGH][i] > 0.5: t |= T_HIGHLAND
+			if wg[i] > 0.5: t |= T_GRASS
+			if wf[i] > 0.5: t |= T_FOREST
+			if ww[i] > 0.5: t |= T_WETLAND
+			if wh[i] > 0.5: t |= T_HIGHLAND
 			var s := slope_cell(x, z)
 			if s > 1.0: t |= T_CLIFF
 			if s > 0.55: t |= T_STEEP
-			topology[i] = t
+			topo[i] = t, false)
 
 func slope_cell(x: int, z: int) -> float:
 	var dx := height[idx(x+1, z)]-height[idx(x-1, z)]
@@ -1097,31 +1120,59 @@ func height_at(p: Vector3) -> float:
 func smooth_height(p: Vector3) -> float:
 	var fx := (p.x-ORIGIN)/CELL
 	var fz := (p.z-ORIGIN)/CELL
-	var x := clampi(int(floor(fx)), 1, N-3)
-	var z := clampi(int(floor(fz)), 1, N-3)
-	var tx := clampf(fx-x, 0.0, 1.0)
-	var tz := clampf(fz-z, 0.0, 1.0)
-	var rows: Array[float] = []
-	for j in range(-1, 3):
-		var i := (z+j)*N+x
-		rows.append(catmull(height[i-1], height[i], height[i+1], height[i+2], tx))
-	var h := catmull(rows[0], rows[1], rows[2], rows[3], tz)
-	var i0 := z*N+x
-	var lo := minf(minf(height[i0], height[i0+1]), minf(height[i0+N], height[i0+N+1]))
-	var hi := maxf(maxf(height[i0], height[i0+1]), maxf(height[i0+N], height[i0+N+1]))
-	return clampf(h, lo, hi)
+	var x := clampi(floori(fx), 1, N-3)
+	var z := clampi(floori(fz), 1, N-3)
+	var t := clampf(fx-x, 0.0, 1.0)
+	var u := clampf(fz-z, 0.0, 1.0)
+	# Load time (a million calls a build): the Catmull-Rom of each of the four rows written out, with no array.
+	# The same sums in the same order, so the same heights to the last bit (2.2x faster).
+	var hs := height
+	var i := (z-1)*N+x
+	var a := hs[i-1]; var b := hs[i]; var c := hs[i+1]; var d := hs[i+2]
+	var r0 := b+0.5*t*(c-a+t*(2.0*a-5.0*b+4.0*c-d+t*(3.0*(b-c)+d-a)))
+	i += N
+	a = hs[i-1]; b = hs[i]; c = hs[i+1]; d = hs[i+2]
+	var r1 := b+0.5*t*(c-a+t*(2.0*a-5.0*b+4.0*c-d+t*(3.0*(b-c)+d-a)))
+	i += N
+	var lo := minf(minf(hs[i-N], hs[i-N+1]), minf(hs[i], hs[i+1]))  # clamped to the cell's corners
+	var hi := maxf(maxf(hs[i-N], hs[i-N+1]), maxf(hs[i], hs[i+1]))
+	a = hs[i-1]; b = hs[i]; c = hs[i+1]; d = hs[i+2]
+	var r2 := b+0.5*t*(c-a+t*(2.0*a-5.0*b+4.0*c-d+t*(3.0*(b-c)+d-a)))
+	i += N
+	a = hs[i-1]; b = hs[i]; c = hs[i+1]; d = hs[i+2]
+	var r3 := b+0.5*t*(c-a+t*(2.0*a-5.0*b+4.0*c-d+t*(3.0*(b-c)+d-a)))
+	return clampf(r1+0.5*u*(r2-r0+u*(2.0*r0-5.0*r1+4.0*r2-r3+u*(3.0*(r1-r2)+r3-r0))), lo, hi)
 
-func catmull(a: float, b: float, c: float, d: float, t: float) -> float:
-	return b+0.5*t*(c-a+t*(2.0*a-5.0*b+4.0*c-d+t*(3.0*(b-c)+d-a)))
-
+# Load time: sample() written out in the three lookups asked millions of times in a build (the same sums).
 func coast_at(p: Vector3) -> float:
-	return sample(coast, Vector2(p.x, p.z))
+	var fx := (p.x-ORIGIN)/CELL
+	var fz := (p.z-ORIGIN)/CELL
+	var x := clampi(floori(fx), 0, N-2)
+	var z := clampi(floori(fz), 0, N-2)
+	var tx := clampf(fx-x, 0.0, 1.0)
+	var i := z*N+x
+	var f := coast
+	return lerpf(lerpf(f[i], f[i+1], tx), lerpf(f[i+N], f[i+N+1], tx), clampf(fz-z, 0.0, 1.0))
 
 func weight(p: Vector3, r: int) -> float:
-	return sample(weights[r], Vector2(p.x, p.z))
+	var fx := (p.x-ORIGIN)/CELL
+	var fz := (p.z-ORIGIN)/CELL
+	var x := clampi(floori(fx), 0, N-2)
+	var z := clampi(floori(fz), 0, N-2)
+	var tx := clampf(fx-x, 0.0, 1.0)
+	var i := z*N+x
+	var f: PackedFloat32Array = weights[r]
+	return lerpf(lerpf(f[i], f[i+1], tx), lerpf(f[i+N], f[i+N+1], tx), clampf(fz-z, 0.0, 1.0))
 
 func fresh_distance_at(p: Vector3) -> float:
-	return sample(fresh_dist, Vector2(p.x, p.z))
+	var fx := (p.x-ORIGIN)/CELL
+	var fz := (p.z-ORIGIN)/CELL
+	var x := clampi(floori(fx), 0, N-2)
+	var z := clampi(floori(fz), 0, N-2)
+	var tx := clampf(fx-x, 0.0, 1.0)
+	var i := z*N+x
+	var f := fresh_dist
+	return lerpf(lerpf(f[i], f[i+1], tx), lerpf(f[i+N], f[i+N+1], tx), clampf(fz-z, 0.0, 1.0))
 
 func nearest(p: Vector3) -> int:
 	return idx(roundi((p.x-ORIGIN)/CELL), roundi((p.z-ORIGIN)/CELL))
