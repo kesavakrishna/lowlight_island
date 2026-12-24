@@ -54,7 +54,7 @@ func _process(delta: float) -> void:
 			level = 0.0
 		if lamp.light == g.light:
 			# It weakens as something closes in on you, which also keeps a pale face from being burnt white.
-			level *= torch_level()*lerpf(1.0, 0.3, smoothstep(0.84, 0.95, danger))
+			level *= torch_level()*lerpf(1.0, 0.2, smoothstep(0.8, 0.92, danger))
 			g.spill.light_energy = 0.45*level
 		elif lamp.light is OmniLight3D:
 			level *= eyes_used_to_it
