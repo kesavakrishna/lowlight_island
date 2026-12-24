@@ -5567,6 +5567,9 @@ func refresh_local() -> void:
 	me.light = light.visible
 	me.spores = spore_time > 0.0
 	me.wading = wading
+	me.swimming = water.swimming
+	me.rafting = floaters.rafting and floaters.raft != null
+	me.raft_yaw = floaters.raft.rotation.y if me.rafting else 0.0
 	me.climbing = not climb_path.is_empty()
 	me.climb_end_y = climb_path[climb_path.size()-1].y if me.climbing else player.position.y
 	me.perch = perch

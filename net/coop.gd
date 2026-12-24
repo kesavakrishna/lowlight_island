@@ -167,6 +167,9 @@ func make_avatar(s) -> Node3D:
 	var body := Node3D.new()
 	body.name = "Body"
 	root.add_child(body)
+	var raft: Node3D = g.props.put("raft", root, Vector3(0, -0.26, 0))  # under their feet while they ride their raft
+	raft.name = "Raft"
+	raft.hide()
 	# A plain survivor: legs, jacket, arms, head and a pack. Faces -Z like the player.
 	part(body, capsule(0.11, 0.86), Vector3(-0.12, 0.43, 0), Color("3c3f3a"))
 	part(body, capsule(0.11, 0.86), Vector3(0.12, 0.43, 0), Color("3c3f3a"))
@@ -226,6 +229,8 @@ func part(parent: Node3D, m: Mesh, at: Vector3, color: Color) -> MeshInstance3D:
 	parent.add_child(mi)
 	return mi
 
+const HEAD := 1.66   # the figure's head, above its feet
+
 func update_avatar(s, delta: float) -> void:
 	var a: Node3D = s.avatar
 	if a == null:
@@ -236,13 +241,21 @@ func update_avatar(s, delta: float) -> void:
 		a.position = s.position
 	a.rotation.y = lerp_angle(a.rotation.y, s.yaw, minf(delta * 12.0, 1.0))
 	var body: Node3D = a.get_node("Body")
-	var lying: float = 1.0 if s.down else 0.0
-	body.rotation.x = move_toward(body.rotation.x, -PI * 0.5 * lying, delta * 4.0)
-	body.position.y = 0.25 * lying
-	body.scale.y = move_toward(body.scale.y, 0.62 if (s.crouched and not s.down) else 1.0, delta * 5.0)
+	var lying: bool = s.down or s.prone
+	var stroke: bool = s.swimming and not lying and s.speed > 0.6   # still in the water: treading, upright
+	body.rotation.x = move_toward(body.rotation.x, -PI * 0.5 if lying else (-1.2 if stroke else 0.0), delta * 4.0)
+	if s.swimming and not lying:
+		# The head stays where their eyes are (1.42 m up, just above the water) as the body tips into the stroke.
+		body.position = Vector3(0, 1.42 - HEAD * cos(body.rotation.x), -HEAD * sin(body.rotation.x))
+	else:
+		body.position = Vector3(0, 0.25 if lying else 0.0, 0)
+	body.scale.y = move_toward(body.scale.y, 0.62 if (s.crouched and not lying) else 1.0, delta * 5.0)
+	var raft: Node3D = a.get_node("Raft")
+	raft.visible = s.rafting
+	raft.rotation.y = s.raft_yaw - a.rotation.y
 	var lamp: SpotLight3D = body.get_node("Lamp")
 	lamp.visible = s.light and not s.down
-	lamp.rotation.x = s.pitch
+	lamp.rotation.x = s.pitch - body.rotation.x   # the beam follows their look, whatever the body's tilt
 	body.get_node("Battery").visible = s.carrying
 	(a.get_node("Name") as Label3D).text = s.name + ("  (down)" if s.down else "")
 
@@ -351,7 +364,8 @@ var built_fingerprint := 0         # the island as built, before anything moves 
 static func clip_id(clip: String) -> int:
 	return maxi(CLIPS.find(clip), 0)
 
-const FLAGS := ["crouched", "light", "spores", "wading", "noisy", "climbing", "leafy", "foliage", "carrying", "invisible", "prone"]
+const FLAGS := ["crouched", "light", "spores", "wading", "noisy", "climbing", "leafy", "foliage", "carrying", "invisible", "prone",
+	"swimming", "rafting"]
 
 func pack_state() -> Array:
 	var me = g.me
@@ -359,7 +373,7 @@ func pack_state() -> Array:
 	for i in FLAGS.size():
 		if me.get(FLAGS[i]):
 			bits |= 1 << i
-	return [me.position, me.yaw, me.pitch, bits, me.canopy, g.perches.find(me.perch) if me.perch != null else -1, me.climb_end_y, me.speed, me.eye, me.look, me.noise]
+	return [me.position, me.yaw, me.pitch, bits, me.canopy, g.perches.find(me.perch) if me.perch != null else -1, me.climb_end_y, me.speed, me.eye, me.look, me.noise, me.raft_yaw]
 
 # Client -> host: this player's state. The host passes it on to everyone else who is ready.
 @rpc("any_peer", "unreliable_ordered")
@@ -378,7 +392,7 @@ func _rpc_peer_state(peer: int, data: Array) -> void:
 
 func set_state(peer: int, data: Array) -> void:
 	var s = by_peer.get(peer)
-	if s == null or s.local or data.size() < 11:
+	if s == null or s.local or data.size() < 12:
 		return
 	remote_inputs += 1
 	s.position = data[0]
@@ -395,6 +409,7 @@ func set_state(peer: int, data: Array) -> void:
 	s.eye = data[8]
 	s.look = data[9]
 	s.noise = data[10]
+	s.raft_yaw = data[11]
 
 # Host -> clients: the clock and every creature a survivor could see.
 func snapshot() -> Array:

@@ -18,6 +18,7 @@ extends Node
 #               you float at the surface while you have stamina, sink slowly without; currents push.
 
 enum { NONE = -1, SEA = 0, LAKE = 1, MARSH = 2, RIVER = 3, POOL = 4 }
+const Prefs := preload("res://ui/prefs.gd")  # key bindings (swim up, dive and sprint follow rebinding)
 const SEA_BASE := -1.22
 # Must match WAVES in water_common.gdshaderinc: x, z direction, wavelength (m), amplitude (m).
 const WAVES := [Vector4(0.94, 0.34, 38.0, 0.30), Vector4(0.61, 0.79, 21.0, 0.17), Vector4(-0.28, 0.96, 13.0, 0.09),
@@ -662,9 +663,9 @@ func swim_step(delta: float, move: Vector3) -> bool:
 	var forward: Vector3 = -basis.z
 	var right: Vector3 = basis.x
 	var dir := forward*(-move.z)+right*move.x
-	var up := float(Input.is_physical_key_pressed(KEY_SPACE))-float(Input.is_physical_key_pressed(KEY_C))
+	var up := float(Prefs.pressed("jump"))-float(Prefs.pressed("crouch"))  # rebindable, like walking
 	var tired: bool = g.stamina <= 0.5
-	var fast: bool = Input.is_physical_key_pressed(KEY_SHIFT) and g.stamina > 4.0 and dir.length() > 0.1
+	var fast: bool = Prefs.pressed("sprint") and g.stamina > 4.0 and dir.length() > 0.1
 	var speed: float = (3.3 if fast else 2.1)*(g.story.speed_factor() if g.story != null else 1.0)
 	var vel: Vector3 = dir.normalized()*speed if dir.length() > 0.1 else Vector3.ZERO
 	vel.y += up*1.9
