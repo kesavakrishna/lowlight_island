@@ -24,6 +24,7 @@ const MOSS_RES := 320  # 8 m per pixel over the generator's 2560 m square
 func setup(game) -> void:
 	g = game
 	RenderingServer.global_shader_parameter_set("palette_pull", 1.0)
+	RenderingServer.global_shader_parameter_set("gloom", g.GLOOM)
 	RenderingServer.global_shader_parameter_set("wind_dir", WIND_DIR.normalized())
 	RenderingServer.global_shader_parameter_set("wind_strength", 1.0)
 

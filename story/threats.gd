@@ -53,6 +53,7 @@ var lowlight_day := 0
 
 const STALKER_SPEED := 3.9
 const LOWLIGHT_SPEED := 3.4
+const FLARE_LIGHT := 16.0            # how bright a flare burns
 
 func setup(game, story) -> void:
 	g = game
@@ -262,7 +263,7 @@ func flare_light(p: Vector3) -> void:
 	g.add_child(light)
 	light.position = p+Vector3.UP*6.0
 	light.light_color = Color("ff5a3c")
-	light.light_energy = 4.0
+	light.light_energy = FLARE_LIGHT
 	light.omni_range = 30.0
 	flares_live.append([light, 8.0])
 
@@ -712,7 +713,7 @@ func local_step(delta: float) -> void:
 	for i in range(flares_live.size()-1, -1, -1):
 		flares_live[i][1] -= delta
 		var light: OmniLight3D = flares_live[i][0]
-		light.light_energy = 4.0*clampf(flares_live[i][1]/3.0, 0.0, 1.0)
+		light.light_energy = FLARE_LIGHT*clampf(flares_live[i][1]/3.0, 0.0, 1.0)
 		if flares_live[i][1] <= 0.0:
 			light.queue_free()
 			flares_live.remove_at(i)

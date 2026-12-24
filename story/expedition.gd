@@ -479,7 +479,7 @@ func glow_material(color: Color, energy := 1.6) -> StandardMaterial3D:
 func add_pickup(id: String, pos: Vector3, label: String, item: String, page: int, node: Node3D, tag := "") -> void:
 	pickups.append({"id": id, "pos": pos, "node": node, "label": label, "item": item, "page": page, "taken": false})
 	if tag != "":
-		g.marker(node, tag, 0.7)
+		g.marker(node, tag.capitalize(), 0.7)
 
 func page_node(pos: Vector3) -> Node3D:
 	var n := Node3D.new()
@@ -548,7 +548,7 @@ func build_cabin() -> void:
 	lamp.light_color = Color("ffbf73")
 	lamp.light_energy = 0.9
 	lamp.omni_range = 5.5
-	g.marker_at(base+Vector3.UP*0.2, "KEEPER'S CABIN", 4.4)
+	g.name_place(base, "Keeper's Cabin")
 
 func build_lighthouse() -> void:
 	var body := StaticBody3D.new()
@@ -598,14 +598,14 @@ func build_lighthouse() -> void:
 	lamp_head.add_child(lamp_light)
 	lamp_light.light_color = Color("ffe2a6")
 	lamp_light.omni_range = 34.0
-	lamp_light.light_energy = 3.2
+	lamp_light.light_energy = 12.0
 	lamp_light.hide()
 	beam = SpotLight3D.new()
 	lamp_head.add_child(beam)
 	beam.light_color = Color("fff0c8")
 	beam.spot_range = 320.0
 	beam.spot_angle = 7.0
-	beam.light_energy = 6.0
+	beam.light_energy = 24.0
 	beam.hide()
 	# A big unfogged glow, so the lamp reads from across the island.
 	flare = MeshInstance3D.new()
@@ -628,7 +628,7 @@ func build_lighthouse() -> void:
 	flare.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	lamp_head.add_child(flare)
 	flare.hide()
-	g.marker_at(lighthouse_door, "LIGHTHOUSE", 3.0)
+	g.name_place(lighthouse_door, "Lighthouse")
 	# Jetty from the shore out to deep water.
 	var start := lighthouse+sea_dir*4.0
 	for i in range(160):
@@ -647,7 +647,7 @@ func build_lighthouse() -> void:
 				var p: Vector3 = along+sea_dir.cross(Vector3.UP)*s*1.0
 				var height := 0.3-post_ground+0.4
 				wood(g, Vector3(p.x, post_ground+height*0.5-0.4, p.z), Vector3(0.2, height, 0.2), Color("4f4033"))
-	g.marker_at(jetty_end, "JETTY", 1.4)
+	g.name_place(jetty_end, "Jetty")
 
 # The lighthouse's ground-floor room: a ring of wall segments with a doorway on the landward side, a ceiling,
 # and a plank door that can be closed, reinforced with planks, and battered down.
@@ -762,7 +762,7 @@ func place_glowstick(at: Vector3) -> void:
 	stick.add_child(light)
 	light.position.y = 0.3
 	light.light_color = Color("7cff9a")
-	light.light_energy = 0.6
+	light.light_energy = 3.0
 	light.omni_range = 3.5
 
 func build_mine() -> void:
@@ -795,7 +795,7 @@ func build_mine() -> void:
 			var lintel := wood(g, centre+Vector3.UP*2.85, Vector3(2.7, 0.22, 0.24), Color("4a3a2a"))
 			lintel.rotation.y = yaw_of(across if runs_across else mine_dir)
 	var mouth := cell_center(entrance)+mine_dir*CELL*0.5
-	g.marker_at(mouth, "OLD MINE", 3.4)
+	g.name_place(mouth, "Old Mine")
 	var note_at := cell_center(entrance)+across*0.9
 	add_pickup("page_mine", note_at, "Read the note", "", 2, page_node(note_at), "LOG PAGE")
 	# The core on a crate deep in the chamber, glowing faintly.
@@ -806,7 +806,7 @@ func build_mine() -> void:
 	core.add_child(glow)
 	glow.position.y = 0.4
 	glow.light_color = Color("58e0d2")
-	glow.light_energy = 0.8
+	glow.light_energy = 4.0
 	glow.omni_range = 6.0
 	add_pickup("core", core.position, "Take the Power Core", "core", -1, core, "POWER CORE")
 	# The Hollow nest: three sleepers around the core.
@@ -871,11 +871,11 @@ func build_lab() -> void:
 	locker_door.rotation.y = yaw
 	var lens_glint := item_node(locker+lab_dir*0.32+Vector3.UP*0.45, Vector3(0.12, 0.12, 0.02), Color("bfe6ff"), true)
 	add_pickup("lens", locker+lab_dir*0.6, "Pry the locker open", "lens", -1, lens_glint, "")
-	g.marker_at(locker, "LOCKER", 1.5)
+	g.marker(locker_door, "Locker", 1.0)
 	var shelf := Vector3(lab.x, 0.55, lab.z)+lab_dir*3.0+across*2.2
 	wood(g, shelf, Vector3(0.6, 0.06, 0.5), Color("5a4a3a"))
 	add_pickup("page_lab", shelf+Vector3.UP*0.03, "Read the research log", "", 3, page_node(shelf+Vector3.UP*0.03), "LOG PAGE")
-	g.marker_at(Vector3(lab.x, 0.9, lab.z), "FLOODED LAB", 2.0)
+	g.name_place(Vector3(lab.x, 0.9, lab.z), "Flooded Lab")
 	build_hut()
 
 func build_hut() -> void:
@@ -893,7 +893,7 @@ func build_hut() -> void:
 	add_pickup("mask", hut-face*0.7, "Take the diving mask", "mask", -1, mask, "DIVING MASK")
 	var slate_at := hut+right*0.9-face*0.6
 	add_pickup("page_hut", slate_at, "Read the slate", "", 6, page_node(slate_at), "")
-	g.marker_at(hut, "FISHERMAN'S HUT", 2.9)
+	g.name_place(hut, "Fisherman's Hut")
 
 func build_station() -> void:
 	var face := Vector3(-station.x, 0, -station.z).normalized()
@@ -924,7 +924,7 @@ func build_station() -> void:
 	mast.y = g.ground_surface_height(mast)
 	g.box(mast+Vector3.UP*6.0, Vector3(0.18, 12.0, 0.18), Color("8d8a80"), true)
 	g.box(mast+Vector3.UP*11.0, Vector3(2.4, 0.08, 0.08), Color("8d8a80"), false)
-	g.marker_at(base, "WEATHER STATION", 3.3)
+	g.name_place(base, "Weather Station")
 
 func build_camp() -> void:
 	var face := Vector3(g.plunge_pool.x-camp.x, 0, g.plunge_pool.z-camp.z).normalized()
@@ -946,7 +946,7 @@ func build_camp() -> void:
 	var rope := item_node(crate_at+Vector3.UP*0.6, Vector3(0.42, 0.16, 0.42), Color("b39a64"))
 	add_pickup("rope", rope.position, "Take the rope and grapple", "grapple", -1, rope, "ROPE & GRAPPLE")
 	add_pickup("page_camp", ground(camp+right*0.4+face*0.3), "Read the climber's tag", "", 5, page_node(ground(camp+right*0.4+face*0.3)), "")
-	g.marker_at(camp, "GORGE CAMP", 2.4)
+	g.name_place(camp, "Gorge Camp")
 
 func build_ropes() -> void:
 	for r in ropes:
@@ -966,7 +966,7 @@ func build_ropes() -> void:
 		var tag := Node3D.new()
 		g.add_child(tag)
 		tag.position = r[0]
-		g.marker(tag, "ROPE", 1.6)
+		g.marker(tag, "Rope", 1.6)
 		r.append([stake_node, line_node, tag])
 
 func setup_ui() -> void:
@@ -1608,7 +1608,6 @@ func build_ship() -> void:
 	light.position = Vector3(0, 4.2, -2.0)
 	light.light_color = Color("ffe8b0")
 	light.omni_range = 18.0
-	g.marker(ship, "SHIP", 5.0)
 
 # ---- the Hollow nest ----------------------------------------------------------------------------
 

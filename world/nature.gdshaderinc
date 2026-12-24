@@ -4,6 +4,7 @@
 // The older trees set the palette: deep greens round one hue, soft accents, nothing neon.
 
 global uniform float palette_pull;  // 0 = each model's own colours, 1 = the shared palette
+global uniform float gloom;         // 0 = that palette fresh, 1 = dying (island.gd GLOOM)
 global uniform vec2 wind_dir;       // the way the wind blows (unit, world x/z)
 global uniform float wind_strength; // 1 on a calm day, more in a storm (island.update_light)
 global uniform sampler2D moss_map;  // island.build_moss_map: R moss amount, G/B the wet side (x, z as 0..1)
@@ -47,6 +48,13 @@ vec3 nature_palette(vec3 srgb, float light) {
 	if (nl > ceiling) {
 		nl = mix(nl, ceiling + (nl - ceiling) * 0.5, light * smoothstep(0.03, 0.07, C));
 	}
+	// Gloom: leaves go olive and dusty, and every red, pink, violet or blue petal and fungus dries toward the
+	// colour of old blood (hue 35). Bark and straw keep their brown.
+	float brown = smoothstep(35.0, 60.0, h) * (1.0 - smoothstep(95.0, 118.0, h));
+	float petal = light * (1.0 - green) * (1.0 - brown) * smoothstep(0.03, 0.07, C);
+	nh = mix(nh - 12.0 * green * gloom, h > 205.0 ? 395.0 : 35.0, 0.7 * petal * gloom);
+	nc *= 1.0 - 0.5 * gloom;
+	nl *= 1.0 - mix(0.1, 0.45, petal) * gloom;
 	vec3 graded = vec3(nl, nc * cos(radians(nh)), nc * sin(radians(nh)));
 	vec3 lin = max(nature_from_oklab(mix(lab, graded, palette_pull)), vec3(0.0));
 	return pow(lin, vec3(1.0 / 2.2));

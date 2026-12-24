@@ -13,7 +13,7 @@ void vertex(){
 	vec4 center=VIEW_MATRIX*vec4(p,1.0);
 	// Slow blink: lit about half the time, easing on and off.
 	float pulse=0.5+0.5*sin(TIME*(0.9+0.4*fract(phase*0.37))+phase*3.1);
-	fade=smoothstep(0.35,0.8,pulse)*(1.0-smoothstep(18.0,35.0,-center.z));
+	fade=smoothstep(0.35,0.8,pulse)*(1.0-smoothstep(18.0,35.0,-center.z))*smoothstep(0.7,2.5,-center.z);  // no glowing ball in your face
 	center.xy+=VERTEX.xy;
 	POSITION=PROJECTION_MATRIX*center;
 }

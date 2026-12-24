@@ -31,7 +31,7 @@ func _initialize() -> void:
 	adopt(light, chest, boss, "Ember")
 	light.position = EMBER
 	light.light_color = Color("ff9a3c")
-	light.light_energy = 2.4
+	light.light_energy = 7.0
 	light.omni_range = 16.0
 	light.omni_attenuation = 1.4
 	adopt(speaker("breath", 6.0, 32.0), chest, boss, "Breath")

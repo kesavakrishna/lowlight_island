@@ -148,7 +148,7 @@ func build_shipwreck() -> void:
 	s.add_pickup("decoys", decoys.position, "Take the decoys (+2)", "decoys", -1, decoys, "DECOYS")
 	var page_at: Vector3 = s.ground(shipwreck-side_dir*2.6)
 	s.add_pickup("page_ship", page_at, "Read the logbook", "", 7, s.page_node(page_at), "LOG PAGE")
-	g.marker_at(shipwreck, "SHIPWRECK", 4.0)
+	g.name_place(shipwreck, "Shipwreck")
 
 func build_plane() -> void:
 	var face := Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized()
@@ -180,8 +180,8 @@ func build_plane() -> void:
 	var page_at := Vector3(plane.x, water+0.46, plane.z)+face*1.8
 	var manifest: Node3D = s.page_node(page_at)
 	s.add_pickup("page_plane", page_at, "Read the flight manifest", "", 8, manifest, "")
-	g.marker(manifest, "LOG PAGE", 0.35)
-	g.marker_at(Vector3(plane.x, water, plane.z), "SUNKEN PLANE", 2.2)
+	g.marker(manifest, "Log Page", 0.35)
+	g.name_place(Vector3(plane.x, water, plane.z), "Sunken Plane")
 
 func build_village() -> void:
 	var stone := Color("7b7468")
@@ -211,7 +211,7 @@ func build_village() -> void:
 	s.add_pickup("bandage_village", kit.position, "Take the bandage", "bandage", -1, kit, "BANDAGE")
 	var page_at: Vector3 = s.ground(village-g.side*2.0)
 	s.add_pickup("page_village", page_at, "Read the notice", "", 9, s.page_node(page_at), "LOG PAGE")
-	g.marker_at(village, "ABANDONED VILLAGE", 3.0)
+	g.name_place(village, "Abandoned Village")
 
 func build_tower() -> void:
 	var height := 8.0
@@ -234,7 +234,7 @@ func build_tower() -> void:
 		s.wood(ladder, Vector3(0, (height+0.6)*0.5, z), Vector3(0.1, height+0.6, 0.1), Color("806346"))
 	for i in range(int(height/0.4)):
 		s.wood(ladder, Vector3(0, 0.3+i*0.4, 0), Vector3(0.08, 0.07, 0.8), Color("a07b54"))
-	g.marker_at(tower, "WATCHTOWER", height+3.2)
+	g.name_place(tower, "Watchtower")
 
 func build_sinkhole() -> void:
 	var pit := MeshInstance3D.new()
@@ -274,7 +274,7 @@ func build_sinkhole() -> void:
 	rope2.bottom_radius = 0.03
 	rope2.height = 3.0
 	g.mesh(g, rope2, chamber_rope+Vector3.UP*1.5, Color("b39a64"))
-	g.marker_at(sinkhole, "SINKHOLE", 2.0)
+	g.name_place(sinkhole, "Sinkhole")
 
 # ---- interaction --------------------------------------------------------------------------------
 

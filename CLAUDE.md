@@ -93,6 +93,9 @@ engine/Godot.exe --path . --resolution 1920x1080 --script world/profile_expediti
   * New materials in this style need the same conversion, or they come out pale.
 * **No preset uses MSAA.** Its edge samples fall outside leaf triangles, where those conversions gave invalid values that showed as green specks at night. FXAA instead.
 * Environment: linear tone mapping, flat tinted ambient, and the old sky colours and haze (`update_light`). Cloud shadows are off (`cloud_light` = 0).
+* **`GLOOM` in `island.gd` (0.85) sets how grim the island looks** (Kesav, 23 December 2026: horror, not holiday). 0 is v9's sunny tropics with neon nights, 1 a grey, dying jungle. It moves the sky, haze and sun (`update_light`) and the night glow (`foxfire`). Through the shader global `gloom` it also moves the plants (`nature_palette`), the water, the glowing moss and the butterflies.
+* **No floating labels.** `name_place()` shows a place's name once, the first time you walk up to it. `marker()` is only for things you can pick up, and shows only from close by.
+* A `Color` given to a shader reaches it as linear light, even without `source_color`. A shader that ends with `pow(…, 2.2)` must turn it back first (see `surface.gdshader`), or the colour comes out nearly black.
 * Terrain noise is gradient noise with a sine-free hash. The old value noise showed square and diamond facets; other old shaders (bark, rock) may still use it.
 
 ### Other systems

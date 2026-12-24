@@ -61,6 +61,22 @@ How each step was done so far (keep doing it this way):
 | Props | Story pickups (white boxes) are **later**, not this pass |
 | Budget | **Beauty first** on the owner's RTX 2060; optimise for the GTX 1650 afterwards |
 
+## Horror look (23 December 2026, Kesav)
+
+Kesav wants the island to feel like a horror game. This goes against some of the decisions in this file, so **tanoojyt should see the pictures before it goes into `main`**:
+
+| Before | Now |
+|---|---|
+| Sunny days must read as sunny | Overcast, misty days |
+| Warmer horizons and sunsets | A dull, rusty dusk |
+| Glowing nights, Pandora-level | Cold, dark nights with a faint, sickly glow |
+| Fantasy plants: keep as they are | Same models, but faded leaves and dried, blood-brown petals |
+| Signs floating over places and items | A place's name shows once, on arrival; item tags only from close by |
+
+* To go back or meet in the middle, change `GLOOM` in `island.gd` (0 is the old look).
+* Three fixes don't depend on it. The flashlight, flares and lamps are brighter, because their old values barely showed under Forward+. Wood built in code is brown again; its colour was being converted twice, which made it nearly black. Fireflies fade out right in front of your eyes.
+* Not done yet: the crashed plane and the pickups are still plain boxes, and the main menu picture is still sunny.
+
 ## Order (pictures and tests after each step)
 
 1. **Terrain**: smooth the faceted 4 m shapes (no pyramid peaks or tent ridges), erosion-like detail, soft normals; the waterfall and river banks.

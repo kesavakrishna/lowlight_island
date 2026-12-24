@@ -20,6 +20,7 @@ uniform vec3 shore_phase = vec3(0.0);
 uniform float shore_wander = 0.0;
 uniform float clarity = 15.0;          // metres you can see through it
 uniform vec4 scatter_color : source_color = vec4(0.02, 0.13, 0.27, 1.0);
+global uniform float gloom;  // island.gd GLOOM
 uniform int ssr_steps = 12;            // 0 = sky reflection only (Low preset)
 uniform sampler2D detail_map : repeat_enable, filter_linear_mipmap;
 uniform sampler2D scene_color : hint_screen_texture, repeat_disable, filter_linear;
@@ -163,6 +164,8 @@ void fragment() {
 			float shallow = exp(-thickness * 0.35) * (1.0 - night_amount * 0.7);
 			body_color += vec3(0.0, 0.09, 0.08) * shallow * (1.0 - exposure * 0.5);
 		}
+		// Gloom: murky water instead of a turquoise lagoon.
+		body_color = mix(body_color, dot(body_color, vec3(0.3, 0.5, 0.2)) * vec3(0.9, 1.0, 0.9), 0.7 * gloom);
 
 		// Reflection: sky, then the scene by a short screen-space march where the preset allows.
 		vec3 reflection = mix(sky_tint.rgb, sky_zenith.rgb, 1.0 - exp(-3.2 * max(bounce.y, 0.0)));

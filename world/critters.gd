@@ -15,6 +15,7 @@ const BUTTERFLY_SHADER := """
 shader_type spatial;
 render_mode cull_disabled, depth_prepass_alpha;
 global uniform float night_amount;
+global uniform float gloom;
 varying float phase;
 void vertex() {
 	phase = INSTANCE_CUSTOM.x*6.283;
@@ -29,7 +30,8 @@ void fragment() {
 	vec2 w = UV*2.0-1.0;
 	float wing = 1.0-smoothstep(0.75, 1.0, length(vec2(abs(w.x)-0.35, w.y)*vec2(1.3, 1.0)));
 	if (wing < 0.5) { discard; }
-	ALBEDO = mix(COLOR.rgb, vec3(0.08), smoothstep(0.55, 0.75, length(vec2(abs(w.x)-0.35, w.y))));
+	vec3 tint = mix(COLOR.rgb, vec3(0.42, 0.4, 0.35), 0.8*gloom);  // gloom turns the butterflies into pale moths
+	ALBEDO = mix(tint, vec3(0.08), smoothstep(0.55, 0.75, length(vec2(abs(w.x)-0.35, w.y))));
 	ROUGHNESS = 0.8;
 }
 """

@@ -38,7 +38,9 @@ void vertex() {
 void fragment() {
 	vec3 p = surface_point * grain;
 	float mottling = noise3(p) * 0.66 + noise3(p * 4.1) * 0.25 + noise3(p * 11.7) * 0.09;
-	vec3 color = base_color.rgb * (1.0 + (mottling - 0.48) * variation * 1.20);
+	// The engine hands base_color over as linear light. Everything here is mixed in display colours and converted
+	// once at the end; converting base_color twice had turned wood nearly black and red.
+	vec3 color = pow(base_color.rgb, vec3(1.0 / 2.2)) * (1.0 + (mottling - 0.48) * variation * 1.20);
 	float relief = mottling;
 	if (bark) {
 		float broad = noise3(world_pos*vec3(0.73,0.38,0.73));

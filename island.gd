@@ -182,6 +182,7 @@ var forest_features := preload("res://world/forest_features.gd").new()  # v9: fo
 var waters: Array[ShaderMaterial] = []
 var rock_noise := FastNoiseLite.new()
 var supply_caches: Array[Node3D] = []
+var unseen_places: Array = []        # [position, name] of every place you haven't walked up to yet
 const HOWL := preload("res://audio/howl.wav")
 const LOWLIGHT_HOWL := preload("res://audio/lowlight_howl.wav")   # the boss has a throat of his own
 var howl := AudioStreamPlayer3D.new()
@@ -223,6 +224,13 @@ var side := Vector3.BACK
 # in the water update (WATER-PLAN.md). Viewers such as the forest walk turn the story off.
 var story_enabled := true
 const EXPEDITION_PACE := 0.5         # the day-night cycle runs at half speed (about 7 minutes)
+# How grim the island looks (Kesav, 23 December 2026: horror, not holiday). 0 is v9's sunny tropics with neon
+# nights; 1 is a grey, dying jungle. It sets the daylight, the plants' colours and the night glow together.
+const GLOOM := 0.85
+# The sky's colours by day, at dusk and at night: first v9's, then the grim ones GLOOM moves them toward.
+const HORIZON := [[Color("b4d4ee"),Color("f2a86a"),Color("243754")],[Color("9b9e8d"),Color("7a6158"),Color("1d282c")]]
+const ZENITH := [[Color("2a6cc8"),Color("566098"),Color("0a1530")],[Color("5c6866"),Color("49454a"),Color("080d12")]]
+const CLOUDS := [[Color("fbfcff"),Color("ffc592"),Color("2b3d5c")],[Color("aeb1a4"),Color("7f726b"),Color("2a3437")]]
 var story: Node                      # story/expedition.gd, or null when story_enabled is off
 var settings := preload("res://ui/settings.gd").new()  # pause menu, quality presets, sensitivity, volume
 var water := preload("res://world/water.gd").new()        # every water body: surface, waves, depth, flow, swimming
@@ -555,7 +563,7 @@ func _ready() -> void:
 	camera.add_child(light)
 	light.spot_range = 24
 	light.spot_angle = 30
-	light.light_energy = 2.4
+	light.light_energy = 16.0  # 2.4 was set for the old renderer, and barely showed in this one
 	light.shadow_enabled = true
 	light.light_color = Color("ffddae")
 	light.hide()
@@ -878,7 +886,7 @@ func build_world() -> void:
 	atmosphere.tonemap_mode = Environment.TONE_MAPPER_AGX
 	atmosphere.tonemap_exposure = 1.1
 	atmosphere.adjustment_enabled = true
-	atmosphere.adjustment_saturation = 1.3
+	atmosphere.adjustment_saturation = lerpf(1.3,1.0,GLOOM)
 	# v9 (owner: real light shafts on every preset): volumetric fog lit by the sun through the canopy's
 	# shadows; its density follows the canopy and the time of day (update_light).
 	atmosphere.volumetric_fog_enabled = true
@@ -970,6 +978,10 @@ func build_world() -> void:
 			mesh_data.surface_set_material(index,material)
 			glow_materials.append(material)
 			ecology.colors[name_key]=material.emission
+	for material: StandardMaterial3D in glow_materials:
+		material.emission=foxfire(material.emission)
+	for kind in ecology.colors:
+		ecology.colors[kind]=foxfire(ecology.colors[kind])
 	# v8: dress_flora_materials() (photo bark, stone and leaves) is no longer called: the owner wants the
 	# matte modelled look of the earlier build back. That build ran on the Compatibility renderer, where the
 	# models' vertex colours read as display colours; Forward+ takes them as linear and they came out pale
@@ -1132,14 +1144,14 @@ func build_world() -> void:
 		cache.position.y=ground_surface_height(cache.position)-.03
 		for i in range(4):
 			timber(cache,Vector3(0,0.08+i*0.11,0),Vector3(1.1,0.1,0.58),Color("93714c"))
-		marker(cache,"PLANKS",0.85)
+		marker(cache,"Planks",0.85)
 		supply_caches.append(cache)
 	rng.randf_range(-6,6)  # the old battery's draw: keeps every island identical until the water update
-	marker_at(tree,"TREEHOUSE",2.2)
-	marker_at(cave,"CAVE",3.75)
+	name_place(tree,"Treehouse")
+	name_place(cave,"Cave")
 	for basin in range(swamps.size()):
 		var marsh:=swamps[basin]
-		marker_at(marsh,"MARSH",1.9)
+		name_place(marsh,"Marsh")
 		for i in range(15):
 			var angle := TAU*i/15.0
 			var amount := rng.randf_range(0.85,1.06)
@@ -3924,19 +3936,21 @@ func marsh_reed_mesh(seed_head: bool) -> ArrayMesh:
 					blades.add_vertex(radial*ring.x + Vector3(0.028,1.0,0.036)*ring.y)
 	return blades.commit()
 
-func marker_at(pos: Vector3, label: String, height: float) -> void:
-	var anchor := Node3D.new()
-	add_child(anchor)
-	anchor.position = pos
-	marker(anchor,label,height)
+# Nothing floats over the island: a place's name shows once, the first time you walk up to it (check_hints).
+func name_place(pos: Vector3, label: String) -> void:
+	unseen_places.append([pos,label])
 
+# A small tag over something you can pick up. It fades in only when you are nearly within reach.
 func marker(parent: Node3D, label: String, height: float) -> void:
 	var tag := Label3D.new()
 	tag.text = label
 	tag.font_size = 40
-	tag.pixel_size = 0.012
+	tag.pixel_size = 0.0035
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	tag.modulate = Color("f8dfae")
+	tag.modulate = Color("d9cdb0")
+	tag.visibility_range_end = 4.5
+	tag.visibility_range_end_margin = 1.5
+	tag.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	parent.add_child(tag)
 	tag.position.y = height
 
@@ -4291,6 +4305,12 @@ func check_hints(delta: float) -> void:
 	if hint_clock > 0.0 or quiet:
 		return
 	hint_clock = 0.5
+	for place in unseen_places:
+		var way: Vector3 = place[0]-player.position
+		if notice.text == "" and Vector2(way.x,way.z).length() < 16.0:
+			show_message(place[1])
+			unseen_places.erase(place)
+			break
 	var k := func(id: String) -> String: return Prefs.key_name(id)
 	if night_active() and time > 2.0:
 		hint("hide", "It's dark, and things hunt at night. Crouch (%s) in bushes or tall grass to hide. Your flashlight (%s) helps you see, and helps them see you." % [k.call("crouch"), k.call("light")])
@@ -5362,6 +5382,17 @@ func advance_climb(delta: float) -> void:
 	if player.position.is_equal_approx(climb_path[0]):
 		climb_path.remove_at(0)
 
+# GLOOM turns the neon night plants toward foxfire: the cold, sickly light of fungus on rotting wood.
+func foxfire(neon: Color) -> Color:
+	return neon.lerp(Color("7fb488").darkened(1.0-neon.v),GLOOM)
+
+# One of the sky's colours at this moment (`warm` is 1 at sunrise and sunset, `darkness` is 1 at night).
+func sky_color(tones: Array, warm: float, darkness: float) -> Color:
+	var day: Color = tones[0][0].lerp(tones[1][0],GLOOM)
+	var dusk: Color = tones[0][1].lerp(tones[1][1],GLOOM)
+	var night: Color = tones[0][2].lerp(tones[1][2],GLOOM)
+	return day.lerp(dusk,warm).lerp(night,darkness)
+
 func update_light(clock := -1.0) -> void:
 	if clock < 0.0:
 		clock = time
@@ -5375,6 +5406,7 @@ func update_light(clock := -1.0) -> void:
 	var darkness := 1.0-smoothstep(-0.14,0.15,solar_height)
 	var warm := (1.0-smoothstep(0.08,0.56,absf(solar_height)))*(1.0-darkness*0.78)
 	var glow := 1.0-smoothstep(FIRST_DAWN-12.0,FIRST_DAWN,clock) if clock < FIRST_DAWN else smoothstep(DAY,DAY+18.0,clock)*(1.0-smoothstep(NIGHT-14.0,NIGHT,clock))
+	glow *= 1.0-0.6*GLOOM
 	# Night-glowing plants: bright enough at full dark to bloom (the glow threshold is 1.0, so ordinary
 	# leaves never bloom; that was the old flicker).
 	for material in glow_materials: nature.set_glow(material,glow*float(material.get_meta("night_energy",2.2)))
@@ -5391,36 +5423,40 @@ func update_light(clock := -1.0) -> void:
 		lunar_phase = minf(1.04,0.61 + clock/FIRST_DAWN*0.39)
 	var sun_dir := orbital_direction(solar_phase,1.14,0.0)
 	var moon_dir := orbital_direction(lunar_phase,0.73,0.58)
-	var horizon := Color("b4d4ee").lerp(Color("f2a86a"),warm).lerp(Color("243754"),darkness).lerp(Color("4a5258").lerp(Color("141a22"),darkness),weather_dim*0.85)
-	var upper := Color("2a6cc8").lerp(Color("566098"),warm).lerp(Color("0a1530"),darkness).lerp(Color("39424a").lerp(Color("080c12"),darkness),weather_dim*0.85)
+	var gloom := GLOOM*(1.0-darkness)  # by day: thicker cloud and haze, a weaker sun
+	var horizon := sky_color(HORIZON,warm,darkness).lerp(Color("4a5258").lerp(Color("141a22"),darkness),weather_dim*0.85)
+	var upper := sky_color(ZENITH,warm,darkness).lerp(Color("39424a").lerp(Color("080c12"),darkness),weather_dim*0.85)
 	sky_material.set_shader_parameter("upper", upper)
 	sky_material.set_shader_parameter("horizon", horizon)
-	sky_material.set_shader_parameter("cloud_color",Color("fbfcff").lerp(Color("ffc592"),warm).lerp(Color("2b3d5c"),darkness).lerp(Color("2c3238"),weather_dim*0.8))
+	sky_material.set_shader_parameter("cloud_color",sky_color(CLOUDS,warm,darkness).lerp(Color("2c3238"),weather_dim*0.8))
 	sky_material.set_shader_parameter("night",darkness)
 	sky_material.set_shader_parameter("twilight",warm)
-	sky_material.set_shader_parameter("overcast",weather_dim)
+	sky_material.set_shader_parameter("overcast",maxf(weather_dim,0.85*gloom))
 	sky_material.set_shader_parameter("sun_direction",sun_dir)
 	sky_material.set_shader_parameter("moon_direction",moon_dir)
 	# Under the jungle roof: dimmer, greener ambient, filtered sun and a thicker green-grey haze.
 	var shade := canopy_shade
 	# v8: dark but readable nights (owner): a stronger moonlit-blue fill, so trunks, paths and silhouettes show
 	# without the flashlight; and less dimming under the canopy by day, where the sun's shadows already shade.
-	atmosphere.ambient_light_color = Color("cfdde6").lerp(Color("82a2e0"),darkness).lerp(Color("b4d4a8").lerp(Color("7381d4"),darkness),shade*0.5)  # v9: violet-blue under the canopy at night
-	atmosphere.ambient_light_energy = lerpf(0.5-0.06*warm,1.0,darkness)*(1.0-lerpf(-0.22,-0.65,darkness)*shade)*(1.0-0.88*indoor)*(1.0-0.45*weather_dim)+flash*1.6*(1.0-indoor)
+	var moonlit := Color("82a2e0").lerp(Color("80969c"),GLOOM)
+	var forest_night := Color("7381d4").lerp(Color("6a7f82"),GLOOM)  # v9: violet-blue under the canopy at night
+	atmosphere.ambient_light_color = Color("cfdde6").lerp(moonlit,darkness).lerp(Color("b4d4a8").lerp(forest_night,darkness),shade*0.5)
+	atmosphere.ambient_light_energy = lerpf(0.5-0.06*warm,1.0-0.3*GLOOM,darkness)*(1.0-lerpf(-0.22,-0.65,darkness)*shade)*(1.0-0.88*indoor)*(1.0-0.45*weather_dim)+flash*1.6*(1.0-indoor)
 	# v9: most of the fill comes from the sky (blue above, green bounce below); the tint colour above takes
 	# over under the canopy and at night.
 	atmosphere.ambient_light_sky_contribution = lerpf(0.85,0.3,darkness)*(1.0-0.45*shade)
 	sky_material.set_shader_parameter("ground_bounce",Vector3(0.07,0.09,0.035)*sunlight*(1.0-0.6*weather_dim)+Vector3(0.008,0.01,0.018)*darkness)
 	# v8: the old build's haze (694412c): the horizon colour, a little thicker under the canopy and in marshes.
 	# Aerial perspective: distant land fades toward a deeper blue than the horizon, so far ridges keep their shape.
-	atmosphere.fog_light_color = horizon.lerp(upper,0.4*(1.0-warm)).lerp(Color("55745c").lerp(Color("332f6e"),darkness),shade*0.6)  # v9: indigo night haze in the forest
-	atmosphere.fog_sun_scatter = 0.28*(1.0-darkness)*(1.0-weather_dim)
+	var night_haze := Color("332f6e").lerp(Color("1c2829"),GLOOM)  # v9: indigo night haze in the forest
+	atmosphere.fog_light_color = horizon.lerp(upper,0.4*(1.0-warm)).lerp(Color("55745c").lerp(night_haze,darkness),shade*0.6)
+	atmosphere.fog_sun_scatter = 0.28*(1.0-darkness)*(1.0-weather_dim)*(1.0-0.7*gloom)
 	var marsh := swamp_weight(player.position)
-	atmosphere.fog_density = lerpf(0.0011,0.0062,darkness)+marsh*lerpf(0.0022,0.008,darkness)+shade*lerpf(0.0036,0.0075,darkness)+weather_dim*0.008+fog_extra
+	atmosphere.fog_density = lerpf(0.0011,0.0062,darkness)+marsh*lerpf(0.0022,0.008,darkness)+shade*lerpf(0.0036,0.0075,darkness)+maxf(weather_dim*0.008,gloom*0.007)+fog_extra
 	atmosphere.fog_height_density = darkness*0.12 + marsh*lerpf(0.24,0.4,darkness)
 	# v9: light shafts: a thin volumetric haze by day, thicker under the canopy and at low sun; very thin at night.
-	atmosphere.volumetric_fog_density = (0.006+0.022*shade+0.01*warm)*(1.0-0.75*darkness)*(1.0-0.5*indoor)
-	atmosphere.volumetric_fog_albedo = Color("e8eef0").lerp(Color("ffd9a8"),warm)
+	atmosphere.volumetric_fog_density = (0.006+0.022*shade+0.01*warm+0.01*gloom)*(1.0-0.75*darkness)*(1.0-0.5*indoor)
+	atmosphere.volumetric_fog_albedo = Color("e8eef0").lerp(Color("ffd9a8"),warm).lerp(Color("c9ccbf"),gloom)
 	# Every water, terrain, rock and coral shader reads the sky and light from these globals.
 	RenderingServer.global_shader_parameter_set("sky_tint",horizon)
 	RenderingServer.global_shader_parameter_set("sky_zenith",upper)
@@ -5465,8 +5501,9 @@ func update_light(clock := -1.0) -> void:
 				var right:=lateral.normalized()
 				beam.basis=Basis(right,sun_dir,right.cross(sun_dir))
 	sun.look_at(-sun_dir)
-	sun.light_color = Color("ffeccc").lerp(Color("ff9e58"),warm)  # v9: warmer sun against the cool sky fill
-	sun.light_energy = sunlight*(2.4-warm*0.5)*(1.0-0.24*shade)*(1.0-0.7*weather_dim)  # v9: was 1.2: shade was 60% of sunlight
+	var pale_sun := Color("e6e3d2").lerp(Color("b98d76"),warm)
+	sun.light_color = Color("ffeccc").lerp(Color("ff9e58"),warm).lerp(pale_sun,gloom)  # v9: warmer sun against the cool sky fill
+	sun.light_energy = sunlight*(2.4-warm*0.5)*(1.0-0.24*shade)*(1.0-0.7*weather_dim)*(1.0-0.5*gloom)  # v9: was 1.2: shade was 60% of sunlight
 	sun.visible = sunlight > 0.012
 	moon.look_at(-moon_dir)
 	moon.light_color = moon_tint

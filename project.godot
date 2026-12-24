@@ -90,6 +90,10 @@ palette_pull={
 "type": "float",
 "value": 1.0
 }
+gloom={
+"type": "float",
+"value": 0.0
+}
 wind_dir={
 "type": "vec2",
 "value": Vector2(0.924, 0.381)

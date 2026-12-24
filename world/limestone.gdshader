@@ -100,6 +100,8 @@ void fragment() {
 	// Speed-pass fix (night glow): the moss on rocks, cliffs and boulders glows teal at night, in broad
 	// patches (stable: whole moss surfaces, no specks), so the glow reads forest-wide, not as a trail stripe.
 	float glow_patch = smoothstep(0.56, 0.74, noise2(world.xz * 0.09 + 3.0));
-	EMISSION += mix(vec3(0.04, 0.5, 0.46), vec3(0.3, 0.12, 0.55), smoothstep(0.55, 0.72, noise2(world.xz * 0.04 + 9.0))) * moss * glow_patch * night_amount * 0.22;
+	vec3 moss_glow = mix(vec3(0.04, 0.5, 0.46), vec3(0.3, 0.12, 0.55), smoothstep(0.55, 0.72, noise2(world.xz * 0.04 + 9.0)));
+	moss_glow = mix(moss_glow, vec3(0.05, 0.11, 0.06), gloom);  // barely there, and sickly rather than neon
+	EMISSION += moss_glow * moss * glow_patch * night_amount * 0.22;
 	ROUGHNESS = 0.94;
 }
