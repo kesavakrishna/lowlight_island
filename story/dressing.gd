@@ -26,6 +26,8 @@ func setup(game, story) -> void:
 
 func _process(delta: float) -> void:
 	clock += delta
+	if not g.camera.is_inside_tree():
+		return  # still loading: the player and the camera come last
 	# While you look away, the coat and the doll turn to you.
 	for w in watchers:
 		var way: Vector3 = g.camera.global_position-w[0].global_position

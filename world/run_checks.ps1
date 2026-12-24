@@ -22,7 +22,8 @@ function Run-Check($script, $solo) {
 	$lines = @(Get-Content $log, "$log.err" -ErrorAction SilentlyContinue)
 	$lines | Where-Object { $_ -cmatch "FAIL|SCRIPT ERROR|Parse Error" } | Select-Object -First 12 | Add-Content $out
 	$pass = ($lines | Where-Object { $_ -cmatch "PASS" }).Count
-	$fail = ($lines | Where-Object { $_ -cmatch "FAIL" }   # case-sensitive: "0 failures" is not a failure).Count
+	# -cmatch: case-sensitive, so a line such as "0 failures" is not a failure
+	$fail = ($lines | Where-Object { $_ -cmatch "FAIL" }).Count
 	"pass $pass fail $fail exit $($p.ExitCode)" | Add-Content $out
 	if ($p.ExitCode -ne 0 -or $fail -gt 0 -or ($lines -cmatch "SCRIPT ERROR|Parse Error")) { $script:failed = $true }
 }
