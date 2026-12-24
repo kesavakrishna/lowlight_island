@@ -43,6 +43,7 @@ var door_seen := -1.0              # client: last door strength the host reporte
 var history: Array = []            # host: every shared event so far, replayed to a player who reconnects
 var replaying := false             # applying a replay: no messages or journal pop-ups
 var away_time := {}                # host: peer -> seconds since they dropped
+var rejoining := {}                # host: peers who reconnected and are rebuilding the island (the run waits)
 const QUIET := ["msg", "flare", "ping", "end"]   # events not worth replaying
 var test_down_at := -1.0           # --test-down=T (host): knock the first teammate down at time T
 var test_start_time := 0.0        # --start-time=T (host): start the clock at T (e.g. 40 for daylight)
@@ -108,6 +109,7 @@ func _built(peer: int) -> void:
 # A player who reconnected has rebuilt the island: replay the run so far, give back their gear, let them in.
 func catch_up(peer: int) -> void:
 	var s = by_peer[peer]
+	rejoining.erase(peer)
 	_rpc_replay.rpc_id(peer, history, g.time, crew_inv.get(peer, {}))
 	world_event("back", [peer])
 	print("[coop] %s is back in the run" % s.name)
@@ -883,8 +885,8 @@ func check_end() -> void:
 	for s in g.survivors:
 		if s.active() or (s.invisible and not s.down and not s.escaped and not s.away):
 			return
-		if s.away and away_time.has(s.peer):
-			return   # still waiting for them to reconnect
+		if s.away and (away_time.has(s.peer) or rejoining.has(s.peer)):
+			return   # still waiting for them to reconnect, or to finish rebuilding the island
 	var aboard := 0
 	for s in g.survivors:
 		if s.escaped:
@@ -908,6 +910,7 @@ func _on_peer_rejoined(old: int, new: int) -> void:
 	if not is_host or not by_peer.has(old):
 		return
 	world_event("rejoined", [old, new])   # everyone (and the history) now uses the new id
+	rejoining[new] = true
 	var params: Dictionary = Net.match_params
 	params["rejoin_at"] = by_peer[new].position if by_peer.has(new) else Vector3.ZERO
 	away_time.erase(new)
@@ -939,6 +942,7 @@ func _on_peer_left(peer: int) -> void:
 		return
 	away_time[peer] = 0.0
 	built.erase(peer)
+	rejoining.erase(peer)   # dropped again while rebuilding: back to the grace period
 	world_event("left", [peer])
 	world_event("msg", ["%s lost their connection. Their place is held for %d s." % [survivor_name(peer), roundi(Net.RECONNECT_GRACE)], 4.0])
 	if g.started:

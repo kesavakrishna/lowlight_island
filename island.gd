@@ -707,6 +707,7 @@ func session_rejoined() -> bool:
 func _on_roster_changed() -> void:
 	var session := net()
 	if autostart > 0 and session.is_host and not session.in_match and session.roster.size() >= autostart:
+		autostart = 0   # once per launch: a test host never loops into a second run
 		if autostart_mode == "continue":
 			session.start_match("expedition", preload("res://story/expedition.gd").read_crew_save())
 		else:
@@ -763,6 +764,22 @@ func smoke_report() -> void:
 		moved, player.position.length()])
 	print("FINGERPRINT " + fingerprint_parts())
 	get_tree().quit()
+
+# The island can be freed before it builds (from the main menu or the lobby into a co-op run). Free the nodes
+# its members made but never put in the tree (player, camera, HUD labels...), so nothing leaks.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		free_orphans(self)
+
+# Free the nodes an object's variables hold that were never added to the tree, and theirs in turn (ui/settings.gd
+# makes its panel's controls up front and adds them only in setup()).
+static func free_orphans(owner: Object) -> void:
+	for p in owner.get_property_list():
+		if p.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:
+			var v = owner.get(p.name)
+			if typeof(v) == TYPE_OBJECT and is_instance_valid(v) and v is Node and v != owner and v.get_parent() == null:
+				free_orphans(v)
+				v.free()
 
 func material(color: Color) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()

@@ -10,7 +10,8 @@
 #   noise     how far your own sounds carry, in metres. Creatures closer than that hear you
 #             (island.update_creature, population.update_hollow).
 #
-# Sounds load with load_from_file (as the howl always has), so new files need no import step. Each name
+# Sounds load as imported resources (what an exported build carries); a new file that hasn't been imported yet
+# loads straight from disk, so it plays without an import step while working in the project. Each name
 # below is a path under audio/ without extension: .ogg is used when present, else .wav. A set is a folder
 # of numbered takes (01.wav, 02.wav, ...), played in random order without repeats, with small changes in
 # pitch and level.
@@ -177,17 +178,21 @@ func setup(game) -> void:
 # ---- loading ------------------------------------------------------------------------------------
 func stream(path: String, loop := false) -> AudioStream:
 	var base := DIR+path
-	if FileAccess.file_exists(base+".ogg"):
-		var ogg := AudioStreamOggVorbis.load_from_file(base+".ogg")
-		ogg.loop = loop
-		return ogg
-	if FileAccess.file_exists(base+".wav"):
-		var wav := AudioStreamWAV.load_from_file(base+".wav")
-		if loop:
-			wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
-			wav.loop_begin = 0
-			wav.loop_end = wav.data.size()/(2*(2 if wav.stereo else 1))
-		return wav
+	for ext in [".ogg", ".wav"]:
+		var s: AudioStream = null
+		if ResourceLoader.exists(base+ext):
+			s = (load(base+ext) as AudioStream).duplicate()  # a copy, so looping one use doesn't loop the others
+		elif FileAccess.file_exists(base+ext):
+			s = AudioStreamOggVorbis.load_from_file(base+ext) if ext == ".ogg" else AudioStreamWAV.load_from_file(base+ext)
+		if s == null:
+			continue
+		if s is AudioStreamOggVorbis:
+			s.loop = loop
+		elif loop:
+			s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			s.loop_begin = 0
+			s.loop_end = int(s.get_length()*s.mix_rate)  # in frames, whatever the compression
+		return s
 	return null
 
 func sound_set(path: String, pitch := 1.06, level := 2.0) -> AudioStreamRandomizer:

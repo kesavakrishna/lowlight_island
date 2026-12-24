@@ -163,7 +163,7 @@ file for file.
 
 **Not coming over, because this project decided differently:**
 
-- dev's full set of generated sound effects. Here, creature howls are the only sound (owner's rule). Captions in phase 5 still help.
+- dev's generated sound effects. The game now has world-v7's recorded sound pass (footsteps, ambience, water, weather, menu music) and the Lowlight's own sounds instead; howl captions still help.
 - dev's four creature types. This game has its own six.
 - dev's keeper's notes and skiff. The Expedition tells that story here.
 - Git LFS. This repository stores models directly; switching would change everyone's setup.

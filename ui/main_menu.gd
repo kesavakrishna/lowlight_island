@@ -50,8 +50,7 @@ func setup(game, with_buttons: bool) -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_STOP  # clicks on the picture never reach the game
 	add_child(root)
-	var image := Image.load_from_file(PICTURE)
-	picture.texture = ImageTexture.create_from_image(image)
+	picture.texture = load(PICTURE)  # the imported texture, which an exported build carries
 	picture.set_anchors_preset(Control.PRESET_FULL_RECT)
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
