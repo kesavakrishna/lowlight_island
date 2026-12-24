@@ -5,7 +5,7 @@ extends Node
 #   * Each game moves its own player (all of island.gd's walking, climbing and hiding code runs as in solo)
 #     and sends its survivor record 20 times a second. Everyone builds the same island from the shared seed.
 #   * The host owns the world: the clock, every creature (they hunt the nearest survivor, see
-#     island.gd nearest_survivor), the battery, the radio, the cave door, the wood caches, who is down,
+#     island.gd nearest_survivor), the story's shared state (net events below), the cave door, the wood caches, who is down,
 #     who is aboard, and when the run ends. Clients ask (request) and the host announces (world_event).
 #   * Clients draw the host's creatures from a 15 Hz snapshot and keep the clock in step with it.
 # A caught survivor goes down instead of ending the run; a teammate helps them up by holding E beside them.
@@ -25,7 +25,6 @@ var build_wait := 0.0
 var send_clock := 0.0
 var snap_clock := 0.0
 var last_sent := Vector3.ZERO
-var battery_carrier := 0           # peer id carrying the battery, 0 when it lies somewhere
 var revive_target = null           # survivor this player is helping up (E held)
 var revive_time := 0.0
 var snapshots := 0                 # client: snapshots received (smoke test)
@@ -47,7 +46,7 @@ var away_time := {}                # host: peer -> seconds since they dropped
 const QUIET := ["msg", "flare", "ping", "end"]   # events not worth replaying
 var test_down_at := -1.0           # --test-down=T (host): knock the first teammate down at time T
 var test_start_time := 0.0        # --start-time=T (host): start the clock at T (e.g. 40 for daylight)
-var test_skip_night := false       # --test-skip-night (host): jump to the pickup dawn once the radio is powered
+var test_skip_night := false       # --test-skip-night (host): once the lamp is lit, run the clock on to the ship
 
 func setup(game) -> void:
 	g = game
@@ -287,8 +286,6 @@ func _physics_process(delta: float) -> void:
 			if not s.local:
 				down(s, g.creature, g.creature_anim, "Hollow")
 				break
-	if is_host and test_skip_night and g.powered and g.time < g.NIGHT:
-		g.time = g.NIGHT + 1.0
 	if is_host and test_skip_night and g.story != null and g.story.lit and not g.story.ship_ready:
 		# Expedition test: jump into the night the lamp draws, then on to the dawn that brings the ship.
 		if not g.story.saw_night_lit and not g.night_active():
@@ -359,7 +356,7 @@ func pack_state() -> Array:
 	for i in FLAGS.size():
 		if me.get(FLAGS[i]):
 			bits |= 1 << i
-	return [me.position, me.yaw, me.pitch, bits, me.canopy, g.perches.find(me.perch) if me.perch != null else -1, me.climb_end_y, me.speed, me.eye, me.look]
+	return [me.position, me.yaw, me.pitch, bits, me.canopy, g.perches.find(me.perch) if me.perch != null else -1, me.climb_end_y, me.speed, me.eye, me.look, me.noise]
 
 # Client -> host: this player's state. The host passes it on to everyone else who is ready.
 @rpc("any_peer", "unreliable_ordered")
@@ -378,7 +375,7 @@ func _rpc_peer_state(peer: int, data: Array) -> void:
 
 func set_state(peer: int, data: Array) -> void:
 	var s = by_peer.get(peer)
-	if s == null or s.local or data.size() < 10:
+	if s == null or s.local or data.size() < 11:
 		return
 	remote_inputs += 1
 	s.position = data[0]
@@ -394,6 +391,7 @@ func set_state(peer: int, data: Array) -> void:
 	s.speed = data[7]
 	s.eye = data[8]
 	s.look = data[9]
+	s.noise = data[10]
 
 # Host -> clients: the clock and every creature a survivor could see.
 func snapshot() -> Array:
@@ -564,21 +562,6 @@ func handle_request(peer: int, kind: String, args: Array) -> void:
 			var i: int = args[0]
 			if i >= 0 and i < g.supply_caches.size() and g.supply_caches[i].visible:
 				world_event("wood", [i, peer])
-		"pickup":
-			if g.battery.visible and battery_carrier == 0 and not s.down:
-				world_event("battery", [false, g.battery.position, peer])
-		"drop":
-			if battery_carrier == peer:
-				world_event("battery", [true, args[0], 0])
-		"power":
-			if battery_carrier == peer and not g.powered:
-				world_event("power", [peer])
-		"door":
-			world_event("door", args)
-		"escape":
-			if g.powered and g.time >= g.NIGHT and not s.escaped and not s.down:
-				world_event("escaped", [peer])
-				check_end()
 		"climbed":
 			var i: int = args[0]
 			if i >= 0 and i < g.perches.size() and g.chase and g.hunted == s and g.creature.position.distance_to(s.position) < 25.0 \
@@ -660,7 +643,7 @@ func apply_event(kind: String, args: Array) -> void:
 	g.quiet = replaying
 	if not replaying:
 		log_moment(kind, args)
-	if kind in ["battery", "power", "down", "revive", "escaped", "left", "end", "take", "install", "light", "ship", "day", "ping", "back", "rejoined"]:
+	if kind in ["down", "revive", "escaped", "left", "end", "take", "install", "light", "ship", "day", "ping", "back", "rejoined"]:
 		print("[coop] %s %s" % [kind, args])
 	match kind:
 		"wood":
@@ -668,25 +651,6 @@ func apply_event(kind: String, args: Array) -> void:
 			if int(args[1]) == local:
 				g.wood += 4
 				g.show_message("Picked up four planks")
-		"battery":
-			var lying: bool = args[0]
-			battery_carrier = int(args[2])
-			g.battery.position = args[1]
-			g.battery.visible = lying
-			g.carrying = battery_carrier == local
-			for s in g.survivors:
-				s.carrying = s.peer == battery_carrier
-			if battery_carrier == local:
-				g.show_message("You have the battery. Carry it to the radio mast.")
-			elif battery_carrier != 0:
-				g.show_message("%s has the battery." % survivor_name(battery_carrier))
-		"power":
-			g.powered = true
-			battery_carrier = 0
-			g.carrying = false
-			for s in g.survivors:
-				s.carrying = false
-			g.show_message("%s powered the radio. Rescue confirmed: board at the dock after dawn." % survivor_name(int(args[0])), 6.0)
 		"door":
 			g.door_built = args[0]
 			g.door_broken = args[1]
@@ -724,9 +688,9 @@ func apply_event(kind: String, args: Array) -> void:
 			s.escaped = true
 			if s.local:
 				g.carrying = false
-				g.show_message("You're aboard the rescue boat.\nWaiting for the others...", 0.0)
+				g.show_message("You're aboard the ship.\nWaiting for the others...", 0.0)
 			else:
-				g.show_message("%s is aboard the boat." % s.name, 4.0)
+				g.show_message("%s is aboard the ship." % s.name, 4.0)
 		"left":
 			var s = by_peer.get(int(args[0]))
 			if s != null:
@@ -801,8 +765,6 @@ func apply_event(kind: String, args: Array) -> void:
 func log_moment(kind: String, args: Array) -> void:
 	var who := func(i: int) -> String: return "You" if args.size() > i and int(args[i]) == g.me.peer else survivor_name(int(args[i])) if args.size() > i else "?"
 	match kind:
-		"battery": g.moment(("%s picked up the battery" % who.call(2)) if not bool(args[0]) else "The battery was set down")
-		"power": g.moment("%s powered the radio" % who.call(0))
 		"down":
 			g.moment("%s went down: %s" % [who.call(0), str(args[1])])
 			if int(args[0]) == g.me.peer:
@@ -845,8 +807,6 @@ func down(s, body: Node3D, anim: AnimationPlayer, kind: String, reason := "") ->
 		for c in g.population.list:
 			if c.body == body:
 				g.population.end_chase(c, "patrol")
-	if battery_carrier == s.peer:
-		world_event("battery", [true, s.position, 0])
 	world_event("down", [s.peer, reason if reason != "" else "A %s caught you." % kind])
 	check_end()
 
@@ -929,7 +889,7 @@ func check_end() -> void:
 	for s in g.survivors:
 		if s.escaped:
 			aboard += 1
-	var boat := "the ship" if g.story != null else "the rescue boat"
+	var boat := "the ship"
 	if aboard == 0:
 		end_run(false, "Nobody made it to %s." % boat)
 	elif aboard == g.survivors.size():
@@ -961,8 +921,6 @@ func _remap(old: int, new: int) -> void:
 	by_peer.erase(old)
 	s.peer = new
 	by_peer[new] = s
-	if battery_carrier == old:
-		battery_carrier = new
 	if crew_inv.has(old):
 		crew_inv[new] = crew_inv[old]
 		crew_inv.erase(old)
@@ -979,8 +937,6 @@ func _remap(old: int, new: int) -> void:
 func _on_peer_left(peer: int) -> void:
 	if not is_host or not by_peer.has(peer):
 		return
-	if battery_carrier == peer:
-		world_event("battery", [true, by_peer[peer].position, 0])
 	away_time[peer] = 0.0
 	built.erase(peer)
 	world_event("left", [peer])

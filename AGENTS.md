@@ -7,7 +7,7 @@ This folder is the current playable game: Godot 4.5.1, GDScript, Compatibility r
 Read these before changing anything, in this order:
 
 1. **CLAUDE.md**: the full project handoff. It covers:
-   - controls and the six-minute loop
+   - controls and the Expedition
    - stealth and climbing
    - which file and function does what
    - the creatures (`creatures/`)
@@ -23,7 +23,7 @@ Read these before changing anything, in this order:
 ## Rules
 
 - Make the smallest change that does the job, and reuse existing helpers.
-- Keep the rescue loop, climbing, creatures and tests working.
+- Keep the Expedition, co-op, climbing, creatures and tests working.
 - Read the latest files on disk before editing. Claude also works in this folder, so never edit at the same time.
 - **Owner decisions not to undo without asking:**
   - Big forests at about 55% of land, with 2–3 open plains.

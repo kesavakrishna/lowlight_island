@@ -13,3 +13,11 @@ capture-v5.txt
 
 # Windows builds (Build-Windows.ps1)
 /build/
+
+# Review contact sheets (large; regenerate with world/capture_look.gd)
+world/review/look/
+world/review/tour/
+world/review/scenery/
+
+# Sound pass: Freesound originals (large; re-download with audio/tools/freesound.mjs get <id>)
+audio/raw/

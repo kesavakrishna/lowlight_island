@@ -18,7 +18,6 @@ const ACTIONS := [
 
 static var loaded := false
 static var keys := {}             # action id -> physical keycode
-static var sensitivity := 1.0     # times the default 0.0023 rad per pixel
 static var invert_y := false
 static var fov := 76.0
 static var brightness := 1.0      # tonemap exposure multiplier
@@ -37,7 +36,6 @@ static func ensure() -> void:
 		return
 	for a in ACTIONS:
 		keys[a[0]] = int(cfg.get_value("keys", a[0], a[2]))
-	sensitivity = float(cfg.get_value("view", "sensitivity", sensitivity))
 	invert_y = bool(cfg.get_value("view", "invert_y", invert_y))
 	fov = float(cfg.get_value("view", "fov", fov))
 	brightness = float(cfg.get_value("view", "brightness", brightness))
@@ -52,7 +50,6 @@ static func save() -> void:
 	var cfg := ConfigFile.new()
 	for id in keys:
 		cfg.set_value("keys", id, keys[id])
-	cfg.set_value("view", "sensitivity", sensitivity)
 	cfg.set_value("view", "invert_y", invert_y)
 	cfg.set_value("view", "fov", fov)
 	cfg.set_value("view", "brightness", brightness)

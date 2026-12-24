@@ -26,15 +26,15 @@ LOWLIGHT ISLAND
 Run LowlightIsland.exe. Windows may say the app is unrecognised (it isn't signed): choose
 "More info", then "Run anyway". Building the island takes a little while at the start.
 
-Solo: click to start. X switches between the six-minute Rescue and the Expedition.
+Solo: NEW GAME on the main menu (or LOAD GAME to continue).
 
 With friends (2-4 players, everyone on this same version):
-1. Press M on the title screen.
+1. Click MULTIPLAYER on the main menu.
 2. One player clicks Host. Allow the game through the Windows firewall if asked.
 3. The others type the host's address and click Join.
    - Same Wi-Fi: the local address the host's lobby shows.
    - Different homes: install Tailscale (free) on every PC and use the host's Tailscale address.
-4. The host clicks Start run.
+4. The host clicks Start Expedition.
 A caught player goes down; hold E beside them to help them up. More in CO-OP.md.
 
 Saves are in %APPDATA%\Godot\app_userdata\Lowlight Island\.

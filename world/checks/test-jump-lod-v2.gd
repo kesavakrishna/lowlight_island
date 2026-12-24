@@ -67,15 +67,22 @@ func test():
 	# Jump on the branch and land back on it, still in the tree.
 	h = await jump_peak(g,site.seat+Vector3.UP*0.05)
 	check(h > 0.6 and g.perch != null and g.player.position.y > site.seat.y-0.5,"jump on a branch and land back on it (%.2f m, in tree %s)" % [h,g.perch != null])
-	# LOD: every distant tree mesh casts shadows and takes over no closer than 10 m.
+	# LOD: every distant tree mesh takes over no closer than 10 m. Cohesion pass: the swap is
+	# world/nature.gdshaderinc's dither (instance parameter lod_fade, z..w = fading in), not the engine's fade
+	# margin; the engine's own range must not cut the model before the dither brings it in.
 	var distant := 0
 	var bad := 0
 	for node in g.find_children("*","MeshInstance3D",true,false):
 		var m: MeshInstance3D = node
-		if m.visibility_range_begin > 0.0 and not m.is_in_group("canopy_horizon"):
+		var fade = m.get_instance_shader_parameter("lod_fade")
+		if fade is Vector4 and fade.w > 0.0 and not m.is_in_group("canopy_horizon"):
 			distant += 1
-			if m.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF or m.visibility_range_begin < 10.0 or m.visibility_range_begin_margin < 1.0:
+			if fade.z < 10.0 or m.visibility_range_begin > fade.z:
 				bad += 1
-	check(distant > 100 and bad == 0,"distant tree meshes cast shadows and swap at 10 m+ with a margin (%d meshes, %d wrong)" % [distant,bad])
+	check(distant > 100 and bad == 0,"distant tree meshes dissolve in at 10 m+ (%d meshes, %d wrong)" % [distant,bad])
+	# Speed pass: tree shadows come from shadow-only batches of the coarse models (island.flush_tree_casters),
+	# so the shadow never changes at the swap.
+	var casters: Array = g.find_children("*","MultiMeshInstance3D",true,false).filter(func(n) -> bool: return n.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
+	check(casters.size() > 10,"tree shadows come from shadow-only caster batches (%d)" % casters.size())
 	quit(1 if failures else 0)
 

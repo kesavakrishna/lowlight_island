@@ -1,8 +1,8 @@
 # Soak test: a host and two clients on this PC, all chaos bots (--bot=chaos) pressing random keys, walking
-# in random directions and jumping around the island, first in the Rescue, then in the Expedition. Creatures
+# in random directions and jumping around the island, in the Expedition. Creatures
 # can catch them, so downs, revives and the end of the run all happen for real. Fails on any script or
 # engine error. The host also writes a run report (--reports), which is checked for its fields.
-# Takes about 8 minutes. Results in world\soak.log.
+# Takes about 5 minutes. Results in world\soak.log.
 param([int]$Seconds = 120)
 $v = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $engine = Join-Path $v "engine\Godot_console.exe"
@@ -13,7 +13,7 @@ $failed = 0
 function Check($ok, $name) {
 	if ($ok) { $script:report += "PASS $name" } else { $script:report += "FAIL $name"; $script:failed++ }
 }
-foreach ($mode in @("rescue", "expedition")) {
+foreach ($mode in @("expedition")) {
 	$before = @(Get-ChildItem $runs -Filter *.json -ErrorAction SilentlyContinue).Count
 	$common = @("--headless", "--path", $v, "--", "--bot=chaos", "--test-saves")
 	$logs = @()

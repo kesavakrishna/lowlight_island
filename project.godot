@@ -11,9 +11,205 @@ window/size/mode=3
 window/stretch/mode="canvas_items"
 
 [rendering]
-renderer/rendering_method="gl_compatibility"
-renderer/rendering_method.mobile="gl_compatibility"
+renderer/rendering_method="forward_plus"
+renderer/rendering_method.mobile="mobile"
 anti_aliasing/quality/msaa_3d=2
+limits/global_shader_variables/buffer_size=1048576
+
+[shader_globals]
+
+water_time={
+"type": "float",
+"value": 0.0
+}
+sea_level={
+"type": "float",
+"value": -1.22
+}
+sea_state={
+"type": "float",
+"value": 0.65
+}
+sky_tint={
+"type": "color",
+"value": Color(0.77, 0.86, 0.93, 1)
+}
+sky_zenith={
+"type": "color",
+"value": Color(0.24, 0.49, 0.75, 1)
+}
+sun_dir={
+"type": "vec3",
+"value": Vector3(0, 1, 0)
+}
+moon_dir={
+"type": "vec3",
+"value": Vector3(0, 1, 0)
+}
+cloud_light={
+"type": "float",
+"value": 1.0
+}
+night_glow={
+"type": "float",
+"value": 0.0
+}
+night_amount={
+"type": "float",
+"value": 0.0
+}
+sun_light={
+"type": "color",
+"value": Color(1, 1, 1, 1)
+}
+water_map={
+"type": "sampler2D",
+"value": ""
+}
+water_map_rect={
+"type": "vec4",
+"value": Vector4(-1300, -1300, 2600, 2600)
+}
+ripple_tex={
+"type": "sampler2D",
+"value": ""
+}
+ripple_rect={
+"type": "vec4",
+"value": Vector4(0, 0, 32, 32)
+}
+plankton_glow={
+"type": "float",
+"value": 1.0
+}
+caustics_strength={
+"type": "float",
+"value": 1.0
+}
+palette_pull={
+"type": "float",
+"value": 1.0
+}
+wind_dir={
+"type": "vec2",
+"value": Vector2(0.924, 0.381)
+}
+wind_strength={
+"type": "float",
+"value": 1.0
+}
+moss_map={
+"type": "sampler2D",
+"value": ""
+}
+moss_rect={
+"type": "vec4",
+"value": Vector4(-1280, -1280, 2560, 2560)
+}
+lod_eye={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+tex_ground={
+"type": "sampler2D",
+"value": "res://world/textures/brown_mud_leaves_01_diff.jpg"
+}
+tex_ground_n={
+"type": "sampler2D",
+"value": "res://world/textures/brown_mud_leaves_01_nor_gl.jpg"
+}
+tex_grass={
+"type": "sampler2D",
+"value": "res://world/textures/leafy_grass_diff.jpg"
+}
+tex_grass_n={
+"type": "sampler2D",
+"value": "res://world/textures/leafy_grass_nor_gl.jpg"
+}
+tex_moss={
+"type": "sampler2D",
+"value": "res://world/textures/rocky_terrain_02_diff.jpg"
+}
+tex_moss_n={
+"type": "sampler2D",
+"value": "res://world/textures/rocky_terrain_02_nor_gl.jpg"
+}
+tex_cliff={
+"type": "sampler2D",
+"value": "res://world/textures/cliff_side_diff.jpg"
+}
+tex_cliff_n={
+"type": "sampler2D",
+"value": "res://world/textures/cliff_side_nor_gl.jpg"
+}
+tex_rock={
+"type": "sampler2D",
+"value": "res://world/textures/mossy_rock_diff.jpg"
+}
+tex_rock_n={
+"type": "sampler2D",
+"value": "res://world/textures/mossy_rock_nor_gl.jpg"
+}
+tex_bark={
+"type": "sampler2D",
+"value": "res://world/textures/bark_brown_02_diff.jpg"
+}
+tex_bark_n={
+"type": "sampler2D",
+"value": "res://world/textures/bark_brown_02_nor_gl.jpg"
+}
+tex_pebbles={
+"type": "sampler2D",
+"value": "res://world/textures/river_small_rocks_diff.jpg"
+}
+tex_pebbles_n={
+"type": "sampler2D",
+"value": "res://world/textures/river_small_rocks_nor_gl.jpg"
+}
+tex_sand={
+"type": "sampler2D",
+"value": "res://world/textures/coast_sand_01_diff.jpg"
+}
+tex_sand_n={
+"type": "sampler2D",
+"value": "res://world/textures/coast_sand_01_nor_gl.jpg"
+}
+canopy_light={
+"type": "float",
+"value": 1.0
+}
+grass_height={
+"type": "sampler2D",
+"value": ""
+}
+grass_mask={
+"type": "sampler2D",
+"value": ""
+}
+grass_rect={
+"type": "vec4",
+"value": Vector4(-1280, -1280, 2562, 2562)
+}
+grass_center={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+bend_0={
+"type": "vec4",
+"value": Vector4(0, -1000, 0, 0)
+}
+bend_1={
+"type": "vec4",
+"value": Vector4(0, -1000, 0, 0)
+}
+bend_2={
+"type": "vec4",
+"value": Vector4(0, -1000, 0, 0)
+}
+bend_3={
+"type": "vec4",
+"value": Vector4(0, -1000, 0, 0)
+}
 
 [autoload]
 Net="*res://net/net.gd"

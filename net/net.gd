@@ -1,6 +1,6 @@
 extends Node
 # Session layer (autoload `Net`): host or join by address over ENet, the lobby roster, and starting a run.
-# Ported from the dev branch's co-op build. The host owns the world (clock, creatures, battery, doors,
+# Ported from the dev branch's co-op build. The host owns the world (clock, creatures, the story, doors,
 # who is down or aboard); each player's game moves its own body and reports it (net/coop.gd).
 #
 # A run starts with Net.start_match() on the host: every peer gets the same seed and mode, reloads
@@ -14,7 +14,7 @@ signal peer_left(peer_id: int)
 signal peer_rejoined(old_id: int, new_id: int)
 signal peer_built(peer_id: int)
 
-const PROTOCOL_VERSION := 3
+const PROTOCOL_VERSION := 4
 const RECONNECT_GRACE := 120.0  # seconds a dropped player's slot waits for them
 const DEFAULT_PORT := 24680
 const MAX_PLAYERS := 4
@@ -28,7 +28,7 @@ var forced_seed := -1           # --seed=N replays an island on purpose
 var min_players := 2            # --autostart / tests can lower this
 var last_address := "127.0.0.1"
 var player_name := ""
-var last_mode := "rescue"       # the host's R rematch plays the same mode
+var last_mode := "expedition"   # the host's R rematch plays the same mode
 var _pending_name := ""
 var reconnecting := false        # client: trying to get back into a run
 var built_peers := {}            # host: games that have finished building this run's island
@@ -118,8 +118,8 @@ func local_addresses() -> Array:
 
 # ------------------------------------------------------------------ host side
 
-# mode: "rescue" or "expedition". save: a crew expedition save to continue (story/expedition.gd save_crew).
-func start_match(mode := "rescue", save := {}) -> void:
+# mode: "expedition" (the only mode). save: a crew expedition save to continue (story/expedition.gd save_crew).
+func start_match(mode := "expedition", save := {}) -> void:
 	if not is_host:
 		return
 	if roster.size() < min_players:

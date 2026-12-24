@@ -1,12 +1,8 @@
-# Lowlight Island: co-op
+# Lowlight Island
 
-Press **M** on the title screen to play the six-minute Rescue or the Expedition with 2–4 friends over the internet or your home network. One player hosts and the others join by address. A caught player goes down until a teammate helps them up with **E**. See [CO-OP.md](CO-OP.md) for setup, how it works, and what comes next.
+**Play with friends:** MULTIPLAYER on the main menu opens the co-op lobby for 2–4 players over the internet or your home network. One player hosts and the others join by address, then the host starts the Expedition (or continues the crew's saved one). A caught player goes down until a teammate helps them up with **E**. See [CO-OP.md](CO-OP.md) for setup and how it works. To give friends the game without Godot: `powershell -ExecutionPolicy Bypass -File Build-Windows.ps1` builds `build/LowlightIsland-windows.zip`.
 
-To give friends the game without Godot: `powershell -ExecutionPolicy Bypass -File Build-Windows.ps1` builds `build/LowlightIsland-windows.zip`.
-
-# Lowlight Island: Expedition
-
-Double-click **Expedition.cmd** (or press **X** on the title screen) for **The Last Signal**, a long expedition across the whole island. Find the keeper's page by the wreck and the journal in the keeper's cabin. Then recover three lighthouse parts:
+Double-click **Play.cmd** for **The Last Signal**, a long expedition across the whole island. (The original six-minute rescue was removed in the water update; see [WATER-PLAN.md](WATER-PLAN.md).) Find the keeper's page by the wreck and the journal in the keeper's cabin. Then recover three lighthouse parts:
 
 * the Power Core from the old mine, past a nest of sleeping Hollows
 * the Lens from a flooded lab at the bottom of the lake (the diving mask is at the fisherman's hut)
@@ -34,15 +30,40 @@ Fit the parts at the lighthouse and light the lamp. The light wakes the whole is
 
 **Keys:** **J** journal, **Z** binoculars, **1** flare, **2** glow stick, **H** bandage.
 
+**Settings:** **Esc** pauses and opens the settings: quality preset (Low, Medium, High or Ultra), mouse sensitivity, volume, full screen and a frame-rate display (**F3**). The game uses Godot's Forward+ renderer. Medium is aimed at 60 fps on a GTX 1650 at 1080p.
+
+**Water update:** in progress (see [WATER-PLAN.md](WATER-PLAN.md)). Done so far:
+
+* Real sea waves, and water coloured by its depth: crystal turquoise over sand, deep blue offshore.
+* Reflections, sun glitter, light dancing on the seabed, and glowing plankton at night.
+* A showcase lagoon near the crash, with a coral reef, a sand cay and a reef wall dropping into deep blue.
+* Rivers that flow and push you, and a better waterfall.
+* Ripples and wakes everywhere you move.
+* Swimming and diving: WASD where you look, **Space** up, **C** down, **Shift** fast stroke. Breath and stamina count.
+* Floating logs and crates, and a raft: 6 planks, built at the water's edge. **E** to board, W/S paddle, A/D turn.
+* Deep water is a refuge: land creatures won't follow you in, but the water has its own hunters.
+
+**World update:** in progress, in this folder (the previous version is `../lowlight_island`). The island now looks more like a rainforest valley:
+
+* Limestone mesas with cliffs and walkable ramps, and towers 60–120 m tall.
+* Waterfalls dropping into plunge pools.
+* Sea stacks off the coast.
+* A closed jungle canopy with mossy fallen logs, hanging moss and massed colour along the water.
+* Open plains with bands of tall grass you can hide in.
+* Forest that reaches the horizon, and layered haze.
+* Free CC0 photo textures for ground, rock and bark (see [world/textures/CREDITS.md](world/textures/CREDITS.md)).
+
+Medium uses FXAA for speed.
+
 See [STORY.md](STORY.md) for the full rules and what is built.
 
 # Lowlight Island v5
 
-Run Play.cmd for rescue or Forest-Walk.cmd for exploration. The v5 island distributes fireflies and small luminous colonies across walkable regions, lights the ground near emissive plants, mixes adjacent tree families, and keeps winding routes open on the rear shoulders of ridges.
+Forest-Walk.cmd opens exploration. The v5 island distributes fireflies and small luminous colonies across walkable regions, lights the ground near emissive plants, mixes adjacent tree families, and keeps winding routes open on the rear shoulders of ridges.
 
 # Lowlight Island v4
 
-Double-click **Play.cmd** for the solo rescue game. Click to begin, find the battery, carry it to the radio and reach the dock at pickup. **Forest-Walk.cmd** opens daytime exploration on seed 1057. Use **1** for the forest interior, **2** for the river, **3** for the glow grove and **N** for day or night. Both launchers look for a portable Godot 4.5.1 at `engine/Godot.exe` (not stored in the repository because it exceeds GitHub's file size limit; download it from godotengine.org) or use the `GODOT_EXE` environment variable. The project also opens in Godot 4.5.1 through project.godot.
+**Forest-Walk.cmd** opens daytime exploration on seed 1057. Use **1** for the forest interior, **2** for the river, **3** for the glow grove and **N** for day or night. Both launchers look for a portable Godot 4.5.1 at `engine/Godot.exe` (not stored in the repository because it exceeds GitHub's file size limit; download it from godotengine.org) or use the `GODOT_EXE` environment variable. The project also opens in Godot 4.5.1 through project.godot.
 
 ## Ecosystem rules
 

@@ -1,13 +1,9 @@
 extends Control
-# The island map (M during a run). A top-down picture of the island drawn once from the terrain, with you,
-# your crew, the places that matter for the current mode, and any pings. North (up) is the island's long axis,
-# the way the crash faces inland.
+# The island map (M during a run): the generator's own grid drawn once (regions, hill shade, rivers and
+# lakes, as world/map_terrain.gd draws it), with you, your crew, the places that matter and any pings.
+# Up is north (-z), as in world/map_terrain.gd's review map.
 
-const U0 := -350.0
-const U1 := 1150.0
-const V0 := -750.0
-const V1 := 750.0
-const SIZE := 200          # pixels per side of the drawn island
+const STEP := 2            # draw every other generator cell (320 x 320): plenty on screen, quick to draw
 
 var game                   # island.gd
 var picture: ImageTexture
@@ -24,50 +20,41 @@ func toggle() -> void:
 		picture = ImageTexture.create_from_image(draw_island())
 	queue_redraw()
 
-# Sample the island once: sea, marsh, forest and height shading.
 func draw_island() -> Image:
-	var g = game
-	var img := Image.create(SIZE, SIZE, false, Image.FORMAT_RGB8)
-	for y in SIZE:
-		for x in SIZE:
-			var p: Vector3 = to_world(Vector2(x + 0.5, y + 0.5) / SIZE)
-			var color := Color("1d3a4f")
-			if g.coast_depth(p) > 0.0:
-				var h: float = g.elevation(p)
-				color = Color("6f7a4c").lerp(Color("b9b59a"), clampf(h / 90.0, 0.0, 1.0))
-				if g.forest_field(p) > g.forest_cut:
-					color = Color("2f4a2a").lerp(Color("5d6b48"), clampf(h / 120.0, 0.0, 1.0))
-				if g.swamp_weight(p) > 0.44 or g.freshwater_distance(p) < 0.0:
-					color = Color("3d6b70")
-				color = color.darkened(0.25 * clampf(g.ground_grade(p) - 0.5, 0.0, 1.0))
-			img.set_pixel(x, y, color)
+	var gen = game.gen
+	var n: int = gen.N
+	var size: int = n / STEP
+	var img := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var tints := [Color("8fb04a"), Color("2f5f2a"), Color("3f8a7a"), Color("b0a080"), Color("e0d0a0")]
+	for z in range(size):
+		for x in range(size):
+			var i: int = z*STEP*n+x*STEP
+			var c := Color("1d4d7a").lerp(Color("4aa0b0"), clampf(1.0+gen.height[i]/20.0, 0.0, 1.0))
+			if gen.coast[i] > 0.0 or gen.height[i] > gen.SEA:
+				c = tints[gen.region[i]]
+				c = c*clampf(0.75+(gen.height[mini(i+1, n*n-1)]-gen.height[maxi(i-n, 0)])*0.15, 0.4, 1.3)
+				c = c.lerp(Color.WHITE, clampf(gen.height[i]/120.0, 0.0, 0.4))
+			match int(gen.water_kind[i]):
+				1: c = Color("2a6fd0")
+				2: c = Color("3aa8a0")
+				3: c = Color("3a8ff0")
+			img.set_pixel(x, z, c)
 	return img
 
-# Map space (0..1, up = along the axis) to the world and back.
-func to_world(m: Vector2) -> Vector3:
-	var u := lerpf(U1, U0, m.y)
-	var v := lerpf(V0, V1, m.x)
-	return game.axis * u + game.side * v
-
 func to_map(p: Vector3) -> Vector2:
-	var u: float = p.dot(game.axis)
-	var v: float = p.dot(game.side)
-	return frame.position + Vector2(inverse_lerp(V0, V1, v), inverse_lerp(U1, U0, u)) * frame.size
+	var span: float = game.gen.N*game.gen.CELL
+	return frame.position + Vector2((p.x-game.gen.ORIGIN)/span, (p.z-game.gen.ORIGIN)/span)*frame.size
 
 func places() -> Array:
-	var g = game
 	var out: Array = [["Crash", Vector3.ZERO]]
-	if g.story == null:
-		if g.battery.visible:
-			out.append(["Battery", g.battery.position])
-		out.append_array([["Radio", g.radio], ["Dock", g.dock], ["Cave", g.cave], ["Treehouse", g.tree]])
-	else:
-		var st = g.story
-		out.append_array([["Lighthouse", st.lighthouse], ["Fisherman's hut", st.hut], ["Gorge camp", st.camp]])
-		if st.pages.has(1) or st.pages.has(0):
-			out.append(["Keeper's cabin", st.cabin])
-		if st.pages.has(1):
-			out.append_array([["Old mine", st.cell_center(st.mine_cells.back())], ["Flooded lab", st.lab], ["Weather station", st.station]])
+	var st = game.story
+	if st == null:
+		return out
+	out.append_array([["Lighthouse", st.lighthouse], ["Fisherman's hut", st.hut], ["Gorge camp", st.camp]])
+	if st.pages.has(1) or st.pages.has(0):
+		out.append(["Keeper's cabin", st.cabin])
+	if st.pages.has(1):
+		out.append_array([["Old mine", st.cell_center(st.mine_cells.back())], ["Flooded lab", st.lab], ["Weather station", st.station]])
 	return out
 
 func _draw() -> void:
@@ -103,14 +90,14 @@ func _draw() -> void:
 		var at := to_map(s.position)
 		if s.local:
 			var facing: Vector3 = -game.player.global_transform.basis.z
-			var dir := Vector2(facing.dot(game.side), -facing.dot(game.axis)).normalized()
+			var dir := Vector2(facing.x, facing.z).normalized()
 			var across := Vector2(-dir.y, dir.x)
 			draw_colored_polygon(PackedVector2Array([at + dir * 11.0, at - dir * 6.0 + across * 6.0, at - dir * 6.0 - across * 6.0]), Color("ffffff"))
 		elif not s.away and not s.escaped:
 			draw_circle(at, 6.0, Color("e05050") if s.down else Color("7fd0ff"))
 			draw_string(font, at + Vector2(8, 5), s.name + (" (down)" if s.down else ""), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color("bfe6ff"))
 	draw_rect(Rect2(frame.position + Vector2(-10, -40), Vector2(frame.size.x + 20, 30)), Color(0.03, 0.05, 0.05, 0.9))
-	draw_string(font, frame.position + Vector2(4, -19), "ISLAND MAP   (up = inland from the crash)     %s  close" % game.Prefs.key_name("map"), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("d8d8d0"))
+	draw_string(font, frame.position + Vector2(4, -19), "ISLAND MAP   (up = north)     %s  close" % game.Prefs.key_name("map"), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("d8d8d0"))
 
 func _process(_delta: float) -> void:
 	if visible:

@@ -19,6 +19,7 @@ var light := false
 var spores := false
 var wading := false
 var noisy := false               # sprinting, or splashing through water
+var noise := 0.0                 # how far this player's sounds carry right now (world/sound.gd noise), metres
 var climbing := false            # on a climb route (up, down or round a trunk)
 var climb_end_y := 0.0           # height the current climb route ends at
 var perch = null                 # TreePerch the survivor stands in, or null on the ground

@@ -334,7 +334,7 @@ func move(c: Creature, goal: Vector3, speed: float, delta: float, avoid_water :=
 	next.y = game.ground_surface_height(next)
 	if avoid_water and (game.swamp_weight(next) > 0.35 or next.y < -0.3):
 		return false
-	if game.coast_depth(next) < 3.0:
+	if game.coast_depth(next) < 3.0 or game.water.too_deep(next):  # deep water is a refuge from land creatures
 		return false
 	c.body.position = next
 	face(c, next + chosen, 6.0, delta)
@@ -439,6 +439,12 @@ func update_hollow(c: Creature, delta: float, chasers: int) -> void:
 				c.detection = minf(c.detection + rate * delta, 1.0)
 	if not sees:
 		c.detection = maxf(c.detection - 0.5 * delta, 0.0)
+	# Hearing (sound pass): a sound of yours that carries this far (world/sound.gd noise) brings a patrolling
+	# Hollow over to look, to about where it came from.
+	if c.tier == 0 and c.state in ["rest", "patrol"] and not game.focus.invisible and dist < game.focus.noise:
+		c.state = "investigate"
+		c.target = p + Vector3(randf_range(-2.0, 2.0), 0.0, randf_range(-2.0, 2.0))
+		c.timer = 0.0
 	match c.state:
 		"rest", "patrol":
 			c.state = "patrol"

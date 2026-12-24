@@ -1,28 +1,28 @@
 # Lowlight Island: co-op, and bringing the dev branch's work into this game
 
-This branch adds online co-op for 2 to 4 players to both modes: the six-minute Rescue and the Expedition.
+Lowlight Island has online co-op for 2 to 4 players in the Expedition (the only mode since the water update).
 It is part of moving everything built on the `dev` branch (a separate co-op prototype) into this game.
 The plan below lists what moves over, in what order, and everything else still open in this project.
 
 ## Playing co-op
 
 1. Everyone runs the same version of the game.
-2. On the title screen press **M** (play with friends).
+2. On the main menu click **MULTIPLAYER** (or press **M** on the island's start screen).
 3. One player clicks **Host**. The lobby shows the addresses friends can use.
 4. The others type that address and click **Join**.
    - Same Wi-Fi or LAN: the host's local address.
    - Different homes: install Tailscale (free) on every PC and use the host's Tailscale address.
    - The host may need to allow the game through the Windows firewall when asked.
-5. Once everyone is in, the host clicks **Start Rescue**, **Start Expedition** or **Continue crew expedition**
+5. Once everyone is in, the host clicks **Start Expedition** or **Continue crew expedition**
    (shown when the crew has a save). Every game builds the same island from a shared seed, and the clock
    starts once everyone has finished building it.
 
 In the run:
 
-- Everyone starts at the crash. The crew shares one battery, radio, cave door, wood caches and rescue boat.
+- Everyone starts at the crash. The crew shares the cave door, the wood caches and the story (below).
 - **The island doesn't pause.** Esc frees the mouse; click to take it back.
 - **A creature that catches you knocks you down** instead of ending the run. You can't move. A teammate
-  holds **E** beside you for 2.5 seconds to help you up. If you carried the battery, it drops where you fell.
+  holds **E** beside you for 2.5 seconds to help you up.
 - Players board the boat one at a time. The run ends when nobody is left on their feet, or when the pickup
   window closes. The results screen lists who made it.
 - The host presses **R** for a rematch on a new island; **L** leaves the crew.
@@ -52,8 +52,9 @@ Anywhere (solo or with friends):
 - **Nerve** (on the HUD) drains alone in the dark and near creatures, and recovers by day, near your
   crew, or lying still in cover. Low nerve darkens the edges of your screen; very low nerve shows you
   shadows at the edge of your view. They're only on your screen, never close, and never make a sound or a warning.
-- **H** shows How to play and **O** opens Options (from the title, or when the mouse is free): mouse,
-  field of view, brightness, captions for howls with their direction, first-time hints, and key bindings.
+- **Esc** opens the pause menu (quality, mouse sensitivity, volume, head bob), with buttons for **How to play**
+  (H) and **Controls** (O): key bindings, invert, field of view, brightness, captions for howls with their
+  direction, and first-time hints.
 - **F8** saves a quick note for the developers, with the time, seed and position (`feedback.log`).
 - When a run ends, your game writes a report (`runs\*.json`) and asks what you'd do differently next time.
 
@@ -70,11 +71,11 @@ Solo play is unchanged: click to start, and a catch ends the run.
 | Moving, climbing, hiding, building screens and platforms | Each player's own game | `island.gd` (unchanged solo code) |
 | What creatures know about a player (position, stance, light, cover, tree, spores) | Each player's game sends it 20 times a second | `net/survivor.gd`, `refresh_local()` |
 | The clock, every creature, detection, catches | Host | `update_creature`, `creatures/population.gd` |
-| Battery, radio, cave door, wood caches, downs, revives, boarding, the end | Host decides, then tells everyone | `net/coop.gd` (`request`, `world_event`) |
+| Cave door, wood caches, screens and platforms, downs, revives, boarding, the end | Host decides, then tells everyone | `net/coop.gd` (`request`, `world_event`) |
 | Expedition: pickups, pages, fitted parts, the lamp, the lighthouse door, days and weather, rope landslides, the ship | Host decides, then tells everyone | `story/*.gd` (`host()`, `coop()`), `net/coop.gd` |
 | Expedition: the nest, the alert meter, hunters, the siege, Mire Stalkers, Gliders, the Lowlight | Host; each hunts the nearest player | `story/threats.gd`, `update_sleepers` |
 | Expedition: breath, falls, injuries, bandages, lightning and floods, gear | Each player's own game | `story/expedition.gd`, `story/weather.gd` |
-| Lobby, connecting, starting a run | `Net` autoload | `net/net.gd`, `net/lobby.gd` |
+| Lobby (from the main menu), connecting, starting a run | `Net` autoload | `net/net.gd`, `net/lobby.gd`, `ui/main_menu.gd` |
 
 - **Creatures hunt the nearest player.** `nearest_survivor()` picks one for each creature, and it stays
   on that player during a chase. The creature rules read a survivor record (`game.focus`, `hunted`)
@@ -116,8 +117,7 @@ The run report lists every creature's personality, lessons and scars.
 
 ## Testing
 
-- `world\checks\coop_smoke.ps1` runs two games on this PC as bots over the network, in four scenarios:
-  - **Rescue:** battery, a forced down and a revive, the radio, a jump to the pickup dawn, both board.
+- `world\checks\coop_smoke.ps1` runs two games on this PC as bots over the network, in three scenarios:
   - **Expedition:** the parts and a page, a down and a revive, fitting, the lamp, a crew save, the ship, both board.
   - **Continue:** resuming that crew save, on to the ship.
   - **Reconnect:** the client drops its connection, rejoins and catches up; both bots ping and shove; both board.
@@ -126,17 +126,24 @@ The run report lists every creature's personality, lessons and scars.
   and that nothing went over the packet size. It takes about 12 minutes, and the results go to
   `world\coop_smoke.log`. Tests save to their own files (`--test-saves`), never over a real save.
 - `world\checks\soak.ps1` runs three chaos bots together, pressing random keys and jumping around the
-  island, first in the Rescue and then in the Expedition. It fails on any script or engine error, and checks
+  island in the Expedition. It fails on any script or engine error, and checks
   the host's run report. It takes about 8 minutes, and the results go to `world\soak.log`.
 - `world\checks\scan-flaky.gd -- FIRST COUNT` builds fixed islands and checks the cave interior and
   every jungle crossing, printing the seed and the blocker for any failure.
 - `world\run_checks.ps1` still covers solo play. All the original checks pass with the co-op changes.
 - Launch options for testing (after `--`):
-  - `--host`, `--join=ADDRESS`, `--name=NAME`, `--autostart=N`, `--mode=rescue|expedition|continue`, `--seed=N`, `--test-saves`
+  - `--host`, `--join=ADDRESS`, `--name=NAME`, `--autostart=N`, `--mode=expedition|continue`, `--seed=N`, `--test-saves`
   - `--bot`, `--bot=idle`, `--bot=chaos`, `--invisible`, `--reports` (headless runs write reports only with this)
   - `--drop-after=S` (client: drop the connection on purpose), `--open=map|help|options`
   - `--test-down=T`, `--test-skip-night`, `--start-time=T`
   - `--look-at-crew`, `--screenshot=PATH`, `--shot-delay=S`, `--quit-after=S`
+
+## One branch (23 December 2026)
+
+Everything is on `main`. `world-v7` (tanoojyt's new world, water, sound, main menu, arms and player body) and
+`lowlight-boss-model` (the Lowlight's model and sounds) were merged into it, and `world-update` and `dev` were
+retired; each old branch is kept as a tag, `archive/<name>`. The co-op here replaced `world-v7`'s "walk together"
+multiplayer (stage 1 in MULTIPLAYER-PLAN.md), and the game follows `world-v7` in being the Expedition only.
 
 ## Porting the dev branch: plan
 
@@ -146,7 +153,7 @@ file for file.
 
 | Phase | What comes over | Status |
 |---|---|---|
-| 1 | Online co-op for the Rescue: lobby, shared island, host-run creatures that hunt the nearest player, shared battery, radio, door and caches, downs and revives, boarding, results, rematch, the network smoke test | **Done** |
+| 1 | Online co-op (first built for the six-minute Rescue, which the water update later removed): lobby, shared island, host-run creatures that hunt the nearest player, shared door and caches, downs and revives, boarding, results, rematch, the network smoke test | **Done** |
 | 2 | A Windows build friends can run without installing Godot: `Build-Windows.ps1` makes `build/LowlightIsland-windows.zip` (the game, PLAYING.txt, this file). F9 works only in test builds. The flaky cave check is found and fixed | **Done** |
 | 3 | Co-op Expedition: shared pickups, pages, fitted parts, lamp, lighthouse door, days, weather and landslides; personal gear, breath and injuries. Every story threat hunts the nearest player. Crew saves and Continue | **Done** |
 | 4 | Reconnecting to your place after a dropped connection (token, 2-minute wait, catch-up replay), silent pings, a shove, the island map | **Done** |

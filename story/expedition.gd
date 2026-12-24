@@ -161,7 +161,9 @@ func dry(p: Vector3, margin := 4.0) -> bool:
 	return g.coast_depth(p) > margin and g.swamp_weight(p) < 0.2 and g.ground_surface_height(p) > -0.1
 
 func random_land(near_u: float, far_u: float) -> Vector3:
-	return g.axis*rng.randf_range(near_u, far_u)+g.side*rng.randf_range(-540.0, 540.0)
+	# World v7: the island surrounds the crash site, so "near" and "far" are distances in any direction.
+	var a := rng.randf()*TAU
+	return Vector3(cos(a), 0, sin(a))*rng.randf_range(maxf(near_u, 30.0), far_u)
 
 # The keeper's cabin: in the forest, a few minutes inland, on level dry ground off the rescue route.
 func plan_cabin() -> void:
@@ -247,6 +249,15 @@ func plan_mine() -> void:
 					var h: float = g.ground_surface_height(p)
 					low = minf(low, h)
 					high = maxf(high, h)
+				# World v7: the approach outside the entrance must be walkable too (no cliff step at the mouth).
+				for out in [0.8, 1.6, 2.4]:
+					var q: Vector3 = start+d*(shape.back().x+out)*CELL+across*shape.back().y*CELL
+					if not ok or not dry(q, 6.0) or g.ground_grade(q) > 0.5:
+						ok = false
+						break
+					var hq: float = g.ground_surface_height(q)
+					low = minf(low, hq)
+					high = maxf(high, hq)
 				if ok and high-low < best_span:
 					best_span = high-low
 					tower = t
@@ -321,6 +332,19 @@ func plan_lab() -> void:
 		if dry(hut, 3.0) and flat_span(hut, 2.0) < 1.0:
 			break
 		hut = ground(hut+lab_dir*1.0)
+	# v8: on the smaller island the straight walk inland can end in marsh; then the nearest dry, level
+	# spot in widening rings round the shore end.
+	if not (dry(hut, 3.0) and flat_span(hut, 2.0) < 1.0):
+		var found := false
+		for ring in range(2, 31):
+			for k in range(ring*6):
+				var q: Vector3 = ground(shore+Vector3(cos(k*TAU/(ring*6)), 0, sin(k*TAU/(ring*6)))*ring*2.0)
+				if dry(q, 3.0) and flat_span(q, 2.0) < 1.0:
+					hut = q
+					found = true
+					break
+			if found:
+				break
 	reserve(hut, 4.5)
 	reserve(shore, 3.0)
 
@@ -404,7 +428,6 @@ func find_cliff(centre: Vector3, radius: float, rise: float) -> Array:
 # ---- building ------------------------------------------------------------------------------------
 
 func build() -> void:
-	g.battery.hide()   # the six-minute rescue's battery has no part in the expedition
 	build_wreck_page()
 	build_cabin()
 	build_lighthouse()
@@ -480,7 +503,7 @@ func item_node(pos: Vector3, size: Vector3, color: Color, glow := false) -> Node
 	return n
 
 func build_wreck_page() -> void:
-	var p := ground(-g.axis*4.4+g.side*0.6)
+	var p := ground(-g.axis*5.6-g.side*1.2)  # by the wreck, clear of the plank cache at the crash
 	add_pickup("page_wreck", p, "Read the page", "", 0, page_node(p), "LOG PAGE")
 
 func build_cabin() -> void:
@@ -1146,6 +1169,7 @@ func apply_install(parts: Array, by: int) -> void:
 		installed[part] = true
 		items[part] = true
 		held_by.erase(part)
+	update_load()
 	var who: String = "" if by == g.me.peer or not coop() else g.coop.survivor_name(by) + " fitted a part. "
 	g.show_message(who + "Fitted. " + ("The lamp is ready to light." if installed.size() == 3 else "%d of 3 parts in place." % installed.size()), 4.0)
 
@@ -1195,6 +1219,7 @@ func apply_take(p: Dictionary, mine: bool, by := 0) -> void:
 			"planks": g.wood += 6
 			"glowsticks": glowsticks += 6
 		items[p.item] = true
+		update_load()
 		g.show_message("You take %s." % named[p.item], 3.5)
 		if p.item == "core":
 			for s in sleepers:   # lifting it off the crate makes a noise
@@ -1271,6 +1296,7 @@ func set_inventory(inv: Dictionary) -> void:
 	if inv.has("player"):
 		g.player.position = v3(inv.player)+Vector3.UP*0.1
 		g.player.velocity = Vector3.ZERO
+	update_load()
 
 # Co-op (host): the shared story plus every player's gear, keyed by name, so a crew can continue later.
 func save_crew() -> void:
@@ -1362,6 +1388,9 @@ func restore(data: Dictionary) -> void:
 	day = int(data.day)
 	g.time = float(data.time)
 	g.player.position = v3(data.player)+Vector3.UP*0.1
+	# Never restore into the ground (an older save, or terrain that changed since).
+	g.player.position.y = maxf(g.player.position.y, g.ground_surface_height(g.player.position)+0.1)
+	g.last_dry_ground = g.player.position
 	g.player.rotation.y = float(data.facing)
 	g.player.velocity = Vector3.ZERO
 	for item in data.items:
@@ -1403,13 +1432,19 @@ func restore(data: Dictionary) -> void:
 	if bool(data.ship_ready):
 		ship_ready = true
 		build_ship()
+	update_load()
 	last_player = g.player.position
 	g.show_message("Expedition resumed: day %d. Click to continue." % day, 0.0)
 
 # ---- per step -----------------------------------------------------------------------------------
 
-func heavy() -> bool:  # no sprinting: carrying the fuel can, or injured
-	return (items.has("fuel") and not installed.has("fuel")) or injured
+# The fuel can is a heavy load (island.carrying: slower, a hop instead of a jump, no sprinting or tree
+# climbing). An injury also stops sprinting.
+func update_load() -> void:
+	g.carrying = items.has("fuel") and not installed.has("fuel")
+
+func heavy() -> bool:  # no sprinting: injured (the heavy load is island.carrying)
+	return injured
 
 func speed_factor() -> float:
 	return 0.7 if injured else 1.0
@@ -1515,15 +1550,15 @@ func step(delta: float) -> void:
 	last_player = player.position
 
 func water_level_at(p: Vector3) -> float:
-	for i in range(g.swamps.size()):
-		var marsh: Vector3 = g.swamps[i]
-		if (Vector2(p.x-marsh.x, p.z-marsh.z)/g.basin_sizes[i]).length() < 1.15:
-			return -0.23+(g.fall_height if i == 1 else 0.0)
+	# World v7: lakes and wetland pools are the generator's water cells (rivers are not "standing" water).
+	var kind: int = g.gen.water_kind_at(p)
+	if kind == g.gen.LAKE or kind == g.gen.MARSH:
+		return g.gen.water_level_at(p)
 	return -INF
 
 func update_breath(delta: float) -> void:
 	var eye: Vector3 = g.camera.global_position
-	submerged = eye.y < water_level_at(eye)-0.05 and g.swamp_weight(eye) > 0.44
+	submerged = eye.y < g.water.surface_at(eye)-0.05  # any water: sea, lake, river, pool
 	var hold := BREATH_MASK if items.has("mask") else BREATH_HELD
 	if submerged:
 		breath -= delta/hold
@@ -1660,6 +1695,8 @@ func hunt(s: Dictionary, goal: Vector3, speed: float, delta: float) -> float:
 		var steer := dir.rotated(Vector3.UP, deg_to_rad(degrees))
 		if not g.blocked(chest, chest+steer*0.9):
 			var next: Vector3 = body.position+steer*minf(speed*delta, dist)
+			if g.water.too_deep(next):
+				continue  # deep water is a refuge
 			next.y = g.ground_surface_height(next)
 			var c := mine_cell_at(next)
 			if mine_floor.has(c):

@@ -1,5 +1,8 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_disabled;
+#include "res://world/clouds.gdshaderinc"  // world v7: moving cloud shadows
+
+#include "res://water_common.gdshaderinc"
 
 uniform vec4 base_color : source_color = vec4(0.4, 0.4, 0.4, 1.0);
 uniform vec3 grain = vec3(2.0);
@@ -63,5 +66,8 @@ void fragment() {
 	float area = dot(edge_x,cross(edge_y,NORMAL));
 	NORMAL = normalize(NORMAL - clamp(0.019*slope/(max(abs(area),0.0001)),vec3(-0.29),vec3(0.29))*sign(area));
 	ALBEDO = color;
+	ALBEDO = pow(max(ALBEDO, vec3(0.0)), vec3(2.2));  // v8: colours authored for the Compatibility renderer (see the v8 note where island.gd sets up the flora materials)
+	ALBEDO *= cloud_shade((INV_VIEW_MATRIX*vec4(VERTEX, 1.0)).xyz);  // world v7: cloud shadows
+	EMISSION = underwater_light((INV_VIEW_MATRIX*vec4(VERTEX,1.0)).xyz, color);  // caustics under water
 	ROUGHNESS = 0.95;
 }

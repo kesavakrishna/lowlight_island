@@ -124,8 +124,8 @@ func toggle(label: String, value: bool, apply: Callable) -> void:
 
 func build_options() -> void:
 	Prefs.ensure()
-	heading("OPTIONS")
-	slider("Mouse sensitivity", 0.3, 3.0, 0.05, Prefs.sensitivity, func(v: float) -> void: Prefs.sensitivity = v)
+	heading("CONTROLS")
+	para("Mouse sensitivity, graphics, volume and head bob are in the pause menu (Esc).", 15)
 	toggle("Invert mouse up/down", Prefs.invert_y, func(on: bool) -> void: Prefs.invert_y = on)
 	slider("Field of view", 60.0, 100.0, 1.0, Prefs.fov, func(v: float) -> void: Prefs.fov = v)
 	slider("Brightness", 0.6, 1.8, 0.05, Prefs.brightness, func(v: float) -> void: Prefs.brightness = v)

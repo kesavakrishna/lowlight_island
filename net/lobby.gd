@@ -8,7 +8,6 @@ var address_edit := LineEdit.new()
 var host_button := Button.new()
 var join_button := Button.new()
 var start_button := Button.new()
-var expedition_button := Button.new()
 var continue_button := Button.new()
 var leave_button := Button.new()
 var crew_label := Label.new()
@@ -40,7 +39,7 @@ func _ready() -> void:
 	title.add_theme_font_size_override("font_size", 26)
 	box.add_child(title)
 	var intro := Label.new()
-	intro.text = "2 to 4 players. One of you hosts; the others join with the host's address.\nPlay the six-minute Rescue or the Expedition together. A caught player goes down: help them up with E."
+	intro.text = "2 to 4 players. One of you hosts; the others join with the host's address.\nPlay the Expedition together. A caught player goes down: help them up with E."
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(intro)
 	box.add_child(row("Your name", name_edit))
@@ -59,23 +58,21 @@ func _ready() -> void:
 		buttons.add_child(b)
 	host_button.text = "Host"
 	join_button.text = "Join"
-	start_button.text = "Start Rescue"
+	start_button.text = "Start Expedition"
 	leave_button.text = "Back"
 	host_button.pressed.connect(func() -> void: session.host_session(session.DEFAULT_PORT, name_edit.text))
 	join_button.pressed.connect(func() -> void:
 		var address := address_edit.text.strip_edges()
 		session.join_session(address if address != "" else "127.0.0.1", session.DEFAULT_PORT, name_edit.text))
-	start_button.pressed.connect(func() -> void: session.start_match("rescue"))
-	expedition_button.pressed.connect(func() -> void: session.start_match("expedition"))
+	start_button.pressed.connect(func() -> void: session.start_match("expedition"))
 	continue_button.pressed.connect(func() -> void:
 		session.start_match("expedition", preload("res://story/expedition.gd").read_crew_save()))
 	var modes := HBoxContainer.new()
 	modes.add_theme_constant_override("separation", 10)
 	box.add_child(modes)
-	for b in [expedition_button, continue_button]:
+	for b in [continue_button]:
 		b.custom_minimum_size = Vector2(180, 36)
 		modes.add_child(b)
-	expedition_button.text = "Start Expedition"
 	continue_button.text = "Continue crew expedition"
 	leave_button.pressed.connect(_on_back)
 	crew_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -114,8 +111,6 @@ func refresh() -> void:
 	join_button.disabled = session.in_session
 	start_button.visible = session.is_host
 	start_button.disabled = session.roster.size() < session.min_players
-	expedition_button.visible = session.is_host
-	expedition_button.disabled = start_button.disabled
 	var saved: Dictionary = preload("res://story/expedition.gd").read_crew_save()
 	continue_button.visible = session.is_host and not saved.is_empty()
 	continue_button.disabled = start_button.disabled

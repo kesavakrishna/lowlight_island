@@ -18,8 +18,6 @@ func report(ok: bool, detail: String) -> void:
 
 func make(seed_value := 1057, resume := false):
 	var script = load("res://island.gd")
-	script.mode_read = true
-	script.expedition_mode = true
 	script.resume = resume
 	var story_script = load("res://story/expedition.gd")
 	story_script.save_path = SAVE

@@ -1,14 +1,13 @@
 # Co-op smoke test: two copies of the game on this PC play scripted runs over the network (ENet on localhost).
 # Both play as bots (--bot) and creatures ignore them (--invisible); the host knocks the client down on purpose
 # (--test-down) and its bot helps it up; --test-skip-night runs the clock on to the pickup.
-#   1. Rescue: battery, the down and revive, the radio, both board the boat.
-#   2. Expedition: the host's bot takes the three lighthouse parts, the client's bot a page; the down and revive;
+#   1. Expedition: the host's bot takes the three lighthouse parts, the client's bot a page; the down and revive;
 #      the parts are fitted, the lamp lit, the host rests (saving the crew's expedition); the ship; both board.
-#   3. Continue: a new session resumes that crew save and plays on to the ship.
-#   4. Reconnect: the client drops its connection mid-run, rejoins with its token, catches up, and both board.
-#      Both bots also ping and shove once.
+#   2. Continue: a new session resumes that crew save and plays on to the ship.
+#   3. Reconnect: the client drops its connection early in the run, rejoins with its token, rebuilds the island,
+#      catches up from the host's replay, and both board. Both bots also ping and shove once.
 # Each scenario checks that both games built the same island, that snapshots and player states flowed, and that
-# every shared event reached both games. Saves go to test files (--test-saves). Takes about 8-12 minutes.
+# every shared event reached both games. Saves go to test files (--test-saves). Takes about 10 minutes.
 # Results in world\coop_smoke.log.
 $v = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $engine = Join-Path $v "engine\Godot_console.exe"
@@ -46,11 +45,7 @@ function Both($texts, $pattern, $name) {
 }
 
 Remove-Item (Join-Path $env:APPDATA "Godot\app_userdata\Lowlight Island\test_crew_save.json") -ErrorAction SilentlyContinue
-$rescue = Run-Pair "rescue" @("--test-down=10.5", "--quit-after=45") @("--quit-after=40")
-foreach ($event in @("battery", "down", "revive", "power", "escaped", "end")) { Both $rescue "\[coop\] $event" "rescue: both games saw '$event'" }
-Both $rescue "whole crew reached the rescue boat" "rescue: the run ended with both aboard"
-
-$expedition = Run-Pair "expedition" @("--mode=expedition", "--test-down=4", "--quit-after=50") @("--quit-after=46")
+$expedition = Run-Pair "expedition" @("--test-down=4", "--quit-after=60") @("--quit-after=56")
 foreach ($event in @("take", "down", "revive", "install", "light", "ship", "escaped", "end")) { Both $expedition "\[coop\] $event" "expedition: both games saw '$event'" }
 Both $expedition "take \[0, \d{3,}\]" "expedition: the client's page reached both games"
 Both $expedition "whole crew reached the ship" "expedition: the run ended with both aboard the ship"
@@ -60,13 +55,14 @@ $resumed = Run-Pair "continue" @("--mode=continue", "--quit-after=40") @("--quit
 Both $resumed "\[coop\] resumed day \d+: 1 pages, 3 parts fitted, lamp lit true" "continue: both games restored the crew save (page, parts, lamp)"
 Both $resumed "whole crew reached the ship" "continue: the resumed run ended with both aboard the ship"
 
-# After rejoining, the client only plays the last seconds of the run, so fewer snapshots reach it.
-$reconnect = Run-Pair "reconnect" @("--quit-after=150") @("--drop-after=12", "--quit-after=40") 5
+# The client drops 5 s in, before the ship comes; after rejoining it plays only the last seconds of the run,
+# so fewer snapshots reach it.
+$reconnect = Run-Pair "reconnect" @("--quit-after=170") @("--drop-after=5", "--quit-after=45") 5
 Check ($reconnect[0] -match "\[net\] peer \d+ rejoined as \d+") "reconnect: the host gave the client its place back"
 Both $reconnect "\[coop\] back" "reconnect: both games saw the client come back"
 Both $reconnect "\[coop\] ping" "reconnect: pings reached both games"
 Check ($reconnect[0] -match "\[shove\] hit=") "reconnect: the host resolved a shove"
-Both $reconnect "whole crew reached the rescue boat" "reconnect: the run ended with both aboard"
+Both $reconnect "whole crew reached the ship" "reconnect: the run ended with both aboard"
 
 $report += "pass $($report.Count - $failed) fail $failed"
 $report | Set-Content $out

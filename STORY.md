@@ -1,6 +1,6 @@
 # Lowlight: The Last Signal (expedition story)
 
-The long-form campaign that uses the whole generated island. The six-minute rescue (Play.cmd) stays as it is; the expedition is a separate mode (Expedition.cmd, or **X** on the title screen).
+The long-form campaign that uses the whole generated island. Since the water update it is the whole game (Play.cmd); the six-minute rescue was removed.
 
 ## Premise
 
