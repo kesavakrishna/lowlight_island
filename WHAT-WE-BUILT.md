@@ -106,7 +106,7 @@ Every site is placed fresh on each new island.
 ### Items
 
 * **Parts:** Power Core, Lens, Fuel (heavy, so no sprinting).
-* **Tools:** diving mask, rope and grapple, binoculars, flare gun with flares, glow sticks, bandages, decoys, planks.
+* **Tools:** diving mask, rope and grapple, binoculars, flare gun with flares, glow sticks, bandages, decoys, planks, and a machete that chops planks out of fallen trunks.
 * **Pages:** 11 log pages. Found pages are remembered from one game to the next. Finding all 11 in one run unlocks the **hidden ending**: what happened to the keeper.
 * **The keeper's skiff:** a second way off. Find its note, bring it the motor head, the petrol and the oars, start it after dark and survive the noise until it floats (STORY.md).
 
@@ -140,6 +140,7 @@ The game saves automatically at each dawn, and when you rest at the cabin bunk. 
 | `world/checks/test-gear.gd` | The lantern, smoke pots, bitter herbs and the old cable | 28 of 28 |
 | `world/checks/test-expedition-threats.gd` | Stages 3–5: alert, falls, flares, a whole night under siege at the lighthouse (survived), every new creature, lightning, flood, landslide, tides, optional sites, sinkhole, watchtower, save and resume, hidden ending | 32 of 32 |
 | `world/checks/test-skiff.gd` | The keeper's skiff: where it and its parts lie, fitting, the motor only after dark, the noise bringing the creatures, floating, drifting off, boarding and its ending, saving | Pass |
+| `world/checks/test-machete.gd` | The keeper's machete: where it lies, chopping, saving | Pass |
 
 Run everything with `world/run_checks.ps1`. `world/capture_expedition.gd` saves screenshots of every site, each creature and the weather, for review.
 
@@ -162,6 +163,7 @@ Run everything with `world/run_checks.ps1`. `world/capture_expedition.gd` saves 
 | `story/expedition.gd` | The Expedition: story, sites, items, journal, saving |
 | `story/threats.gd` | Alert, hunters, siege, flares, Mire Stalker, Gliders, the Lowlight |
 | `story/gear.gd`, `story/zipline.gd` | The lantern, smoke pots and bitter herbs, and the old cable you can ride |
+| `story/skiff.gd`, `story/machete.gd` | The keeper's skiff (the second way off) and his machete |
 | `story/weather.gd` | Storms, lightning, floods, landslides, fog, blood moon, tides |
 | `story/sites.gd` | Shipwreck, sunken plane, village, watchtower, sinkhole |
 | `creatures/` | Hollow, Veilcap and Thornback models, animations and behaviour |

@@ -27,6 +27,11 @@ engine/Godot.exe --path .
 # Parse-check one script (a parse error in a script the game loads makes the engine hang, not exit)
 engine/Godot_console.exe --headless --path . --check-only --script world/water.gd
 
+# After pulling new assets (fonts, models, sounds), import them once before Play.cmd or any check: running a script
+# never imports, and a missing import breaks every script that loads the asset. The first run can crash: run it again.
+# It rewrites .import files with other line endings: if git lists them as changed with no diff, `git checkout --` them.
+engine/Godot_console.exe --headless --path . --import
+
 # Run one check (each prints PASS/FAIL lines; exit code 1 on failure)
 engine/Godot_console.exe --headless --fixed-fps 60 --path . --script world/checks/test-water.gd
 engine/Godot_console.exe --headless --fixed-fps 60 --path . --script world/checks/test-expedition.gd
@@ -146,6 +151,7 @@ engine/Godot_console.exe --path . --audio-driver Dummy --resolution 640x360 --sc
 * **The four small helps** (`story/gear.gd`, `world/smoke.gd`, `story/zipline.gd`; rules in STORY.md): the lantern (it hangs from the left fist and swings: `player/lantern.gd`), smoke pots, bitter herbs, and the old cable down from the summit. Creatures' eyes go through `g.unseen()`, which knows about smoke; use it, not `blocked()`, for anything that looks. Their models are in the kit `props/gear/`. Check with `world/checks/test-gear.gd`.
 * **Hiding places** (`world/hideouts.gd`): the cave by the crash and the lookout in the landmark tree. Both are chosen before anything is placed: `choose_cave()` levels its patch of ground (`gen.level()`) and keeps plants off it, so nothing buries it. What you build (screens, platforms, the cave door) comes from the kit `props/built/`.
 * **The keeper's skiff** (STORY.md), the second way off: `story/skiff.gd`, checked by `world/checks/test-skiff.gd`; its motor is synthesised by `audio/tools/make_motor.py`.
+* **The keeper's machete** (STORY.md): `story/machete.gd`; what it chops is `island.fallen_trunks` (the jungle's fallen trunks and the giants' fallen logs). Checked by `world/checks/test-machete.gd`.
 * **Small animals:** `world/critters.gd` places the moths, frogs and fish of `props/life/`; the shaders in `world/life/` move them. At night moths circle the lamps, and scatter when something comes near: another quiet warning (`lamps.gd`). Decoys are alarm clocks (`world/decoy.gd`).
 * `creatures/`: every creature is a sculpted model, `creatures/<name>/<Name>.glb`. `build_creatures.gd` turns it into `<Name>.scn`, and `animate_creatures.gd` writes all its movements in code (`<Name>_anims.res`): poses in degrees, with hands and feet placed by position so that they don't slide. `voices.gd` gives each movement its sounds. `MODEL-SWAP-SPEC.md` has the rules for replacing models.
 * `world/make_flora.gd` / `world/bake_leaves.gd` / `flora/*.skeleton.json`: the flora pipeline. Climbable trees use their recorded skeletons for climbing routes and collision.
