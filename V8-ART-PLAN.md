@@ -111,6 +111,16 @@ Kesav wants the island to feel like a horror game. This goes against some of the
 * **The island's mood** (`world/mood.gd`): during a hunt the lamps die one by one, mist and wind close in, doors slam and jam (`world/doors.gd`) and your flashlight cuts out. Rules in STORY.md. The alert number and the distance to the Lowlight are off the screen.
 * From Kesav's list of effects, already in the game before this: procedural patterns, normal and roughness maps, ambient occlusion, soft shadows, caustics, volumetric fog, bloom, and a film tone curve. Left out on purpose: a rim light (an outline makes creatures easier to see), planar reflections (they draw the island a second time), and ACES (it turned twice as much of the cabin picture pure black as AgX does).
 
+**Fourth pass (24 December 2026): what was left.** Kesav picked all three groups of a list of unfinished assets, and asked for the cave and the lookout to come up to the surface.
+
+* **On the screen:** nothing you don't need right now, no floating labels (rules in CLAUDE.md). The map and the pages are ink on old paper. How close something is to noticing you is your own heartbeat, not a number.
+* **Your hands make sounds**, and creatures hear the loud ones. The decoy is an alarm clock you can see, and you can throw it by day.
+* **The cave and the lookout were buried** on most islands. Both stand on the ground now (`world/hideouts.gd`), furnished by whoever hid there before you. Screens, platforms and the cave door are weathered planks.
+* **Moths circle the lamps at night and scatter when something comes near.** Frogs and fish are models; a frog's eyes shine back at your flashlight.
+* **You and your friends are the same person:** worn, bandaged, hood up, a rag over the mouth. A friend is a hooded shape until your light finds the eyes. That moment of doubt is on purpose.
+* An icon of its own.
+* Seeds: the cave's levelled ground can shift a few trees (seed 7 has 27 fewer of 4,132). Every story site stays where it was.
+
 ## Order (pictures and tests after each step)
 
 1. **Terrain**: smooth the faceted 4 m shapes (no pyramid peaks or tent ridges), erosion-like detail, soft normals; the waterfall and river banks.

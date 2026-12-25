@@ -251,6 +251,7 @@ func act(what: String, db := 0.0, carries := 0.0) -> void:
 	if g.quiet:
 		return  # a co-op run being replayed after a reconnect
 	play("actions/"+what, db)
+	g.arms.did(what)
 	noise = maxf(noise, carries)
 
 # ---- the player ---------------------------------------------------------------------------------

@@ -4804,10 +4804,12 @@ func interact() -> void:
 			hint("door", "Step inside and shut the door behind you with %s. It holds for a while." % Prefs.key_name("use"), true)
 			share_door()
 		"open_door":
+			arms.play("push")
 			set_door_closed(false)
 			share_door()
 		"close_door":
 			if hideouts.door_clear(player.position):
+				arms.play("push")
 				set_door_closed(true)
 		_:
 			if key != "" and not floaters.interact(key) and story != null:

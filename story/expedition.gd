@@ -1083,11 +1083,13 @@ func interact(key: String) -> void:
 				return
 			apply_light()
 		"lh_open":
+			g.arms.play("push")
 			if coop():
 				g.coop.request("lh_door", [false, door_broken, door_hp])
 				return
 			set_door(false)
 		"lh_close":
+			g.arms.play("push")
 			if coop():
 				g.coop.request("lh_door", [true, door_broken, door_hp])
 				return

@@ -1,52 +1,39 @@
 extends Node3D
-# First-person bare arms and head motion, all in code (owner, 5 December 2026: "my own player animations
-# first"). A child of the camera, so its space is camera space: -Z ahead, +X right, +Y up, metres.
+# Your own arms and head motion, all in code (owner, 5 December 2026: "my own player animations first").
+# A child of the camera, so its space is camera space: -Z ahead, +X right, +Y up, metres.
 #
-# * The arms: one skinned mesh (creatures/creature_kit.gd, the creatures' own builder), two arms of
-#   upper arm, forearm, hand, two-bone thumb and four two-bone fingers. Posed every frame by code: a
-#   two-bone IK reach to a wrist target, a hand orientation and finger curls. No animation clips.
+# * The arms: player/survivor/Arms.glb, the same person your teammates see (player/teammate.gd), with a torn
+#   sleeve in your own colour. Posed every frame by code: a two-bone IK reach to a wrist target, a hand
+#   orientation and finger curls. No animation clips. The model rests with both arms straight ahead, palms down.
 # * They show only while you are doing something: climbing (each hand grips the real bark, hand over hand,
-#   anchored in the world while you move), swimming (breaststroke, treading water when still), picking up
-#   planks, building, throwing a decoy, the pull-up at the top of a climb, catching yourself after a hard
-#   landing, and hands up when something catches you.
+#   anchored in the world while you move), swimming (breaststroke, treading water when still), whatever your
+#   hands make a sound with (MOVES: taking, building, throwing, shoving, bandaging), doors and flares, the pull-up
+#   at the top of a climb, catching yourself after a hard landing, and hands up when something catches you.
+# * When your nerve goes, they shake.
 # * The head: bob in step with the footsteps (world/sound.gd strides), a dip on landing, a slight lean into
 #   strafes, a gentle rise and fall when swimming and a small rock with each hand-hold up a tree. Scaled
 #   by the Head bob setting (ui/settings.gd). island.step_world reads head_offset and roll.
 #
-# The shader (player/arms.gdshader) draws the arms nearer the eye than they are, so they never sink into
+# The shader (player/survivor.gdshader) draws the arms nearer the eye than they are, so they never sink into
 # bark or rock but still look exactly where they are.
 
-const Kit := preload("res://creatures/creature_kit.gd")
+const MODEL := preload("res://player/survivor/Arms.glb")
 
 const UPPER := 0.29
 const FORE := 0.255
 const SHOULDER := Vector3(0.19, -0.31, 0.1)   # the right shoulder; the left mirrors it
-# Rest geometry of the right arm: shoulder at the origin, along -Z, palm down, thumb toward -X.
-const ELBOW := Vector3(0.0, 0.0, -0.29)
-const WRIST := Vector3(0.0, 0.0, -0.545)
-const KNUCKLES := Vector3(0.0, 0.0, -0.632)
-# finger: [knuckle, first segment, second segment, radius, spread (rad)]
-const FINGERS := {
-	"i": [Vector3(-0.0285, 0.001, -0.632), 0.042, 0.040, 0.0094, -0.07],
-	"m": [Vector3(-0.0095, 0.002, -0.636), 0.047, 0.044, 0.0099, -0.02],
-	"r": [Vector3(0.0095, 0.001, -0.633), 0.044, 0.040, 0.0093, 0.03],
-	"p": [Vector3(0.0272, -0.003, -0.624), 0.034, 0.031, 0.0082, 0.09],
-}
-const THUMB := [Vector3(-0.024, -0.009, -0.558), Vector3(-0.051, -0.017, -0.597), Vector3(-0.064, -0.021, -0.631)]
-
-const SKIN := Color(0.66, 0.47, 0.36)
-const PALM := Color(0.76, 0.57, 0.46)
-const KNUCKLE := Color(0.62, 0.43, 0.33)
-const TIP := Color(0.7, 0.48, 0.4)
-const NAIL := Color(0.8, 0.67, 0.6)
+# How far each finger is fanned out in the model, in radians toward the thumb. Closing the hand takes it back.
+const FAN := {"i": 0.087, "m": 0.021, "r": -0.045, "p": -0.122}
+const FLEX := [1.4, 1.6, 0.9]                 # how far each finger joint bends in a fist
+const THUMB_HINGE := Vector3(-0.722, -0.574, 0.388)   # the axis the thumb's own joints bend round
 
 const HIDDEN := [Vector3(0.24, -0.85, -0.12), Vector3(0.0, -0.5, -1.0), Vector3(0.0, -1.0, 0.2), 0.3, 0.3]
 
 var g  # island.gd
 var skeleton: Skeleton3D
 var body: MeshInstance3D
-var order: Array[String] = []       # bone names of one arm without the side prefix, parents first
-var bone_index := {}                # full name -> index
+var bone_index := {}                # name ("fore_R") -> index
+var rest := {}                      # joint of the right arm ("fore") -> where it sits on the one before
 # Current pose per hand (0 right, 1 left): [wrist, fingers dir, palm dir, curl, thumb], camera space.
 var hand: Array = [HIDDEN.duplicate(), HIDDEN.duplicate()]
 var state := "none"
@@ -55,8 +42,6 @@ var shown := 0.0                    # seconds the arms have had nothing to do
 # Gestures (one-off moves): name and time into it.
 var gesture := ""
 var gesture_time := 0.0
-var last_wood := 0
-var last_decoys := 0
 
 # Climbing: each hand's grip on the bark, in the world.
 var grip: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
@@ -96,88 +81,28 @@ var fall_speed := 0.0
 func setup(game) -> void:
 	g = game
 	name = "Arms"
-	var kit := Kit.new()
-	for side in [1, -1]:
-		add_bones(kit, side)
-	kit.finish_bones()
-	for side in [1, -1]:
-		add_geometry(kit, side)
+	var model: Node3D = MODEL.instantiate()
+	add_child(model)
+	skeleton = model.find_children("*", "Skeleton3D", true, false)[0]
+	body = model.find_children("*", "MeshInstance3D", true, false)[0]
 	material = ShaderMaterial.new()
-	material.shader = preload("res://player/arms.gdshader")
-	var built: Node3D = kit.build_scene("Arms", material)
-	skeleton = built.get_node("Skeleton")
-	body = skeleton.get_node("Body")
+	material.shader = preload("res://player/survivor.gdshader")
+	for map in ["color", "normal", "orm"]:
+		material.set_shader_parameter(map + "_map", load("res://player/survivor/arms_%s.jpg" % map))
+	material.set_shader_parameter("pull", pull)
+	wear(g.me.jacket())
+	body.material_override = material
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.extra_cull_margin = 4.0
-	add_child(built)
 	for i in range(skeleton.get_bone_count()):
-		bone_index[skeleton.get_bone_name(i)] = i
-	order.assign(["upper", "fore", "hand", "t1", "t2"])
-	for f in FINGERS:
-		order.append(f + "1")
-		order.append(f + "2")
-	last_wood = g.wood
-	last_decoys = g.decoys
+		var bone := skeleton.get_bone_name(i)
+		bone_index[bone] = i
+		if bone.ends_with("_R"):
+			rest[bone.trim_suffix("_R")] = skeleton.get_bone_rest(i).origin
 	visible = false
 
-# ---------------------------------------------------------------- the model
-
-static func mirror(p: Vector3, side: int) -> Vector3:
-	return SHOULDER*Vector3(side, 1, 1) + p*Vector3(side, 1, 1)
-
-func add_bones(kit, side: int) -> void:
-	var pre := "r_" if side == 1 else "l_"
-	kit.bone(pre+"upper", "", mirror(Vector3.ZERO, side))
-	kit.bone(pre+"fore", pre+"upper", mirror(ELBOW, side))
-	kit.bone(pre+"hand", pre+"fore", mirror(WRIST, side), mirror(KNUCKLES, side))
-	kit.bone(pre+"t1", pre+"hand", mirror(THUMB[0], side))
-	kit.bone(pre+"t2", pre+"t1", mirror(THUMB[1], side), mirror(THUMB[2], side))
-	for f in FINGERS:
-		var k: Vector3 = FINGERS[f][0]
-		var mid := k + Vector3(0, 0, -FINGERS[f][1])
-		kit.bone(pre+f+"1", pre+"hand", mirror(k, side))
-		kit.bone(pre+f+"2", pre+f+"1", mirror(mid, side), mirror(mid + Vector3(0, 0, -FINGERS[f][2]), side))
-
-func add_geometry(kit, side: int) -> void:
-	var pre := "r_" if side == 1 else "l_"
-	var at := func(p: Vector3) -> Vector3: return mirror(p, side)
-	# Arm: a little lighter on the inside of the forearm.
-	var arm_fx := func(s: float, a: float, _c: Vector3) -> Array:
-		return [1.0, SKIN.lerp(PALM, clampf(-sin(a), 0.0, 1.0)*0.35*smoothstep(0.35, 0.8, s))]
-	kit.loft([at.call(Vector3(0, 0.004, 0.04)), at.call(Vector3(0, 0, -0.1)), at.call(Vector3(0, -0.002, -0.24)),
-		at.call(ELBOW + Vector3(0, 0.002, 0)), at.call(Vector3(0, -0.004, -0.36)), at.call(Vector3(0, -0.002, -0.46)),
-		at.call(WRIST + Vector3(0, 0, -0.018))],
-		[Vector2(0.054, 0.056), Vector2(0.053, 0.055), Vector2(0.046, 0.048), Vector2(0.044, 0.042),
-		Vector2(0.05, 0.042), Vector2(0.04, 0.031), Vector2(0.031, 0.018)],
-		SKIN, [pre+"upper", pre+"fore", pre+"hand"], 14, true, false, arm_fx, 4)
-	# Palm: flat and wide, the knuckle end bending with the fingers. Lighter underneath.
-	var palm_fx := func(_s: float, a: float, _c: Vector3) -> Array:
-		return [1.0, SKIN.lerp(PALM, clampf(-sin(a)*1.4, 0.0, 1.0))]
-	kit.loft([at.call(Vector3(0, -0.001, -0.528)), at.call(Vector3(0.002, 0, -0.575)), at.call(Vector3(0.001, 0.001, -0.61)),
-		at.call(Vector3(0, 0, -0.63))],
-		[Vector2(0.034, 0.021), Vector2(0.041, 0.019), Vector2(0.044, 0.016), Vector2(0.041, 0.0128)],
-		SKIN, [pre+"fore", pre+"hand"], 16, true, true, palm_fx, 4, 0.5)
-	# The ball of the thumb.
-	kit.blob(at.call(Vector3(-0.021, -0.009, -0.574)), Vector3(0.016, 0.012, 0.024), SKIN.lerp(PALM, 0.4), [pre+"hand", pre+"t1"], Basis(), 12, 8)
-	for f in FINGERS:
-		var k: Vector3 = FINGERS[f][0]
-		var r: float = FINGERS[f][3]
-		var mid := k + Vector3(0, 0, -FINGERS[f][1])
-		var tip := mid + Vector3(0, 0, -FINGERS[f][2])
-		var finger_fx := func(s: float, a: float, _c: Vector3) -> Array:
-			return [1.0, SKIN.lerp(TIP, smoothstep(0.6, 1.0, s)).lerp(PALM, clampf(-sin(a), 0.0, 1.0)*0.5)]
-		kit.loft([at.call(k + Vector3(0, 0, 0.014)), at.call(k), at.call(mid), at.call(tip + Vector3(0, 0, 0.004))],
-			[Vector2(r*1.05, r*0.9), Vector2(r, r*0.86), Vector2(r*0.93, r*0.8), Vector2(r*0.82, r*0.72)],
-			SKIN, [pre+"hand", pre+f+"1", pre+f+"2"], 10, false, true, finger_fx, 3, 0.9)
-		kit.blob(at.call(k + Vector3(0, r*0.62, 0.002)), Vector3(r*0.8, r*0.5, r*0.85), KNUCKLE, [pre+f+"1"], Basis(), 8, 6)
-		kit.blob(at.call(tip + Vector3(0, r*0.6, 0.0115)), Vector3(r*0.74, r*0.22, 0.0118), NAIL, [pre+f+"2"], Basis(), 8, 6)
-	var thumb_fx := func(s: float, a: float, _c: Vector3) -> Array:
-		return [1.0, SKIN.lerp(TIP, smoothstep(0.6, 1.0, s)).lerp(PALM, clampf(-sin(a), 0.0, 1.0)*0.4)]
-	kit.loft([at.call(THUMB[0] + Vector3(0.008, 0.004, 0.008)), at.call(THUMB[0]), at.call(THUMB[1]), at.call(THUMB[2] + Vector3(-0.002, -0.001, -0.004))],
-		[0.0142, 0.0136, 0.0116, 0.0098], SKIN, [pre+"hand", pre+"t1", pre+"t2"], 10, false, true, thumb_fx, 3, 0.9)
-	var t_dir: Vector3 = (at.call(THUMB[2]) - at.call(THUMB[1])).normalized()
-	var t_up := Vector3(-0.55*side, 0.83, 0.0).normalized()
-	kit.blob(at.call(THUMB[2]) - t_dir*0.008 + t_up*0.0085, Vector3(0.0088, 0.0022, 0.0105), NAIL, [pre+"t2"], Basis.looking_at(t_dir, t_up), 8, 6)
+func wear(jacket: Color) -> void:
+	material.set_shader_parameter("jacket", jacket)
 
 # ---------------------------------------------------------------- posing
 
@@ -213,16 +138,20 @@ func solve(side: int, pose: Array) -> Dictionary:
 	out["fore"] = Transform3D(aim(wrist - elbow, hand_basis.y), elbow)
 	var h := Transform3D(hand_basis, wrist)
 	out["hand"] = h
-	var t1 := h*Transform3D(Basis(Vector3(0, 0, 1), thumb*0.95)*Basis(Vector3.UP, -thumb*0.45), THUMB[0] - WRIST)
+	var t1 := h*Transform3D(Basis(Vector3(0, 0, 1), thumb*0.95)*Basis(Vector3.UP, -thumb*0.45), rest["t1"])
+	var t2 := t1*Transform3D(Basis(THUMB_HINGE.normalized(), thumb*0.55), rest["t2"])
 	out["t1"] = t1
-	out["t2"] = t1*Transform3D(Basis(Vector3(0.6, 0.0, 0.8).normalized(), -thumb*0.7), THUMB[1] - THUMB[0])
+	out["t2"] = t2
+	out["t3"] = t2*Transform3D(Basis(THUMB_HINGE.normalized(), thumb*0.75), rest["t3"])
 	var n := 0
-	for k in FINGERS:
+	for k in FAN:
 		var c := curl*(1.0 + 0.07*n)
-		var spread: float = FINGERS[k][4]*(1.0 - curl*0.8)
-		var f1 := h*Transform3D(Basis(Vector3.UP, -spread)*Basis(Vector3.RIGHT, -c*1.45), FINGERS[k][0] - WRIST)
+		var hinge := Vector3.RIGHT.rotated(Vector3.UP, FAN[k])
+		var f1 := h*Transform3D(Basis(Vector3.UP, -FAN[k]*curl)*Basis(hinge, -c*FLEX[0]), rest[k + "1"])
+		var f2 := f1*Transform3D(Basis(hinge, -c*FLEX[1]), rest[k + "2"])
 		out[k + "1"] = f1
-		out[k + "2"] = f1*Transform3D(Basis(Vector3.RIGHT, -c*1.65), Vector3(0, 0, -FINGERS[k][1]))
+		out[k + "2"] = f2
+		out[k + "3"] = f2*Transform3D(Basis(hinge, -c*FLEX[2]), rest[k + "3"])
 		n += 1
 	# To camera space (the left arm is the right one mirrored).
 	var flip := Basis.from_scale(m)
@@ -234,15 +163,14 @@ func solve(side: int, pose: Array) -> Dictionary:
 
 func apply_pose() -> void:
 	for side in [1, -1]:
-		var pre := "r_" if side == 1 else "l_"
+		var end := "_R" if side == 1 else "_L"
 		var bones := solve(side, hand[0 if side == 1 else 1])
-		for key in order:
-			var i: int = bone_index[pre + key]
-			var parent := skeleton.get_bone_parent(i)
+		for key in bones:
+			var i: int = bone_index[key + end]
+			var up := skeleton.get_bone_name(skeleton.get_bone_parent(i)).trim_suffix(end)
 			var local: Transform3D = bones[key]
-			if parent >= 0:
-				var parent_key := skeleton.get_bone_name(parent).substr(2)
-				local = (bones[parent_key] as Transform3D).affine_inverse()*local
+			if up in bones:
+				local = (bones[up] as Transform3D).affine_inverse()*local
 			skeleton.set_bone_pose_position(i, local.origin)
 			skeleton.set_bone_pose_rotation(i, local.basis.get_rotation_quaternion())
 
@@ -262,32 +190,82 @@ static func blend(a: Array, b: Array, t: float) -> Array:
 	return [(a[0] as Vector3).lerp(b[0], t), turned(a[1], b[1], t), turned(a[2], b[2], t),
 		lerpf(a[3], b[3], t), lerpf(a[4], b[4], t)]
 
-# One-off moves: [time, right hand pose or null (lowered)]; the left hand mirrors unless given its own
-# track in GESTURE_LEFT.
+# What your hands do when they make one of world/sound.gd's action sounds.
+const MOVES := {"planks": "grab", "metal": "grab", "hammer": "place", "throw": "throw", "shove": "shove",
+	"take": "take", "bandage": "wrap", "glow_stick": "snap", "pry": "pry"}
+
+func did(sound: String) -> void:
+	if sound in MOVES:
+		play(MOVES[sound])
+
+# One-off moves: [time, pose or null (lowered)]. Both hands do the same, mirrored, unless `left` says otherwise.
 static func gesture_keys(gesture_name: String, left: bool) -> Array:
 	match gesture_name:
 		"grab":  # picking up planks with both hands
-			var down := P(Vector3(0.14, -0.3, -0.48), Vector3(0, -0.75, -0.66), Vector3(0, -1, 0.15), 0.08, 0.15)
-			var hold := P(Vector3(0.13, -0.33, -0.5), Vector3(0, -0.75, -0.66), Vector3(0, -1, 0.15), 0.7, 0.7)
-			var lift := P(Vector3(0.17, -0.22, -0.38), Vector3(0, -0.3, -1), Vector3(-0.3, -1, 0), 0.7, 0.7)
+			var down := P(Vector3(0.14, -0.25, -0.5), Vector3(0, -0.7, -0.7), Vector3(0, -1, 0.15), 0.08, 0.15)
+			var hold := P(Vector3(0.13, -0.28, -0.52), Vector3(0, -0.6, -0.8), Vector3(0, -1, 0.15), 0.7, 0.7)
+			var lift := P(Vector3(0.17, -0.19, -0.4), Vector3(0, -0.2, -1), Vector3(-0.3, -1, 0), 0.7, 0.7)
 			return [[0.0, null], [0.26, down], [0.4, hold], [0.62, lift], [0.95, null]]
 		"place":  # setting a plank or a door down and pressing it in
-			var reach := P(Vector3(0.14, -0.26, -0.5), Vector3(0, -0.4, -1), Vector3(0, -1, 0.1), 0.25, 0.3)
-			var press := P(Vector3(0.14, -0.3, -0.55), Vector3(0, -0.5, -1), Vector3(0, -1, 0.2), 0.2, 0.25)
+			var reach := P(Vector3(0.14, -0.2, -0.5), Vector3(0, -0.2, -1), Vector3(0, -1, 0.1), 0.25, 0.3)
+			var press := P(Vector3(0.14, -0.25, -0.56), Vector3(0, -0.3, -1), Vector3(0, -1, 0.2), 0.2, 0.25)
 			return [[0.0, null], [0.28, reach], [0.48, press], [0.85, null]]
+		"take":  # one hand goes out and closes on something small
+			if left:
+				return [[0.0, null], [0.9, null]]
+			var out := P(Vector3(0.09, -0.17, -0.5), Vector3(-0.15, -0.3, -1), Vector3(-0.5, -1, 0), 0.12, 0.1)
+			var close := P(Vector3(0.08, -0.18, -0.53), Vector3(-0.15, -0.3, -1), Vector3(-0.5, -1, 0), 0.62, 0.75)
+			var back := P(Vector3(0.16, -0.24, -0.34), Vector3(-0.35, 0.1, -1), Vector3(-0.8, -0.5, 0.3), 0.62, 0.75)
+			return [[0.0, null], [0.24, out], [0.38, close], [0.62, back], [0.9, null]]
 		"throw":
 			if left:  # the free hand comes forward for balance
-				var forward := P(Vector3(0.2, -0.26, -0.45), Vector3(0, -0.2, -1), Vector3(0.3, -1, 0), 0.35, 0.3)
+				var forward := P(Vector3(0.2, -0.22, -0.45), Vector3(0, -0.2, -1), Vector3(0.3, -1, 0), 0.35, 0.3)
 				return [[0.0, null], [0.24, forward], [0.42, forward], [0.8, null]]
 			var wind := P(Vector3(0.27, -0.12, 0.0), Vector3(0, 0.7, 0.6), Vector3(0, 0, -1), 0.7, 0.7)
 			var release := P(Vector3(0.1, -0.1, -0.58), Vector3(0, 0.15, -1), Vector3(0, -1, 0), 0.05, 0.2)
 			return [[0.0, null], [0.22, wind], [0.36, release], [0.8, null]]
+		"shove":  # both palms, hard
+			var gather := P(Vector3(0.15, -0.2, -0.26), Vector3(-0.1, 1, -0.1), Vector3(0, 0.1, -1), 0.2, 0.25)
+			var thrust := P(Vector3(0.12, -0.13, -0.6), Vector3(0.12, 1, 0.15), Vector3(0, 0, -1), 0.06, 0.1)
+			return [[0.0, gather], [0.12, thrust], [0.24, thrust], [0.6, null]]
+		"push":  # a door, with one palm
+			if left:
+				return [[0.0, null], [0.75, null]]
+			var palm := P(Vector3(0.1, -0.12, -0.42), Vector3(-0.1, 1, -0.05), Vector3(0, 0, -1), 0.12, 0.15)
+			var through := P(Vector3(0.1, -0.12, -0.58), Vector3(-0.1, 1, 0.1), Vector3(0, 0, -1), 0.06, 0.1)
+			return [[0.0, null], [0.18, palm], [0.42, through], [0.75, null]]
+		"pry":  # both hands round something that won't come loose
+			var grab := P(Vector3(0.07, -0.18, -0.5), Vector3(-0.5, 0.1, -1), Vector3(-0.2, -1, 0.1), 0.8, 0.8)
+			var pull := P(Vector3(0.09, -0.22, -0.36), Vector3(-0.5, 0.2, -1), Vector3(-0.2, -1, 0.1), 0.85, 0.85)
+			return [[0.0, null], [0.2, grab], [0.36, pull], [0.5, grab], [0.68, pull], [0.8, grab], [0.95, pull], [1.25, null]]
+		"wrap":  # a bandage round the left forearm
+			if left:
+				var held := P(Vector3(-0.02, -0.2, -0.42), Vector3(-0.85, 0.35, -0.5), Vector3(0.1, -1, -0.2), 0.35, 0.35)
+				return [[0.0, null], [0.3, held], [1.7, held], [2.0, null]]
+			var keys := [[0.0, null]]
+			for turn in range(9):
+				var a := TAU*turn/4.0
+				keys.append([0.3 + turn*0.16, P(Vector3(0.05, -0.2 + 0.07*cos(a), -0.42 + 0.08*sin(a)), Vector3(-0.8, -0.3*cos(a), -0.6), Vector3(0, -cos(a), -sin(a) - 0.01), 0.6, 0.7)])
+			keys.append([2.0, null])
+			return keys
+		"snap":  # a glow stick, broken between two fists and let go
+			var ready := P(Vector3(0.055, -0.17, -0.42), Vector3(-0.35, 0.45, -1), Vector3(-1, -0.4, 0.2), 0.85, 0.75)
+			var broken := P(Vector3(0.07, -0.19, -0.44), Vector3(-0.1, 0.05, -1), Vector3(-0.9, -0.7, 0.2), 0.85, 0.75)
+			if left:
+				return [[0.0, null], [0.24, ready], [0.36, broken], [0.7, null]]
+			var drop := P(Vector3(0.09, -0.24, -0.5), Vector3(0, -0.4, -1), Vector3(0, -1, 0), 0.1, 0.1)
+			return [[0.0, null], [0.24, ready], [0.36, broken], [0.6, drop], [0.95, null]]
+		"raise":  # a flare, held up at arm's length
+			if left:
+				return [[0.0, null], [1.6, null]]
+			var high := P(Vector3(0.17, 0.06, -0.42), Vector3(-0.15, 1, -0.15), Vector3(-0.6, 0, -1), 0.8, 0.8)
+			return [[0.0, null], [0.22, high], [1.2, high], [1.6, null]]
 		"land":  # catching yourself after a hard landing
-			var out := P(Vector3(0.25, -0.3, -0.4), Vector3(0.3, -0.3, -1), Vector3(0, -1, 0.1), 0.12, 0.2)
+			var out := P(Vector3(0.22, -0.24, -0.44), Vector3(0.25, -0.2, -1), Vector3(0, -1, 0.1), 0.12, 0.2)
 			return [[0.0, null], [0.1, out], [0.22, out], [0.6, null]]
 		"mantle":  # the pull-up at the top of a climb: palms press down on the branch
-			var over := P(Vector3(0.17, -0.16, -0.46), Vector3(0, -0.2, -1), Vector3(0, -1, 0), 0.35, 0.3)
-			var push := P(Vector3(0.17, -0.32, -0.4), Vector3(0, -0.4, -1), Vector3(0, -1, 0.1), 0.25, 0.25)
+			var over := P(Vector3(0.17, -0.14, -0.46), Vector3(0, -0.2, -1), Vector3(0, -1, 0), 0.35, 0.3)
+			var push := P(Vector3(0.17, -0.28, -0.42), Vector3(0, -0.4, -1), Vector3(0, -1, 0.1), 0.25, 0.25)
 			return [[0.0, over], [0.24, push], [0.62, null]]
 	return [[0.0, null]]
 
@@ -322,15 +300,6 @@ func step(delta: float, move: Vector3) -> void:
 	var on_floor := player.is_on_floor()
 	var flat := Vector2(player.velocity.x, player.velocity.z).length()
 	clock += delta
-	# Things done since the last step become gestures.
-	if g.wood > last_wood:
-		play("grab")
-	elif g.wood < last_wood:
-		play("place")
-	if g.decoys < last_decoys:
-		play("throw")
-	last_wood = g.wood
-	last_decoys = g.decoys
 	# Landing.
 	if climbing or swimming:
 		fall_speed = 0.0
@@ -425,8 +394,10 @@ func _process(delta: float) -> void:
 		pull = move_toward(pull, want, delta*2.0)
 		material.set_shader_parameter("pull", pull)
 	var k := 1.0 - exp(-delta*rate)
+	var shiver := smoothstep(0.55, 0.1, g.nerve)*0.0045
 	for i in range(2):
 		hand[i] = blend(hand[i], targets[i], k)
+		hand[i][0] += Vector3(sin(clock*41.0 + i*2.0), sin(clock*53.0 + i), 0.0)*shiver
 	shown = 0.0 if state != "none" else shown + delta
 	var lowered: bool = (hand[0][0] as Vector3).y < -0.72 and (hand[1][0] as Vector3).y < -0.72
 	visible = not (state == "none" and lowered and shown > 0.2)

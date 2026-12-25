@@ -261,6 +261,7 @@ func use_flare() -> void:
 		return
 	s.flares -= 1
 	var p: Vector3 = g.player.position
+	g.arms.play("raise")
 	g.hint("flare", "The flare drives back everything near you for a few seconds. Use them to run.", true)
 	if g.coop != null:
 		g.coop.request("flare", [p])

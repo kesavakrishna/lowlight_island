@@ -56,7 +56,7 @@ func _process(delta: float) -> void:
 			level = 0.0
 		if lamp.light == g.light:
 			# It weakens as something closes in on you, which also keeps a pale face from being burnt white.
-			level *= torch_level()*lerpf(1.0, 0.2, smoothstep(0.8, 0.92, danger))
+			level *= torch_level()*lerpf(1.0, 0.2, smoothstep(0.8, 0.92, danger))*lerpf(1.0, 0.16, on_a_friend())
 			g.spill.light_energy = 0.45*level
 		elif lamp.light is OmniLight3D:
 			level *= eyes_used_to_it
@@ -69,6 +69,15 @@ func _process(delta: float) -> void:
 	# The beam trails a little behind your eyes, as if you held the torch in your hand.
 	var eyes: Basis = g.camera.global_basis.orthonormalized()
 	g.light.global_basis = g.light.global_basis.orthonormalized().slerp(eyes, minf(delta*16.0, 1.0))
+
+# How squarely your beam is on a teammate close to you, 0 to 1. You lower it a little, as you would.
+func on_a_friend() -> float:
+	var most := 0.0
+	for s in g.survivors:
+		if s.avatar != null and s.avatar.visible:
+			var to: Vector3 = s.avatar.head()-g.camera.global_position
+			most = maxf(most, smoothstep(11.0, 2.5, to.length())*smoothstep(0.88, 0.97, to.normalized().dot(-g.camera.global_basis.z)))
+	return most
 
 # A lamp goes out quickly and comes back slowly.
 func burn(lamp: Lamp, smothered: bool, delta: float) -> void:

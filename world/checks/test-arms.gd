@@ -44,7 +44,7 @@ func check() -> void:
 	var start: Vector3 = game.player.position
 
 	# The model.
-	report(a.skeleton.get_bone_count() == 26, "arm skeleton has 26 bones (%d)" % a.skeleton.get_bone_count())
+	report(a.skeleton.get_bone_count() == 37, "arm skeleton has 37 bones (%d)" % a.skeleton.get_bone_count())
 	report(int(a.body.mesh.get_surface_count()) == 1 and a.body.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "one skinned mesh, casting no shadow")
 
 	# Nothing to do: the arms stay down.
@@ -87,11 +87,18 @@ func check() -> void:
 	# Planks picked up: the hands come in, then go down again.
 	place(game, start)
 	await steps(game, 0.5)
-	game.wood += 4
+	game.sound.act("planks")
 	await steps(game, 0.35)
 	report(a.state == "grab" and a.visible, "picking up planks shows the hands (%s)" % a.state)
 	await steps(game, 1.4)
 	report(not a.visible, "the hands go down afterwards")
+	var missing := []
+	for what in a.MOVES:
+		if a.gesture_length(a.MOVES[what]) < 0.3:
+			missing.append(what)
+		if game.sound.sound_set("actions/"+what).streams_count == 0:
+			missing.append("sound "+what)
+	report(missing.is_empty(), "everything your hands make a sound with has a movement (%s)" % ", ".join(missing))
 
 	# Climbing: hand over hand on the real bark, then the pull-up onto the branch.
 	var site = null

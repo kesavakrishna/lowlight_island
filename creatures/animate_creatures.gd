@@ -24,26 +24,29 @@ var parent := {}  # bone name -> its parent's name
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	for creature in args if not args.is_empty() else ["Hollow", "Lowlight", "MireStalker", "CanopyGlider", "Veilcap", "Thornback"]:
-		var scene: PackedScene = load("res://creatures/" + creature + ".scn")
-		var root: Node3D = scene.instantiate()
-		var skeleton: Skeleton3D = root.get_node("Skeleton")
-		rest.clear()
-		parent.clear()
-		for i in range(skeleton.get_bone_count()):
-			rest[skeleton.get_bone_name(i)] = skeleton.get_bone_rest(i).origin
-			parent[skeleton.get_bone_name(i)] = skeleton.get_bone_name(skeleton.get_bone_parent(i)) if skeleton.get_bone_parent(i) >= 0 else ""
-		var library := AnimationLibrary.new()
-		var clips: Dictionary = call(creature.to_lower() + "_clips")
-		for clip in clips:
-			var spec: Array = clips[clip]
-			library.add_animation(clip, bake(spec[0], spec[1], spec[2], skeleton))
-		var err := ResourceSaver.save(library, "res://creatures/" + creature + "_anims.res")
-		print("%s: %s, save %s" % [creature, ", ".join(PackedStringArray(clips.keys())), error_string(err)])
-		root.free()
-		if err != OK:
+		var root: Node3D = load("res://creatures/" + creature + ".scn").instantiate()
+		if not write(root.get_node("Skeleton"), creature.to_lower() + "_clips", "res://creatures/" + creature + "_anims.res"):
 			quit(1)
 			return
+		root.free()
 	quit()
+
+# Bakes what the function `clips` describes onto a skeleton, and saves it.
+func write(skeleton: Skeleton3D, clips: String, path: String) -> bool:
+	rest.clear()
+	parent.clear()
+	for i in range(skeleton.get_bone_count()):
+		var up := skeleton.get_bone_parent(i)
+		rest[skeleton.get_bone_name(i)] = skeleton.get_bone_rest(i).origin
+		parent[skeleton.get_bone_name(i)] = skeleton.get_bone_name(up) if up >= 0 else ""
+	var library := AnimationLibrary.new()
+	var described: Dictionary = call(clips)
+	for clip in described:
+		var spec: Array = described[clip]
+		library.add_animation(clip, bake(spec[0], spec[1], spec[2], skeleton))
+	var err := ResourceSaver.save(library, path)
+	print("%s: %s, save %s" % [path, ", ".join(PackedStringArray(described.keys())), error_string(err)])
+	return err == OK
 
 # ---- baking -------------------------------------------------------------------------------------
 

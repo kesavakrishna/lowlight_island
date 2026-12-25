@@ -55,17 +55,15 @@ func run() -> void:
 	if "gestures" in parts:  # on open ground, at noon
 		camera.rotation.x = -0.25
 		await frames(20)
-		g.wood += 4
+		g.sound.act("planks")
 		await frames(23)
 		await shot("1-Grab")
 		await frames(40)
-		g.wood -= 1
+		g.sound.act("hammer")
 		await frames(28)
 		await shot("2-Build")
 		await frames(40)
-		g.decoys = 2
-		await frames(2)
-		g.decoys -= 1
+		g.sound.act("throw")
 		await frames(20)
 		await shot("3-Throw")
 		await frames(40)

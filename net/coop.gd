@@ -12,6 +12,7 @@ extends Node
 # The run ends when nobody is left on their feet, or the pickup window closes.
 
 const Survivor := preload("res://net/survivor.gd")
+const Teammate := preload("res://player/teammate.gd")
 const SEND_RATE := 0.05
 const SNAP_RATE := 1.0 / 15.0
 const REVIVE_TIME := 2.5
@@ -67,6 +68,7 @@ func setup(game) -> void:
 		by_peer[s.peer] = s
 		everyone.append(s)
 	g.survivors = everyone
+	g.arms.wear(g.me.jacket())
 	Net.peer_left.connect(_on_peer_left)
 	Net.peer_rejoined.connect(_on_peer_rejoined)
 	Net.peer_built.connect(_built)
@@ -160,104 +162,9 @@ func survivor_name(peer: int) -> String:
 # ------------------------------------------------------------------ avatars (teammates' bodies)
 
 func make_avatar(s) -> Node3D:
-	var root := Node3D.new()
-	root.name = "Avatar%d" % s.peer
-	g.add_child(root)
-	var jacket: Color = [Color("b8683f"), Color("4f7fa8"), Color("7f9f4c"), Color("b3913d")][s.slot % 4]
-	var body := Node3D.new()
-	body.name = "Body"
-	root.add_child(body)
-	var raft: Node3D = g.props.put("raft", root, Vector3(0, -0.26, 0))  # under their feet while they ride their raft
-	raft.name = "Raft"
-	raft.hide()
-	# A plain survivor: legs, jacket, arms, head and a pack. Faces -Z like the player.
-	part(body, capsule(0.11, 0.86), Vector3(-0.12, 0.43, 0), Color("3c3f3a"))
-	part(body, capsule(0.11, 0.86), Vector3(0.12, 0.43, 0), Color("3c3f3a"))
-	part(body, capsule(0.24, 0.72), Vector3(0, 1.17, 0), jacket)
-	var arm_l := part(body, capsule(0.075, 0.66), Vector3(-0.31, 1.13, 0), jacket.darkened(0.1))
-	arm_l.rotation.z = 0.12
-	var arm_r := part(body, capsule(0.075, 0.66), Vector3(0.31, 1.13, 0), jacket.darkened(0.1))
-	arm_r.rotation.z = -0.12
-	var head_mesh := SphereMesh.new()
-	head_mesh.radius = 0.13
-	head_mesh.height = 0.27
-	part(body, head_mesh, Vector3(0, 1.66, 0), Color("c9a588"))
-	var pack_mesh := BoxMesh.new()
-	pack_mesh.size = Vector3(0.34, 0.44, 0.18)
-	part(body, pack_mesh, Vector3(0, 1.2, 0.24), jacket.darkened(0.5))
-	var cell_mesh := BoxMesh.new()
-	cell_mesh.size = Vector3(0.42, 0.3, 0.3)
-	var cell := part(body, cell_mesh, Vector3(0, 1.0, -0.34), Color("d79543"))
-	cell.name = "Battery"
-	cell.hide()
-	var lamp := SpotLight3D.new()
-	lamp.name = "Lamp"
-	lamp.position = Vector3(0, 1.55, -0.22)
-	lamp.spot_range = 30
-	lamp.spot_angle = g.light.spot_angle
-	lamp.light_energy = g.TORCH_LIGHT
-	lamp.spot_attenuation = g.TORCH_FALL
-	lamp.light_color = g.light.light_color
-	lamp.light_volumetric_fog_energy = g.light.light_volumetric_fog_energy
-	lamp.light_projector = g.light.light_projector
-	lamp.hide()
-	g.lamps.add(lamp, null, false, false)  # theirs to lose: their own game says when it dies
-	body.add_child(lamp)
-	var tag := Label3D.new()
-	tag.name = "Name"
-	tag.text = s.name
-	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	tag.position.y = 2.05
-	tag.font_size = 28
-	tag.pixel_size = 0.004
-	tag.outline_size = 6
-	tag.modulate = Color(1, 1, 1, 0.8)
-	root.add_child(tag)
-	return root
-
-func capsule(radius: float, height: float) -> CapsuleMesh:
-	var m := CapsuleMesh.new()
-	m.radius = radius
-	m.height = height
-	return m
-
-func part(parent: Node3D, m: Mesh, at: Vector3, color: Color) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = m
-	mi.position = at
-	mi.material_override = g.material(color)
-	parent.add_child(mi)
-	return mi
-
-const HEAD := 1.66   # the figure's head, above its feet
-
-func update_avatar(s, delta: float) -> void:
-	var a: Node3D = s.avatar
-	if a == null:
-		return
-	a.visible = not s.escaped and not s.away
-	a.position = a.position.lerp(s.position, minf(delta * 14.0, 1.0))
-	if a.position.distance_to(s.position) > 6.0:
-		a.position = s.position
-	a.rotation.y = lerp_angle(a.rotation.y, s.yaw, minf(delta * 12.0, 1.0))
-	var body: Node3D = a.get_node("Body")
-	var lying: bool = s.down or s.prone
-	var stroke: bool = s.swimming and not lying and s.speed > 0.6   # still in the water: treading, upright
-	body.rotation.x = move_toward(body.rotation.x, -PI * 0.5 if lying else (-1.2 if stroke else 0.0), delta * 4.0)
-	if s.swimming and not lying:
-		# The head stays where their eyes are (1.42 m up, just above the water) as the body tips into the stroke.
-		body.position = Vector3(0, 1.42 - HEAD * cos(body.rotation.x), -HEAD * sin(body.rotation.x))
-	else:
-		body.position = Vector3(0, 0.25 if lying else 0.0, 0)
-	body.scale.y = move_toward(body.scale.y, 0.62 if (s.crouched and not lying) else 1.0, delta * 5.0)
-	var raft: Node3D = a.get_node("Raft")
-	raft.visible = s.rafting
-	raft.rotation.y = s.raft_yaw - a.rotation.y
-	var lamp: SpotLight3D = body.get_node("Lamp")
-	lamp.visible = s.light and not s.down
-	lamp.rotation.x = s.pitch - body.rotation.x   # the beam follows their look, whatever the body's tilt
-	body.get_node("Battery").visible = s.carrying
-	(a.get_node("Name") as Label3D).text = s.name + ("  (down)" if s.down else "")
+	var body := Teammate.new()
+	body.setup(g, s)
+	return body
 
 # ------------------------------------------------------------------ per-frame sync
 
@@ -336,7 +243,8 @@ func _process(delta: float) -> void:
 	if g == null:
 		return
 	for s in g.survivors:
-		update_avatar(s, delta)
+		if s.avatar != null:
+			s.avatar.step(delta)
 	if not is_host:
 		var k := minf(delta * 10.0, 1.0)
 		g.creature.position = g.creature.position.lerp(creature_goal, k)

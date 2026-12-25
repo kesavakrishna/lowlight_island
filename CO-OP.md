@@ -109,7 +109,7 @@ Every island creature has a personality, fixed by the seed:
 Within a run, creatures learn:
 
 - **Cover:** a Hollow that loses you in cover checks bushes and grass up close next time. It sees through cover within 3 m, plus 3 m per lesson. Thornbacks learn the same way.
-- **Decoys:** a creature that has followed a decoy may ignore the next one (45% per lesson). The thrower is told.
+- **Decoys** are alarm clocks: the event `decoy` carries the throwing hand and the landing, so everyone sees it fly and hears it ring where it lies. A creature that has followed a decoy may ignore the next one (45% per lesson). The thrower is told.
 - **Flares:** each flare a creature has seen makes it back off less.
 - **Scars:** a shove, or a flare at close range, leaves a pale scar on its hide, up to three. Every game in a co-op run shows the same scars, so you can recognise a creature that has met you before.
 
@@ -184,4 +184,4 @@ From README, STORY.md, WHAT-WE-BUILT.md, CLAUDE.md and MODEL-LIST.md:
   - fauna
   - the 74 entries in MODEL-LIST.md, which are made by the model maker and drop in by name
 - **Performance:** not measured on a GTX 1650 yet. On an RTX 4060 laptop at 1080p (24 December 2026, seed 1057, Medium) the summit, the crash site and the jungle run at 69, 91 and 94 fps, under the ~110 that matches 60 on a GTX 1650; the other views 120 to 167.
-- **Co-op visuals:** teammates are simple figures (jacket, legs, arms, pack, name tag). They are drawn standing, crouching, lying flat, down, swimming (or treading water) and on their raft (`update_avatar`, checked by `world/checks/test-coop-avatar.gd`), but nobody sees a teammate climb or hold a tool, and floating logs and crates move separately in each game.
+- **Co-op visuals:** teammates are people now (`player/teammate.gd`, checked by `world/checks/test-coop-avatar.gd`): a worn, hooded survivor in their own jacket colour who stands, walks, sprints, crouches, crawls, swims, climbs, rides the raft, carries the battery and reaches for you when caught. Still missing: one-off moves (shoving, throwing, helping someone up) are not shown on a teammate, and floating logs and crates move separately in each game.
