@@ -5392,7 +5392,7 @@ func chaos_step(delta: float) -> void:
 		chaos_move = Vector3(randf_range(-1, 1), 0, randf_range(-1, 1))
 	player.rotate_y(randf_range(-0.8, 0.8))
 	camera.rotation.x = clampf(camera.rotation.x + randf_range(-0.3, 0.3), -1.2, 1.2)
-	match randi() % 19:
+	match randi() % 20:
 		0: crouched = not crouched
 		1: light.visible = not light.visible
 		2: jump_requested = true
@@ -5434,6 +5434,15 @@ func chaos_step(delta: float) -> void:
 				kit.machete = true
 				kit.lantern = kit.lantern or kit.lantern_at == null
 				[kit.throw_smoke, kit.rub_herbs, kit.toggle_lantern][randi() % 3].call()
+		18:
+			if story != null and story.skiff.exists() and not story.skiff.gone and climb_path.is_empty():   # the keeper's skiff: its parts, fitting, starting, boarding
+				for pick in story.pickups:
+					if not pick.taken and pick.item in story.skiff.PARTS:
+						story.take(pick)
+				player.position = story.skiff.boat.global_position + Vector3.UP * 1.2
+				player.velocity = Vector3.ZERO
+				perch = null
+				interact()
 		_:
 			pass
 
