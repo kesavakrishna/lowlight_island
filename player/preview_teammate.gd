@@ -3,6 +3,7 @@ extends SceneTree
 #   engine/Godot.exe --path . --windowed --resolution 640x480 --script player/preview_teammate.gd -- FOLDER SHOT...
 # A shot is name:movement:moment:turn[:distance:height:look at:lens], with the moment from 0 to 1 through the movement,
 # the turn in degrees (0 looks them in the face) and the rest in metres and degrees. Without shots: every movement.
+# idle+shove shows a one-off move of the hands (player/arms.gd) instead, the moment from 0 to 1 through that.
 
 func _initialize() -> void:
 	call_deferred("run")
@@ -53,8 +54,13 @@ func run() -> void:
 	for shot in shots:
 		var part: PackedStringArray = shot.split(":")
 		var number := func(i: int, or_else: float) -> float: return float(part[i]) if part.size() > i else or_else
-		mate.anim.play(part[1])
-		mate.anim.seek(number.call(2, 0.0)*mate.anim.get_animation(part[1]).length, true)
+		var moment: float = number.call(2, 0.0)
+		var hands := part[1].get_slice("+", 1) if "+" in part[1] else ""
+		var movement := part[1].get_slice("+", 0)
+		mate.anim.play(movement)
+		mate.anim.seek(0.0 if hands != "" else moment*mate.anim.get_animation(movement).length, true)
+		if hands != "":
+			mate.use_hands(hands, moment*mate.Arms.gesture_length(hands), 0.0, 0.0)
 		var turn := deg_to_rad(number.call(3, 0.0))
 		var far: float = number.call(4, 4.2)
 		camera.fov = number.call(7, 30.0)

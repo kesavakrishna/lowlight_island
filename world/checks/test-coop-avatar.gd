@@ -61,7 +61,22 @@ func run() -> void:
 		if not s.swimming:
 			check(lowest > -0.02, "%s: hands and feet stay above the ground (lowest %.2f m)" % [row[0], lowest])
 	s.down = false
+	s.speed = 4.7
+	var steps := 0
+	for i in range(120):
+		body.feet.stream = null
+		body.step(1.0/60.0)
+		steps += int(body.feet.stream != null)
+	check(steps >= 5 and steps <= 7, "you hear them walk: %d steps in two seconds" % steps)
 	s.speed = 0.0
+	settle(body)
+	s.doing = "shove"
+	settle(body, 0.2)
+	var before: Vector3 = body.global_transform.affine_inverse()*((bone(body, "hand_R") + bone(body, "hand_L"))*0.5)
+	check(before.z < -0.4 and before.y > 1.1, "a shove: you see both their hands come up and out (%.2f m ahead, %.2f m up)" % [-before.z, before.y])
+	s.doing = ""
+	settle(body)
+	check(body.doing == "", "and go back down")
 	s.light = true
 	s.pitch = 0.3
 	settle(body)
@@ -85,16 +100,18 @@ func run() -> void:
 	game.floaters.rafting = true
 	game.floaters.raft = RigidBody3D.new()
 	game.floaters.raft.rotation.y = 0.7
+	game.arms.play("throw")
 	game.refresh_local()
 	check(game.me.swimming and game.me.rafting and is_equal_approx(game.me.raft_yaw, 0.7), "refresh_local reads swimming and the raft")
 	var data: Array = coop.pack_state()
 	var mate = load("res://net/survivor.gd").new()
 	mate.peer = 9
 	coop.by_peer[9] = mate
-	coop.set_state(9, data.slice(0, 11))
-	check(not mate.swimming and not mate.rafting, "a packet from an older build (11 fields) is refused")
+	coop.set_state(9, data.slice(0, 12))
+	check(not mate.swimming and not mate.rafting, "a packet from an older build (12 fields) is refused")
 	coop.set_state(9, data)
 	check(mate.swimming and mate.rafting and is_equal_approx(mate.raft_yaw, 0.7), "swimming, the raft and its heading reach the teammate")
+	check(mate.doing == "throw", "what your hands do reaches them too (%s)" % mate.doing)
 	game.floaters.raft.free()
 	game.floaters.raft = null
 	game.floaters.rafting = false

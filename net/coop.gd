@@ -13,6 +13,7 @@ extends Node
 
 const Survivor := preload("res://net/survivor.gd")
 const Teammate := preload("res://player/teammate.gd")
+const Arms := preload("res://player/arms.gd")
 const SEND_RATE := 0.05
 const SNAP_RATE := 1.0 / 15.0
 const REVIVE_TIME := 2.5
@@ -281,7 +282,7 @@ func pack_state() -> Array:
 	for i in FLAGS.size():
 		if me.get(FLAGS[i]):
 			bits |= 1 << i
-	return [me.position, me.yaw, me.pitch, bits, me.canopy, g.perches.find(me.perch) if me.perch != null else -1, me.climb_end_y, me.speed, me.eye, me.look, me.noise, me.raft_yaw]
+	return [me.position, me.yaw, me.pitch, bits, me.canopy, g.perches.find(me.perch) if me.perch != null else -1, me.climb_end_y, me.speed, me.eye, me.look, me.noise, me.raft_yaw, Arms.GESTURES.find(me.doing)]
 
 # Client -> host: this player's state. The host passes it on to everyone else who is ready.
 @rpc("any_peer", "unreliable_ordered")
@@ -300,7 +301,7 @@ func _rpc_peer_state(peer: int, data: Array) -> void:
 
 func set_state(peer: int, data: Array) -> void:
 	var s = by_peer.get(peer)
-	if s == null or s.local or data.size() < 12:
+	if s == null or s.local or data.size() < 13:
 		return
 	remote_inputs += 1
 	s.position = data[0]
@@ -318,6 +319,7 @@ func set_state(peer: int, data: Array) -> void:
 	s.look = data[9]
 	s.noise = data[10]
 	s.raft_yaw = data[11]
+	s.doing = Arms.GESTURES[clampi(data[12], 0, Arms.GESTURES.size()-1)]
 
 # Host -> clients: the clock and every creature a survivor could see.
 func snapshot() -> Array:

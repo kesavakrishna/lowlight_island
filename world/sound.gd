@@ -376,6 +376,13 @@ func surface() -> String:
 			other = true
 	if other and not on_terrain:
 		return "rock"  # boulders, cliff shells, towers, story stonework
+	var ground := ground_at(p)
+	if ground in ["forest", "grass"] and player.get_floor_normal().y < 0.8 and g.gen.weight(p, g.gen.HIGH) > 0.4:
+		return "rock"
+	return ground
+
+# What the open ground is made of.
+func ground_at(p: Vector3) -> String:
 	var gen = g.gen
 	if g.trails.on(p, 0.2):
 		return "pebbles"
@@ -386,11 +393,14 @@ func surface() -> String:
 		return "mud"
 	if gen.fresh_distance_at(p) < 5.0:
 		return "gravel"
-	if player.get_floor_normal().y < 0.8 and gen.weight(p, gen.HIGH) > 0.4:
-		return "rock"
-	if g.regional_cover(p) > 0.5:
-		return "forest"
-	return "grass"
+	return "forest" if g.regional_cover(p) > 0.5 else "grass"
+
+# A teammate's step, heard from where they are (player/teammate.gd). In the dark you can't tell whose it is.
+func step_of(feet: AudioStreamPlayer3D, s) -> void:
+	var under := "wade" if s.wading else ("wood" if s.perch != null else ground_at(s.position))
+	feet.stream = sound_set(SURFACES[under][0])
+	feet.volume_db = float(SURFACES[under][1]) + (4.0 if s.speed > 5.8 else (-9.0 if s.crouched else 0.0))
+	feet.play()
 
 # ---- ambience -----------------------------------------------------------------------------------
 func _process(delta: float) -> void:

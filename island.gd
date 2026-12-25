@@ -5617,6 +5617,7 @@ func refresh_local() -> void:
 	me.carrying = carrying
 	me.invisible = test_invisible
 	me.noise = sound.noise
+	me.doing = arms.gesture
 
 # Who a creature at `from` deals with: the one it is already after if they are still in play, else the nearest.
 func nearest_survivor(from: Vector3, keep = null):

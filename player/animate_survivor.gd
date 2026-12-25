@@ -6,7 +6,8 @@ extends "res://creatures/animate_creatures.gd"
 # Days without sleep: bent under the pack, limping on the left leg, one arm pressed to the ribs. Each walking clip is
 # made for the speed in SPEEDS (metres per second), and teammate.gd plays it faster or slower to match.
 
-const SPEEDS := {"walk": 3.6, "run": 6.9, "creep": 2.25, "crawl": 1.1, "carry": 3.05, "swim": 2.2, "climb": 3.8}
+const SPEEDS := {"walk": 4.7, "run": 6.9, "creep": 2.25, "crawl": 1.1, "carry": 3.05, "swim": 2.2, "climb": 3.8}
+const CYCLE := {"walk": 0.7, "run": 0.66, "creep": 0.85, "crawl": 0.9, "carry": 0.8}   # seconds for two steps
 
 func _initialize() -> void:
 	var model: Node3D = load("res://player/survivor/Survivor.glb").instantiate()
@@ -32,20 +33,20 @@ func survivor_clips() -> Dictionary:
 		return grip(stand(p), 22.0, 5.0 * S(x * 2.0))
 
 	var walk := func(x: float, _t: float) -> Dictionary:
-		var p := add(add(tired, hurt), {"@pos": Vector3(0.022 * S(x), -0.055 + 0.026 * C(x * 2.0 + 0.08), 0), "hips": Vector3(6, -8 * C(x), 3 * S(x)), "spine": Vector3(4 + 1.5 * C(x * 2.0), 6 * C(x), -2 * S(x)),
+		var p := add(add(tired, hurt), {"@pos": Vector3(0.022 * S(x), -0.03 + 0.036 * C(x * 2.0 + 0.08), 0), "hips": Vector3(4, -8 * C(x), 3 * S(x)), "spine": Vector3(2 + 1.5 * C(x * 2.0), 6 * C(x), -2 * S(x)),
 			"chest": Vector3(2, 9 * C(x - 0.04), -2 * S(x)), "neck": Vector3(-4, -3 * C(x), 0), "head": Vector3(-4 + 2.5 * C(x * 2.0 - 0.15), -5 * C(x), -3 * S(x - 0.1)),
 			"uparm_R": Vector3(-2 - 24 * S(x + 0.25), 0, 0), "forearm_R": Vector3(24 - 14 * S(x + 0.2), 0, 0), "@hand_L": Vector3(0.01 * C(x), -0.03 + 0.012 * C(x * 2.0), 0.01)})
-		stride(p, x + 0.25, SPEEDS.walk * 0.66, 0.44, 0.13, 0.35)
+		stride(p, x + 0.25, SPEEDS.walk * CYCLE.walk, 0.32, 0.17, 0.3)
 		return grip(p, 26.0, 4.0 * S(x))
 
 	var run := func(x: float, _t: float) -> Dictionary:
-		var p := add(tired, {"@pos": Vector3(0.012 * S(x), -0.07 + 0.045 * C(x * 2.0 + 0.1), 0), "hips": Vector3(10, -11 * C(x), 2 * S(x)), "spine": Vector3(7, 8 * C(x), 0), "chest": Vector3(5, 12 * C(x - 0.04), 0),
+		var p := add(tired, {"@pos": Vector3(0.012 * S(x), -0.035 + 0.045 * C(x * 2.0 + 0.1), 0), "hips": Vector3(6, -11 * C(x), 2 * S(x)), "spine": Vector3(3, 8 * C(x), 0), "chest": Vector3(2, 12 * C(x - 0.04), 0),
 			"neck": Vector3(-10, -4 * C(x), 0), "head": Vector3(-14 + 3 * C(x * 2.0 - 0.1), -7 * C(x), 0)})
 		for right in [true, false]:
 			var swing := S(x + (0.25 if right else 0.75))
 			side(p, "uparm", right, Vector3(-4 - 46 * swing, 0, 2 if right else -6))
 			side(p, "forearm", right, Vector3(62 - 22 * swing, 0, 0))
-		stride(p, x + 0.25, SPEEDS.run * 0.5, 0.27, 0.27, 0.1)
+		stride(p, x + 0.25, SPEEDS.run * CYCLE.run, 0.24, 0.3, 0.1)
 		return grip(p, 40.0)
 
 	# Folded up small behind cover, the eyes 0.82 m from the ground.
@@ -60,7 +61,7 @@ func survivor_clips() -> Dictionary:
 	var creep := func(x: float, _t: float) -> Dictionary:
 		var p := add(low, {"@pos": Vector3(0.03 * S(x), 0.03 + 0.012 * C(x * 2.0), 0), "hips": Vector3(2, -8 * C(x), 4 * S(x)), "spine": Vector3(0, 6 * C(x), -3 * S(x)), "chest": Vector3(0, 8 * C(x), 0), "head": Vector3(-2, -6 * C(x), -2 * S(x)),
 			"@hand_R": Vector3(0, 0.03 * C(x), -0.1 * S(x + 0.25)), "@hand_L": Vector3(0, -0.03 * C(x), 0.1 * S(x + 0.25))})
-		stride(p, x + 0.25, SPEEDS.creep * 0.8, 0.58, 0.1, 0.2)
+		stride(p, x + 0.25, SPEEDS.creep * CYCLE.creep, 0.52, 0.11, 0.2)
 		return grip(p, 18.0)
 
 	# Flat on the belly, propped on the elbows, the eyes 0.42 m up.
@@ -74,7 +75,7 @@ func survivor_clips() -> Dictionary:
 		for right in [true, false]:
 			var s := 1.0 if right else -1.0
 			var ph := x + (0.0 if right else 0.5)
-			gallop(p, "@hand", "@palm", "_R" if right else "_L", ph, Vector3(0.19 * s, 0.045, -0.3), 0.55, 0.07, SPEEDS.crawl * 0.9)
+			gallop(p, "@hand", "@palm", "_R" if right else "_L", ph, Vector3(0.19 * s, 0.045, -0.3), 0.55, 0.07, SPEEDS.crawl * CYCLE.crawl)
 			var push := pos(S(ph + 0.35))
 			side(p, "thigh", right, Vector3(34 * push, 0, 26 * push))
 			side(p, "shin", right, Vector3(-74 * push, 0, 0))
@@ -96,8 +97,8 @@ func survivor_clips() -> Dictionary:
 		return grip(p, 6.0, 0.0, 3.0)
 	var swim := func(x: float, _t: float) -> Dictionary:
 		# Breaststroke: reach, sweep out, tuck in, kick.
-		var p := {"@pos": Vector3(0, 0.02 + 0.03 * C(x - 0.7), 0.6), "hips": Vector3(74 - 8 * C(x - 0.7), 0, 0), "spine": Vector3(-6 - 5 * C(x - 0.7), 0, 0), "chest": Vector3(-10 - 6 * C(x - 0.7), 0, 0), "neck": Vector3(-20, 0, 0), "head": Vector3(-26 - 4 * C(x - 0.7), 0, 0)}
-		var hands := keyed([[0.0, {"at": Vector3(0.08, 1.12, -0.36)}], [0.35, {"at": Vector3(0.09, 1.2, -0.74)}], [0.62, {"at": Vector3(0.6, 1.12, -0.14)}], [0.85, {"at": Vector3(0.24, 1.0, -0.06)}], [1.0, {"at": Vector3(0.08, 1.12, -0.36)}]], x)
+		var p := {"@pos": Vector3(0, 0.14 + 0.03 * C(x - 0.7), 0.6), "hips": Vector3(74 - 8 * C(x - 0.7), 0, 0), "spine": Vector3(-6 - 5 * C(x - 0.7), 0, 0), "chest": Vector3(-10 - 6 * C(x - 0.7), 0, 0), "neck": Vector3(-20, 0, 0), "head": Vector3(-26 - 4 * C(x - 0.7), 0, 0)}
+		var hands := keyed([[0.0, {"at": Vector3(0.08, 1.2, -0.36)}], [0.35, {"at": Vector3(0.09, 1.28, -0.74)}], [0.62, {"at": Vector3(0.6, 1.2, -0.14)}], [0.85, {"at": Vector3(0.24, 1.08, -0.06)}], [1.0, {"at": Vector3(0.08, 1.2, -0.36)}]], x)
 		var tuck := smoothstep(0.72, 0.98, x) + 1.0 - smoothstep(0.05, 0.22, x)
 		p["@hand_R"] = hands["at"]
 		p["@palm_R"] = Vector3(8, 0, -40 * pos(S(x - 0.35)))
@@ -143,7 +144,7 @@ func survivor_clips() -> Dictionary:
 		var bounce := 0.016 * C(x * 2.0 + 0.08)
 		var p := add(add(tired, load_), {"@pos": Vector3(0.03 * S(x), -0.07 + bounce, 0.02), "hips": Vector3(2, -5 * C(x), 4 * S(x)), "spine": Vector3(1.5 * C(x * 2.0), 3 * C(x), -3 * S(x)), "chest": Vector3(0, 3 * C(x), -2 * S(x)),
 			"head": Vector3(2 * C(x * 2.0), -2 * C(x), 0), "@hand_R": Vector3(0, bounce, 0), "@hand_L": Vector3(0, bounce, 0)})
-		stride(p, x + 0.25, SPEEDS.carry * 0.66, 0.48, 0.1, 0.45)
+		stride(p, x + 0.25, SPEEDS.carry * CYCLE.carry, 0.44, 0.11, 0.45)
 		return grip(p, 30.0)
 
 	# Caught. Face down in the dirt, one knee drawn up beside them, one hand still reaching for you.
@@ -159,5 +160,5 @@ func survivor_clips() -> Dictionary:
 		for f in range(4):
 			side(p, "finger%d" % f, true, Vector3(0, 0, 20.0 * reach_out - 22.0 * twitch(x, 0.84 + 0.02 * f, 0.1)))
 		return p
-	return {"idle": [5.0, true, idle], "walk": [0.66, true, walk], "run": [0.5, true, run], "crouch": [5.0, true, crouch], "creep": [0.8, true, creep], "prone": [5.0, true, prone], "crawl": [0.9, true, crawl],
-		"tread": [1.6, true, tread], "swim": [1.25, true, swim], "climb": [0.55, true, climb], "ride": [3.2, true, ride], "hold": [5.0, true, hold], "carry": [0.66, true, carry], "down": [4.5, true, down]}
+	return {"idle": [5.0, true, idle], "walk": [CYCLE.walk, true, walk], "run": [CYCLE.run, true, run], "crouch": [5.0, true, crouch], "creep": [CYCLE.creep, true, creep], "prone": [5.0, true, prone], "crawl": [CYCLE.crawl, true, crawl],
+		"tread": [1.6, true, tread], "swim": [1.25, true, swim], "climb": [0.55, true, climb], "ride": [3.2, true, ride], "hold": [5.0, true, hold], "carry": [CYCLE.carry, true, carry], "down": [4.5, true, down]}

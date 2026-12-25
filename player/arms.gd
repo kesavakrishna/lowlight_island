@@ -22,7 +22,8 @@ const MODEL := preload("res://player/survivor/Arms.glb")
 const UPPER := 0.29
 const FORE := 0.255
 const SHOULDER := Vector3(0.19, -0.31, 0.1)   # the right shoulder; the left mirrors it
-# How far each finger is fanned out in the model, in radians toward the thumb. Closing the hand takes it back.
+# How far each finger (index, middle, ring, little) is fanned out in the model, in radians toward the thumb. Closing
+# the hand takes it back.
 const FAN := {"i": 0.087, "m": 0.021, "r": -0.045, "p": -0.122}
 const FLEX := [1.4, 1.6, 0.9]                 # how far each finger joint bends in a fist
 const THUMB_HINGE := Vector3(-0.722, -0.574, 0.388)   # the axis the thumb's own joints bend round
@@ -62,6 +63,7 @@ var lean_in := 0.0          # 0..1: the shoulders lean into the trunk while clim
 const LEAN_SHIFT := Vector3(0.0, 0.05, -0.17)
 var material: ShaderMaterial
 var pull := 0.6             # the shader's depth pull; off in the water, so hands below the surface stay under it
+var wet := 0.0              # 1 in the water, drying slowly afterwards
 var clock := 0.0
 var ignore_pause := false   # review captures (player/capture_arms.gd) drive the game without a captured mouse
 
@@ -190,6 +192,8 @@ static func blend(a: Array, b: Array, t: float) -> Array:
 	return [(a[0] as Vector3).lerp(b[0], t), turned(a[1], b[1], t), turned(a[2], b[2], t),
 		lerpf(a[3], b[3], t), lerpf(a[4], b[4], t)]
 
+# Every one-off move, in the order that co-op sends them (net/coop.gd): teammates' bodies make the same moves.
+const GESTURES := ["", "grab", "place", "take", "throw", "shove", "push", "pry", "wrap", "snap", "raise", "land", "mantle", "help"]
 # What your hands do when they make one of world/sound.gd's action sounds.
 const MOVES := {"planks": "grab", "metal": "grab", "hammer": "place", "throw": "throw", "shove": "shove",
 	"take": "take", "bandage": "wrap", "glow_stick": "snap", "pry": "pry"}
@@ -260,6 +264,10 @@ static func gesture_keys(gesture_name: String, left: bool) -> Array:
 				return [[0.0, null], [1.6, null]]
 			var high := P(Vector3(0.17, 0.06, -0.42), Vector3(-0.15, 1, -0.15), Vector3(-0.6, 0, -1), 0.8, 0.8)
 			return [[0.0, null], [0.22, high], [1.2, high], [1.6, null]]
+		"help":  # getting a friend back on their feet
+			var hold := P(Vector3(0.15, -0.3, -0.52), Vector3(-0.1, -0.5, -1), Vector3(-0.8, -0.5, 0), 0.4, 0.4)
+			var heave := P(Vector3(0.16, -0.24, -0.46), Vector3(-0.1, -0.2, -1), Vector3(-0.8, -0.5, 0), 0.55, 0.5)
+			return [[0.0, null], [0.3, hold], [0.9, heave], [1.3, hold], [1.9, heave], [2.3, heave], [2.7, null]]
 		"land":  # catching yourself after a hard landing
 			var out := P(Vector3(0.22, -0.24, -0.44), Vector3(0.25, -0.2, -1), Vector3(0, -1, 0.1), 0.12, 0.2)
 			return [[0.0, null], [0.1, out], [0.22, out], [0.6, null]]
@@ -269,7 +277,7 @@ static func gesture_keys(gesture_name: String, left: bool) -> Array:
 			return [[0.0, over], [0.24, push], [0.62, null]]
 	return [[0.0, null]]
 
-func gesture_pose(gesture_name: String, left: bool, t: float):
+static func gesture_pose(gesture_name: String, left: bool, t: float):
 	var keys := gesture_keys(gesture_name, left)
 	if t >= keys.back()[0]:
 		return null
@@ -277,6 +285,8 @@ func gesture_pose(gesture_name: String, left: bool, t: float):
 		var a: Array = keys[k]
 		var b: Array = keys[k + 1]
 		if t <= b[0]:
+			if a[1] == null and b[1] == null:
+				return null
 			var u := smoothstep(0.0, 1.0, (t - a[0])/maxf(b[0] - a[0], 0.001))
 			var pa = a[1] if a[1] != null else HIDDEN
 			var pb = b[1] if b[1] != null else HIDDEN
@@ -284,7 +294,7 @@ func gesture_pose(gesture_name: String, left: bool, t: float):
 			return mirrored(pose) if left else pose
 	return null
 
-func gesture_length(gesture_name: String) -> float:
+static func gesture_length(gesture_name: String) -> float:
 	return gesture_keys(gesture_name, false).back()[0]
 
 func play(gesture_name: String) -> void:
@@ -300,6 +310,11 @@ func step(delta: float, move: Vector3) -> void:
 	var on_floor := player.is_on_floor()
 	var flat := Vector2(player.velocity.x, player.velocity.z).length()
 	clock += delta
+	var helping: bool = g.coop != null and g.coop.revive_target != null
+	if helping and gesture != "help":
+		play("help")
+	elif gesture == "help" and not helping:
+		gesture = ""
 	# Landing.
 	if climbing or swimming:
 		fall_speed = 0.0
@@ -393,6 +408,8 @@ func _process(delta: float) -> void:
 	if want != pull:
 		pull = move_toward(pull, want, delta*2.0)
 		material.set_shader_parameter("pull", pull)
+	wet = 1.0 if state == "swim" else maxf(wet - delta/90.0, 0.0)
+	material.set_shader_parameter("wet", wet)
 	var k := 1.0 - exp(-delta*rate)
 	var shiver := smoothstep(0.55, 0.1, g.nerve)*0.0045
 	for i in range(2):

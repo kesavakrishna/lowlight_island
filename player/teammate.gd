@@ -9,6 +9,8 @@ const MOVES := preload("res://player/survivor/Survivor_anims.res")
 const SPEEDS: Dictionary = preload("res://player/animate_survivor.gd").SPEEDS
 const SKIN := preload("res://player/survivor.gdshader")
 const Prefs := preload("res://ui/prefs.gd")
+const Arms := preload("res://player/arms.gd")
+const GAITS := ["walk", "run", "creep", "carry"]   # a foot comes down a quarter and three quarters through these
 const LENS := Vector3(0.094, 0.091, -0.13)  # the lamp on their chest strap, from the chest bone
 
 var g   # island.gd
@@ -22,8 +24,11 @@ var load_: Node3D                # the lighthouse battery, in both arms
 var lamp := SpotLight3D.new()
 var lens := MeshInstance3D.new()
 var tag := Label3D.new()
+var feet := AudioStreamPlayer3D.new()
 var facing := 0.0                # which way the feet point; the head may be turned elsewhere
 var wet := 0.0
+var doing := ""                  # what their hands are busy with, and for how long
+var doing_time := 0.0
 
 func setup(game, record) -> void:
 	g = game
@@ -53,6 +58,10 @@ func setup(game, record) -> void:
 	tag.outline_size = 6
 	tag.hide()
 	add_child(tag)
+	feet.bus = "Effects"
+	feet.unit_size = 5.0
+	feet.max_distance = 45.0
+	add_child(feet)
 
 # Puts the model under `at` and gets its movements ready. (Also used by the preview, player/preview_teammate.gd.)
 func dress(at: Node3D, jacket: Color) -> void:
@@ -108,7 +117,7 @@ func pick() -> String:
 		return "crawl" if moving else "prone"
 	if s.carrying:
 		return "carry" if moving else "hold"
-	if s.crouched:
+	if s.crouched or s.doing == "help":   # down on one knee beside a friend
 		return "creep" if moving else "crouch"
 	if not moving:
 		return "idle"
@@ -126,8 +135,20 @@ func step(delta: float) -> void:
 	if want != clip:
 		clip = want
 		anim.play(clip, 0.45 if clip == "down" else 0.22)
+	var was := fposmod(through() + 0.25, 0.5)
 	anim.advance(delta*pace(motion))
+	if clip in GAITS and absf(fposmod(through() + 0.25, 0.5) - was) > 0.25:
+		g.sound.step_of(feet, s)
 	look()
+	if s.doing != "" and s.doing != doing:
+		doing = s.doing
+		doing_time = 0.0
+	if doing != "":
+		doing_time += delta
+		if clip not in ["down", "climb", "swim", "tread"]:
+			use_hands(doing, doing_time, angle_difference(facing, s.yaw), s.pitch)
+		if doing_time > Arms.gesture_length(doing):
+			doing = ""
 	wet = 1.0 if s.swimming else maxf(wet - delta/90.0, 0.0)
 	skin.set_shader_parameter("wet", wet)
 	raft.visible = s.rafting
@@ -138,6 +159,10 @@ func step(delta: float) -> void:
 	lamp.global_position = lens.global_position
 	lamp.global_rotation = Vector3(s.pitch, s.yaw, 0)
 	name_tag()
+
+# How far through the movement they are, 0 to 1.
+func through() -> float:
+	return anim.current_animation_position/anim.current_animation_length
 
 # How fast to play the movement, so that the feet keep up with the ground. Backwards when they back away.
 func pace(motion: Vector3) -> float:
@@ -172,6 +197,53 @@ func look() -> void:
 		var turned := Basis(Vector3.UP, side*part[1])*Basis(Vector3.RIGHT, up*part[1])
 		var pose := Basis(skeleton.get_bone_pose_rotation(bone))
 		skeleton.set_bone_pose_rotation(bone, (over.inverse()*turned*over*pose).get_rotation_quaternion())
+
+# Their hands make the same one-off moves as yours do in your own view (player/arms.gd), on top of the movement:
+# the poses are given from the eye, so they are put before this body's own eyes. `turned` and `up` are where it looks.
+func use_hands(gesture: String, t: float, turned: float, up: float) -> void:
+	var strength := smoothstep(0.0, 0.12, t)*smoothstep(Arms.gesture_length(gesture), Arms.gesture_length(gesture) - 0.22, t)
+	var eye := skeleton.get_bone_global_pose(skeleton.find_bone("head"))*Vector3(0, 0.09, -0.09)
+	var view := Transform3D(Basis(Vector3.UP, clampf(turned, -1.3, 1.3))*Basis(Vector3.RIGHT, clampf(up, -0.8, 0.6)), eye)
+	for left in [false, true]:
+		var pose = Arms.gesture_pose(gesture, left, t)
+		if pose != null:
+			reach(left, view*(pose[0] as Vector3), view.basis*pose[1], view.basis*pose[2], pose[3], strength)
+
+# Bends one arm so that its wrist comes to `wrist`, with the fingers and the palm facing as given.
+func reach(left: bool, wrist: Vector3, fingers: Vector3, palm: Vector3, curl: float, strength: float) -> void:
+	var end := "_L" if left else "_R"
+	var out := -1.0 if left else 1.0
+	var upper := skeleton.find_bone("uparm" + end)
+	var fore := skeleton.find_bone("forearm" + end)
+	var hand := skeleton.find_bone("hand" + end)
+	var a := skeleton.get_bone_rest(fore).origin
+	var b := skeleton.get_bone_rest(hand).origin
+	var shoulder := skeleton.get_bone_global_pose(upper).origin
+	var way := (wrist - shoulder).normalized()
+	var far := clampf(shoulder.distance_to(wrist), 0.12, a.length() + b.length() - 0.004)
+	var bend := acos(clampf((a.length_squared() + far*far - b.length_squared())/(2.0*a.length()*far), -1.0, 1.0))
+	var pole := Vector3(0.75*out, -1.0, 0.35)
+	var side := (pole - way*pole.dot(way)).normalized()
+	var elbow := shoulder + (way*cos(bend) + side*sin(bend))*a.length()
+	# At rest the arm hangs with the back of the hand outward; each part is turned from that to where it must point.
+	var knuckles := skeleton.get_bone_rest(skeleton.find_bone("finger1" + end)).origin
+	var across := skeleton.get_bone_rest(skeleton.find_bone("finger3" + end)).origin - skeleton.get_bone_rest(skeleton.find_bone("finger0" + end)).origin
+	var back := across.cross(knuckles)
+	back *= signf(back.x*out)
+	aim_bone(upper, a, back, elbow - shoulder, Vector3.UP - palm, strength)
+	aim_bone(fore, b, back, shoulder + way*far - elbow, -palm, strength)
+	aim_bone(hand, knuckles, back, fingers, -palm, strength)
+	for f in 4:
+		for part in ["finger%d", "fingertip%d"]:
+			var bone := skeleton.find_bone(part % f + end)
+			skeleton.set_bone_pose_rotation(bone, skeleton.get_bone_pose_rotation(bone).slerp(Quaternion(Vector3.BACK, -out*curl*1.4), strength))
+
+# Turns a bone whose rest points along `from` (with `from_up` above it) until it points along `to`.
+func aim_bone(bone: int, from: Vector3, from_up: Vector3, to: Vector3, to_up: Vector3, strength: float) -> void:
+	var turned := Basis.looking_at(to, to_up)*Basis.looking_at(from, from_up).inverse()
+	var over := skeleton.get_bone_global_pose(skeleton.get_bone_parent(bone)).basis.orthonormalized()
+	var pose := (over.inverse()*turned).get_rotation_quaternion()
+	skeleton.set_bone_pose_rotation(bone, skeleton.get_bone_pose_rotation(bone).slerp(pose, strength))
 
 # Who it is: when you hold the status key, when they need you, or when you look straight at them from close by.
 func name_tag() -> void:
