@@ -5436,6 +5436,8 @@ func chaos_step(delta: float) -> void:
 				[kit.throw_smoke, kit.rub_herbs, kit.toggle_lantern][randi() % 3].call()
 		18:
 			if story != null and story.skiff.exists() and not story.skiff.gone and climb_path.is_empty():   # the keeper's skiff: its parts, fitting, starting, boarding
+				if story.skiff.afloat() and coop != null and coop.is_host:
+					return   # the host's bot stays ashore: the run goes on after the others leave
 				for pick in story.pickups:
 					if not pick.taken and pick.item in story.skiff.PARTS:
 						story.take(pick)
