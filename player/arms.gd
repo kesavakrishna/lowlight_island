@@ -391,7 +391,7 @@ func _process(delta: float) -> void:
 		rate = 9.0
 	elif climbing and g.story != null and g.story.zipline.riding:
 		state = "hang"   # both hands up on the old cable's bar
-		var hang := P(Vector3(0.15, 0.3, -0.1), Vector3(0, 1, -0.25), Vector3(0, 0.15, -1), 0.85, 0.8)
+		var hang := P(Vector3(0.17, 0.1, -0.34), Vector3(0, 1, 0.2), Vector3(0, 0, -1), 0.9, 0.85)   # fists at the top of the view
 		targets = [hang, mirrored(hang)]
 		rate = 14.0
 	elif climbing:

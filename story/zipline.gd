@@ -192,6 +192,7 @@ func ride() -> void:
 	g.perch = null
 	riding = true
 	squeal_clock = 0.0
+	handle.visible = false   # right over your own head, it would fill the view: your hands show you're holding on
 
 func step(delta: float) -> void:
 	if not riding:
@@ -199,6 +200,7 @@ func step(delta: float) -> void:
 	if g.climb_path.is_empty():
 		riding = false
 		g.climb_speed = g.CLIMB_SPEED
+		handle.visible = fixed
 		return
 	if g.climb_path.size() > CABLE_POINTS:
 		return   # still climbing up to it
