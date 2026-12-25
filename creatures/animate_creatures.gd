@@ -385,6 +385,7 @@ func hollow_clips() -> Dictionary:
 		both(p, "thigh", Vector3(-6 + 3 * S(x - 0.1), 0, 3))
 		both(p, "shin", Vector3(-14 - 5 * S(x - 0.2), 0, 0))
 		both(p, "foot", Vector3(-46, 0, 0))
+		p["@foot_R"] = Vector3(0.17, 0.57, 0.4)  # the ankle that is tied: reef.gd (ANKLE) puts the rope there
 		p = add(p, {"@pos": Vector3(0.06 * S(x), 0.36 + 0.04 * S(x * 2.0), 0.05 * C(x)), "hips": Vector3(9 + 3 * S(x), 5 * S(x - 0.1), 3 * C(x)), "spine": Vector3(-5 + 3 * S(x - 0.1), 0, 2 * S(x)), "chest": Vector3(-7, 4 * S(x - 0.2), 0),
 			"neck": Vector3(10, 0, 8), "head": Vector3(8 + 5 * S(x - 0.25), 6 * C(x), 16 + 4 * S(x)), "jaw": Vector3(-20 - 5 * S(x), 0, 0), "uparm_L": Vector3(-14 + 8 * C(x), 0, 0), "thigh_L": Vector3(-9, 0, 0), "shin_L": Vector3(-20, 0, 0)})
 		return grip(p, 22.0, 8.0 * S(x - 0.4), 7.0)

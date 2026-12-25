@@ -11,6 +11,8 @@ extends RefCounted
 const CORAL := ["coral_horn", "coral_horn", "coral_horn_b", "coral_brain", "coral_table", "coral_fan", "coral_tubes", "rubble", "rubble", "urchins"]
 const SWAY := {"kelp_a": 1.1, "kelp_b": 1.1, "weed": 9.0, "coral_fan": 1.5, "ghost_net": 0.5}  # metres, 4 m above the foot
 const CELL := 48.0     # what grows is drawn in batches this wide
+const ANKLE := Vector3(0.17, 0.0, 0.4)   # where the tied foot of the drowned is, from the middle of the body (animate_creatures.gd)
+const ROPE := Vector3(0.12, 0.0, 0.19)   # and where the end of its rope is, from the middle of the stone
 
 var g     # island.gd
 var w     # world/water.gd
@@ -199,11 +201,13 @@ func drown(p: Vector3) -> void:
 	g.add_child(body)
 	body.position = Vector3(p.x, g.ground_surface_height(p)+0.1, p.z)
 	body.rotation.y = rng.randf()*TAU
+	(body.get_node("Skeleton") as Node3D).position = -ANKLE   # they turn about the rope
 	g.wardrobe.dress(body, ["passenger", "fisherman"][rng.randi()%2])
 	var moves := AnimationPlayer.new()
 	body.add_child(moves)
 	moves.add_animation_library("", preload("res://creatures/Hollow_anims.res"))
 	moves.play("drowned")
 	moves.seek(rng.randf()*8.0)
-	sink("weight", p)
+	var stone := sink("weight", p)
+	stone.position -= ROPE.rotated(Vector3.UP, stone.rotation.y)
 	g.story.dressing.watches(body, 180.0)

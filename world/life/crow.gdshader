@@ -12,10 +12,10 @@ instance uniform vec3 away = vec3(0.0);  // the way it goes
 // place for a while, so that you can see it from far off, and then away.
 vec3 risen(float t, float own, float other) {
 	float spin = other > 0.5 ? 0.5 : -0.5;
-	float climb = t*t/(t+0.5);
-	vec3 round_ = turned(normalize(away+vec3(0.0001, 0.0, 0.0)), (own-0.5)*1.7+spin*t)*(13.0+11.0*own)*(1.0-exp(-climb*0.5));
+	float climb = t*t/(t+0.9);
+	vec3 round_ = turned(normalize(away+vec3(0.0001, 0.0, 0.0)), (own-0.5)*2.8+spin*t)*(12.0+11.0*fract(own*7.0))*(1.0-exp(-climb*0.36));
 	float off = max(t-8.0, 0.0);
-	return round_+away*off*off*0.8+vec3(0.0, (17.0+10.0*other)*(1.0-exp(-climb*0.4))+0.6*sin(t*2.1+own*9.0)*min(t*0.5, 1.0), 0.0);
+	return round_+away*off*off*0.8+vec3(0.0, (16.0+11.0*other)*(1.0-exp(-climb*0.26))+0.6*sin(t*2.1+own*9.0)*min(t*0.5, 1.0), 0.0);
 }
 
 vec3 tilted(vec3 p, float angle) {       // the head up
