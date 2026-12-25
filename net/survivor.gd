@@ -36,6 +36,7 @@ var carrying := false
 var doing := ""                  # the one-off move their hands are making (player/arms.gd GESTURES)
 var invisible := false           # F9 test invisibility
 var scented := false             # rubbed with the bitter herbs (story/tools.gd), until dawn
+var boat := ""                   # the boat they escaped on: "ship" or "skiff"
 var down := false                # caught in co-op: waiting for a teammate to help them up
 var escaped := false
 var away := false                # connection dropped (co-op)

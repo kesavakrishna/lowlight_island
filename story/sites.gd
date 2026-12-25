@@ -14,6 +14,7 @@ var rng := RandomNumberGenerator.new()
 
 var shipwreck := Vector3.ZERO
 var plane := Vector3.ZERO
+var plane_face := Vector3.FORWARD   # along its fuselage (story/skiff.gd puts the petrol on its roof)
 var village := Vector3.ZERO
 var tower := Vector3.ZERO
 var sinkhole := Vector3.ZERO
@@ -160,6 +161,7 @@ func build_shipwreck() -> void:
 
 func build_plane() -> void:
 	var face := Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized()
+	plane_face = face
 	var water: float = g.water.surface_at(plane)
 	s.dressing.sunken_plane(Vector3(plane.x, water+0.42, plane.z), face)
 	var nose: Vector3 = plane+face*-4.0
