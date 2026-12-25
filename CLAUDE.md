@@ -141,7 +141,8 @@ engine/Godot_console.exe --path . --audio-driver Dummy --resolution 640x360 --sc
   * climbing: each hand grips the real bark (`trunk_at`) hand over hand, with a pull-up at the top;
   * breaststroke and treading water;
   * one-off moves (`gesture_keys`): whatever your hands make a sound with (`sound.act()` calls `did()`, `MOVES` says which move), doors, flares, a hard landing;
-  * hands up when caught.
+  * hands up when caught;
+  * both fists up on the bar while you ride the old cable (`zipline.riding`).
 
   When your nerve goes, they shake. `step()` (from `step_world`) gives `head_offset` and `roll`: bob in step with `sound.stride_left`, a landing dip, a strafe lean and a sway in the water, scaled by the Head bob setting (`settings.head_bob`). `player/survivor.gdshader` draws the arms at 60% of their depth so they never sink into bark. In the water it draws them at full depth, so they stay under the surface. The water's screen-space reflection ignores hits nearer than 1.2 m (`water.gdshader`). Check with `world/checks/test-arms.gd`. Review with `player/capture_arms.gd` (in the game) and `player/preview_arms.gd` (the arms alone).
 * **The survivor's body** (`player/survivor_body.gd`): the same person as your hands, `player/survivor/Survivor.glb`, unarmed, hood up, a rag over the mouth. It is drawn from a player's record (`net/survivor.gd`). Its movements are written in `player/animate_survivor.gd`, with the creatures' own tools. `pick()` chooses one; a new thing a player can do needs a movement and a line there. On slopes and rocks each foot goes to the ground it finds (`stand_on_ground`).
