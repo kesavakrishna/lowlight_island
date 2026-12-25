@@ -152,7 +152,6 @@ Run everything with `world/run_checks.ps1`. `world/capture_expedition.gd` saves 
 * **Co-op and the dev branch's systems are in** (see [CO-OP.md](CO-OP.md)): co-op for 2–4 players in the Expedition, reconnecting, pings, the shove, the map, hints, How to play, Options with key rebinding, run reports, notes, creature memory, Nerve, peeking, mantling and lying flat. What's left there needs people: playtests on separate PCs, and tuning from what they show.
 * **Rough edges:**
   * From the crash, the forest hides the lighthouse's opening flashes.
-  * The Stalker and Gliders are simple shapes.
   * Speed hasn't been measured on a GTX 1650.
 
 ---
