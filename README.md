@@ -28,7 +28,7 @@ Fit the parts at the lighthouse and light the lamp. The light wakes the whole is
 
 **Saving:** the game autosaves at each dawn, or rest at the cabin bunk. Press **C** on the title screen to continue.
 
-**Keys:** **J** journal, **Z** binoculars, **1** flare, **2** glow stick, **H** bandage.
+**Keys:** **J** journal, **Z** binoculars, **1** flare, **2** glow stick, **5** smoke pot, **6** bitter herbs, **L** lantern, **H** bandage.
 
 **Settings:** **Esc** pauses and opens the settings: quality preset (Low, Medium, High or Ultra), mouse sensitivity, volume, full screen and a frame-rate display (**F3**). The game uses Godot's Forward+ renderer. Medium is aimed at 60 fps on a GTX 1650 at 1080p.
 

@@ -118,12 +118,41 @@ func float_body(body: RigidBody3D, delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if g == null:
 		return
-	var p: Vector3 = g.player.position
 	for body in bodies:
-		var near := body.global_position.distance_to(p) < WAKE_RANGE or body == raft
+		var near := near_someone(body) or body == raft
 		body.freeze = not near
 		if near:
 			float_body(body, delta)
+
+func near_someone(body: RigidBody3D) -> bool:
+	return g.survivors.any(func(f) -> bool: return (g.player if f.local else f).position.distance_to(body.position) < WAKE_RANGE)
+
+# Co-op: everyone sees the host's logs and crates. This is where they are: number, place and turn (8 numbers each).
+func places() -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	for i in bodies.size():
+		var body := bodies[i]
+		if body != raft and near_someone(body):
+			var turn := body.quaternion
+			out.append_array([i, body.position.x, body.position.y, body.position.z, turn.x, turn.y, turn.z, turn.w])
+	return out
+
+# The others nudge their own ones that way, five times a second. They still bob on this game's own waves.
+func follow(data: PackedFloat32Array) -> void:
+	for n in data.size()/8:
+		var row := data.slice(n*8, n*8+8)
+		var body := bodies[int(row[0])]
+		var at := Vector3(row[1], row[2], row[3])
+		var turn := Quaternion(row[4], row[5], row[6], row[7])
+		if body.position.distance_to(at) > 4.0:
+			body.position = at
+			body.quaternion = turn
+			body.linear_velocity = Vector3.ZERO
+			continue
+		var off := (at-body.position)*Vector3(1, 0.2, 1)
+		body.linear_velocity += off*0.8
+		var twist := (turn*body.quaternion.inverse()).normalized()
+		body.angular_velocity += twist.get_axis()*wrapf(twist.get_angle(), -PI, PI)*0.8 if absf(twist.get_angle()) > 0.05 else Vector3.ZERO
 
 # ---- the raft -----------------------------------------------------------------------------------
 

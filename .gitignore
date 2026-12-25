@@ -23,3 +23,6 @@ world/review/scenery/
 audio/raw/
 
 __pycache__/
+
+# What Measure-Speed.cmd found on this PC
+world/speed.txt

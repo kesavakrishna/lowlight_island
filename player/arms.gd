@@ -28,6 +28,8 @@ const FAN := {"i": 0.087, "m": 0.021, "r": -0.045, "p": -0.122}
 const FLEX := [1.4, 1.6, 0.9]                 # how far each finger joint bends in a fist
 const THUMB_HINGE := Vector3(-0.722, -0.574, 0.388)   # the axis the thumb's own joints bend round
 
+# Holding up a lantern, in the left hand. (Given for the right one, like every pose.)
+const LANTERN := [Vector3(0.27, -0.07, -0.36), Vector3(-0.28, 0.12, -0.95), Vector3(-0.3, -0.95, -0.05), 0.92, 0.85]
 const HIDDEN := [Vector3(0.24, -0.85, -0.12), Vector3(0.0, -0.5, -1.0), Vector3(0.0, -1.0, 0.2), 0.3, 0.3]
 
 var g  # island.gd
@@ -65,6 +67,7 @@ var material: ShaderMaterial
 var pull := 0.6             # the shader's depth pull; off in the water, so hands below the surface stay under it
 var wet := 0.0              # 1 in the water, drying slowly afterwards
 var clock := 0.0
+var lantern := preload("res://player/lantern.gd").new()
 var ignore_pause := false   # review captures (player/capture_arms.gd) drive the game without a captured mouse
 
 # Head motion (read by island.step_world).
@@ -102,6 +105,9 @@ func setup(game) -> void:
 		bone_index[bone] = i
 		if bone.ends_with("_R"):
 			rest[bone.trim_suffix("_R")] = skeleton.get_bone_rest(i).origin
+	if g.story != null:
+		g.add_child(lantern)
+		lantern.setup(g, true)
 	visible = false
 
 func wear(jacket: Color) -> void:
@@ -194,10 +200,10 @@ static func blend(a: Array, b: Array, t: float) -> Array:
 		lerpf(a[3], b[3], t), lerpf(a[4], b[4], t)]
 
 # Every one-off move, in the order that co-op sends them (net/coop.gd): teammates' bodies make the same moves.
-const GESTURES := ["", "grab", "place", "take", "throw", "shove", "push", "pry", "wrap", "snap", "raise", "land", "mantle", "help"]
+const GESTURES := ["", "grab", "place", "take", "throw", "shove", "push", "pry", "wrap", "snap", "raise", "land", "mantle", "help", "rub"]
 # What your hands do when they make one of world/sound.gd's action sounds.
 const MOVES := {"planks": "grab", "metal": "grab", "hammer": "place", "throw": "throw", "shove": "shove",
-	"take": "take", "bandage": "wrap", "glow_stick": "snap", "pry": "pry"}
+	"take": "take", "bandage": "wrap", "glow_stick": "snap", "pry": "pry", "lantern": "take", "lantern_out": "take", "smoke_pot": "place", "herbs": "rub"}
 
 func did(sound: String) -> void:
 	if sound in MOVES:
@@ -265,6 +271,16 @@ static func gesture_keys(gesture_name: String, left: bool) -> Array:
 				return [[0.0, null], [1.6, null]]
 			var high := P(Vector3(0.17, 0.06, -0.42), Vector3(-0.15, 1, -0.15), Vector3(-0.6, 0, -1), 0.8, 0.8)
 			return [[0.0, null], [0.22, high], [1.2, high], [1.6, null]]
+		"rub":  # bitter leaves, crushed into the sleeve and then the chest
+			if left:
+				var held := P(Vector3(-0.02, -0.21, -0.42), Vector3(-0.85, 0.3, -0.5), Vector3(0.1, -1, -0.2), 0.35, 0.35)
+				return [[0.0, null], [0.28, held], [1.35, held], [1.7, null]]
+			var keys := [[0.0, null]]
+			for stroke in 5:
+				keys.append([0.3 + stroke*0.2, P(Vector3(-0.1 if stroke % 2 == 0 else 0.1, -0.16, -0.42 if stroke % 2 == 0 else -0.36), Vector3(-0.85, 0.1, -0.6), Vector3(0, -1, -0.15), 0.45, 0.5)])
+			keys.append([1.45, P(Vector3(0.02, -0.26, -0.24), Vector3(-0.9, 0.2, -0.3), Vector3(0, -0.1, 1), 0.3, 0.4)])
+			keys.append([1.9, null])
+			return keys
 		"help":  # getting a friend back on their feet
 			var hold := P(Vector3(0.15, -0.3, -0.52), Vector3(-0.1, -0.5, -1), Vector3(-0.8, -0.5, 0), 0.4, 0.4)
 			var heave := P(Vector3(0.16, -0.24, -0.46), Vector3(-0.1, -0.2, -1), Vector3(-0.8, -0.5, 0), 0.55, 0.5)
@@ -393,6 +409,10 @@ func _process(delta: float) -> void:
 		state = "climb"
 		targets = climb(delta, camera, player)
 		rate = 40.0
+	elif g.me.riding:
+		state = "ride"
+		targets = [hold_bar(1), hold_bar(-1)]
+		rate = 40.0
 	elif g.water.swimming and not g.floaters.rafting:
 		state = "swim"
 		targets = swim(delta, player)
@@ -405,6 +425,10 @@ func _process(delta: float) -> void:
 		rate = 22.0
 	else:
 		state = "none"
+	# The lantern stays up in the left hand while the right one does something. It takes both to do more.
+	var lit: bool = g.me.lantern and not g.ended and (gesture == "" or gesture_pose(gesture, true, gesture_time) == null)
+	if lit:
+		targets[1] = mirrored(LANTERN)
 	lean_in = move_toward(lean_in, 1.0 if state == "climb" else 0.0, delta*3.0)
 	var want := 1.0 if state == "swim" else 0.6
 	if want != pull:
@@ -419,9 +443,22 @@ func _process(delta: float) -> void:
 		hand[i][0] += Vector3(sin(clock*41.0 + i*2.0), sin(clock*53.0 + i), 0.0)*shiver
 	shown = 0.0 if state != "none" else shown + delta
 	var lowered: bool = (hand[0][0] as Vector3).y < -0.72 and (hand[1][0] as Vector3).y < -0.72
-	visible = not (state == "none" and lowered and shown > 0.2)
+	visible = lit or not (state == "none" and lowered and shown > 0.2)
 	if visible:
 		apply_pose()
+	lantern.visible = g.me.lantern and not g.ended
+	if lantern.visible:
+		lantern.in_hand(lit)
+		lantern.hang(skeleton.global_transform*skeleton.get_bone_global_pose(bone_index["hand_L"])*Vector3(0, -0.02, -0.075), camera.global_rotation.y, delta)
+
+# A hand on the bar of the old cable's pulley (story/zipline.gd).
+func hold_bar(side: int) -> Array:
+	var at: Vector3 = g.camera.to_local(g.story.zipline.pulley.to_global(Vector3(side*-0.13, -0.33, 0)))
+	var up: Vector3 = g.camera.global_basis.inverse()*Vector3.UP
+	var ahead: Vector3 = g.camera.global_basis.inverse()*g.story.zipline.direction()
+	if at.z > 0.1 or at.y > 0.2:   # you are looking back or down: they are out of your sight
+		return HIDDEN if side == 1 else mirrored(HIDDEN)
+	return P(at-up*0.03-ahead*0.05, up*0.55+ahead, up*-0.9+ahead*0.35, 0.95, 0.85)
 
 # Hand over hand up (or down) the bark. Each hand holds its grip in the world while you move; when a
 # hold drops too far below (or rises too far above, climbing down) or out of reach, that hand lets go

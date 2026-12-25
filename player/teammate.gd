@@ -8,6 +8,7 @@ const Prefs := preload("res://ui/prefs.gd")
 var raft: Node3D
 var load_: Node3D                # the lighthouse battery, in both arms
 var lamp := SpotLight3D.new()
+var lantern := preload("res://player/lantern.gd").new()
 var tag := Label3D.new()
 var feet := AudioStreamPlayer3D.new()
 var doing := ""                  # what their hands are busy with, and for how long
@@ -35,6 +36,9 @@ func setup(game, record) -> void:
 	lamp.hide()
 	add_child(lamp)
 	g.lamps.add(lamp, null, false, false)  # theirs to lose: their own game says when it dies
+	if g.story != null:
+		g.add_child(lantern)
+		lantern.setup(g, false)
 	tag.text = s.name
 	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	tag.font_size = 28
@@ -64,7 +68,10 @@ func step(delta: float) -> void:
 	raft.visible = s.rafting
 	raft.rotation.y = s.raft_yaw - rotation.y
 	load_.visible = s.carrying
-	lamp.visible = s.light and not s.down
+	lantern.visible = visible and s.lantern
+	if lantern.visible:
+		lantern.hang(left_fist(), rotation.y, delta)
+	lamp.visible = s.light and not s.lantern and not s.down
 	lens.visible = lamp.visible
 	lamp.global_position = lens.global_position
 	lamp.global_rotation = Vector3(s.pitch, s.yaw, 0)
@@ -77,7 +84,7 @@ func busy_hands(delta: float) -> void:
 	if doing == "":
 		return
 	doing_time += delta
-	if clip not in ["down", "climb", "swim", "tread"]:
+	if clip not in ["down", "climb", "swim", "tread", "hang"]:
 		use_hands(doing, doing_time, angle_difference(facing, s.yaw), s.pitch)
 	if doing_time > Arms.gesture_length(doing):
 		doing = ""

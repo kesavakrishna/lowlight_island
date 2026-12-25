@@ -94,7 +94,7 @@ func fit_out(ship: Node3D) -> void:
 
 # Before anything is planted: where the floors and the wreck will be, so that no grass comes up through them.
 func clear_ground() -> void:
-	for place in [[s.cabin, 3.3], [s.station, 3.0], [s.hut, 2.0], [s.lighthouse, 2.6]]:
+	for place in [[s.cabin, 3.3], [s.station, 3.0], [s.hut, 2.0], [s.lighthouse, 2.6], [s.gear.pots_place(), 1.1], [s.sites.sinkhole, 4.0]]:
 		g.trails.floors.append(place)
 	for z in 5:
 		g.trails.floors.append([wreck()*(5.6+1.3*z), 1.5])

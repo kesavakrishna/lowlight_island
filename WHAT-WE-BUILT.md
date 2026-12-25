@@ -126,6 +126,7 @@ The game saves automatically at each dawn, and when you rest at the cabin bunk. 
 | 5 | Water update phase 0 ([WATER-PLAN.md](WATER-PLAN.md)): Forward+ renderer, six-minute Rescue removed, settings menu with quality presets, frame-rate measurement |
 | 6 | Water update phases 2 and 3: real sea waves, depth-based water colour, reflections, caustics, glowing plankton, a showcase lagoon and coral reef, rivers with currents, ripples, swimming and diving, floating objects, the raft, deep water as a refuge from land creatures |
 | 7 | Horror pass, 23–24 December 2026 ("Horror look" in [V8-ART-PLAN.md](V8-ART-PLAN.md)): grim light, dark misty nights, new models and movements for every creature, furnished places, an island that gets angry during a hunt, an empty screen with paper map and pages, sounds for what your hands do, the cave and lookout above ground, moths that warn you, and a worn survivor for your hands and your teammates |
+| 8 | Christmas Eve, 24 December 2026: your own body and shadow (`player/own_body.gd`), music and scares ([SOUND.md](SOUND.md)), sound files a tenth of the size, and four items the story plan still owed: a lantern, smoke pots, bitter herbs and a cable to ride (rules in [STORY.md](STORY.md)). Also small things: the sky lights up behind the forest with the lighthouse's first flashes, the sinkhole has a shaft you can look into, Hollows walk round a trunk instead of through it, and a crew sees the same floating logs |
 
 ---
 
@@ -135,7 +136,8 @@ The game saves automatically at each dawn, and when you rest at the cabin bunk. 
 |---|---|---|
 | Original game tests (creatures, smoke, open world, climbing, jungle, stealth, ecosystem…) | The island, climbing, creatures | Pass, except two checks that each failed once on a random island (below) |
 | `world/checks/test-expedition.gd` | Stages 1–2 on three islands: sites, walking into each place, every pickup, the underwater locker, ropes, lighting, the ship. Also the nest killing you, and drowning without the mask | 57 of 57 |
-| `world/checks/test-expedition-threats.gd` | Stages 3–5: alert, falls, flares, a whole night under siege at the lighthouse (survived), every new creature, lightning, flood, landslide, tides, optional sites, sinkhole, watchtower, save and resume, hidden ending | 31 of 31 |
+| `world/checks/test-gear.gd` | The lantern, smoke pots, bitter herbs and the old cable | 28 of 28 |
+| `world/checks/test-expedition-threats.gd` | Stages 3–5: alert, falls, flares, a whole night under siege at the lighthouse (survived), every new creature, lightning, flood, landslide, tides, optional sites, sinkhole, watchtower, save and resume, hidden ending | 32 of 32 |
 
 Run everything with `world/run_checks.ps1`. `world/capture_expedition.gd` saves screenshots of every site, each creature and the weather, for review.
 
@@ -146,13 +148,7 @@ Run everything with `world/run_checks.ps1`. `world/capture_expedition.gd` saves 
 ## Not built yet
 
 * **Co-op and the dev branch's systems are in** (see [CO-OP.md](CO-OP.md)): co-op for 2–4 players in the Expedition, reconnecting, pings, the shove, the map, hints, How to play, Options with key rebinding, run reports, notes, creature memory, Nerve, peeking, mantling and lying flat. What's left there needs people: playtests on separate PCs, and tuning from what they show.
-* **Smaller items from the story plan:** machete, lantern, smoke pots, scent herbs, a repairable zipline across the gorge.
-* **Rough edges:**
-  * From the crash, the forest hides the lighthouse's opening flashes.
-  * Grass grows on the mine floor and through the sinkhole.
-  * Thunder is silent: only creature howls and the Lowlight's footsteps and breathing make sound, by design.
-  * The Stalker and Gliders are simple shapes.
-  * Speed hasn't been measured on a GTX 1650.
+* **Rough edge:** speed hasn't been measured on a GTX 1650. `Measure-Speed.cmd` measures it on any PC, in about five minutes.
 
 ---
 
@@ -163,6 +159,7 @@ Run everything with `world/run_checks.ps1`. `world/capture_expedition.gd` saves 
 | `island.gd`, `island.tscn` | The game: island generation, player, the original creature, HUD |
 | `story/expedition.gd` | The Expedition: story, sites, items, journal, saving |
 | `story/threats.gd` | Alert, hunters, siege, flares, Mire Stalker, Gliders, the Lowlight |
+| `story/gear.gd`, `story/zipline.gd` | The lantern, smoke pots and bitter herbs, and the old cable you can ride |
 | `story/weather.gd` | Storms, lightning, floods, landslides, fog, blood moon, tides |
 | `story/sites.gd` | Shipwreck, sunken plane, village, watchtower, sinkhole |
 | `creatures/` | Hollow, Veilcap and Thornback models, animations and behaviour |

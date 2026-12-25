@@ -99,6 +99,7 @@ var mood := preload("res://world/mood.gd").new()  # how the island shows that so
 var hideouts := preload("res://world/hideouts.gd").new()  # the cave and the lookout near the crash
 var doors := preload("res://world/doors.gd").new()  # doors left ajar, which slam and jam during a hunt
 var score := preload("res://world/score.gd").new()  # the music, and the sudden sounds
+var smoke := preload("res://world/smoke.gd").new()  # what smoke pots give off; nothing sees through it
 var props := preload("res://world/props.gd").new()  # the modelled things: wrecks, furniture, items
 var sun := DirectionalLight3D.new()
 var moon := DirectionalLight3D.new()
@@ -574,7 +575,7 @@ func _ready() -> void:
 	player.add_child(camera)
 	camera.position.y = 1.65
 	camera.fov = 76
-	player.look_at(axis*17.0+side*13.0)
+	player.look_at(axis*17.0+side*13.0 if story == null else story.lighthouse*Vector3(1, 0, 1))  # you wake up facing the light that flashes
 	# Start standing on the real ground (the v7 terrain is not flattened to 0 m at the crash), and make that
 	# the fall-through rescue point too (it defaulted to 0,0,0, inside the ground).
 	player.position.y = ground_surface_height(player.position)+0.1
@@ -602,6 +603,8 @@ func _ready() -> void:
 	sound.setup(self)
 	add_child(score)
 	score.setup(self)
+	add_child(smoke)
+	smoke.setup(self)
 	add_child(voices)
 	voices.setup(self)
 	camera.add_child(arms)
@@ -1902,7 +1905,10 @@ func grow_continuous_forest(plants: Dictionary) -> void:
 			if stones.randf() < 0.14:
 				var at := p+axis*stones.randf_range(-6,6)+side*stones.randf_range(-6,6)
 				if not on_forest_walk(at) and ground_grade(at) < .6:
-					add_jungle_plant(plants,"Pebble Scatter" if stones.randf() < 0.6 else "Cobble Cluster",Transform3D(Basis(Vector3.UP,stones.randf()*TAU).scaled(Vector3.ONE*stones.randf_range(.8,1.4)),Vector3(at.x,ground_surface_height(at)-.03,at.z)))
+					var kind: String = "Pebble Scatter" if stones.randf() < 0.6 else "Cobble Cluster"
+					var pose := Transform3D(Basis(Vector3.UP,stones.randf()*TAU).scaled(Vector3.ONE*stones.randf_range(.8,1.4)),Vector3(at.x,ground_surface_height(at)-.03,at.z))
+					if not trails.bare(at):  # (after the draws, so the other stones stay where they were)
+						add_jungle_plant(plants,kind,pose)
 			var colony := p+axis*rng.randf_range(-5,5)+side*rng.randf_range(-5,5)
 			for j in range(13 if habitat==0 and cover_weight>.80 else 30):
 				var q := colony+Vector3(rng.randf_range(-4,4),0,rng.randf_range(-4,4))
@@ -2014,6 +2020,7 @@ const FAR_BEGIN := 190.0
 const FILLER_BEGIN := 100.0  # the batched young trees, palms and ferns hand over sooner
 var tree_casters := {}  # speed pass: [species, 64 m cell] -> tree poses, drawn as shadow-only MultiMeshes
 var caster_views: Array[MultiMeshInstance3D] = []  # the batches made from them (set_shadow_reach)
+var shadow_reach := 0.0
 
 func flush_tree_casters() -> void:
 	for key in tree_casters:
@@ -2112,6 +2119,7 @@ func set_plant_detail(share: float) -> void:
 # reaches the shadow's faded edge, with a low sun), never beyond the 230 m they always had: Low and Medium draw
 # far fewer of them into the shadow map; High and Ultra are as before.
 func set_shadow_reach(reach: float) -> void:
+	shadow_reach = reach
 	for caster in caster_views:
 		caster.visibility_range_end = minf(reach+60.0, 230.0)
 
@@ -3476,6 +3484,8 @@ func add_tree(pos: Vector3, height: float, landmark := false, species := 0, faci
 	var planting_height := rooted_height(kind,model_basis,pos)
 	if not landmark and pos.distance_to(first_tree)>4.0 and pos.y-planting_height>minf(2.4,height*0.16):
 		return false
+	if story != null and story.blocks_walkway(root_contacts[kind],Transform3D(model_basis,pos)):
+		return false
 	pos.y = planting_height
 	tree_sites.append(Vector3(pos.x,6.8 if kind=="Crest Palm" else 6.2 if height > 20.0 else (3.1 if height >= LOWEST_CLIMBABLE_TREE else 1.70),pos.z))
 	var pose := Transform3D(model_basis,pos)
@@ -4110,7 +4120,8 @@ func update_nerve(delta: float, moving: bool) -> void:
 		nerve = maxf(nerve - delta * 0.01, 0.0)
 	else:
 		var change := 0.0
-		var dark: bool = night_active() and not light.visible
+		var by_lantern: bool = story != null and story.gear.by_lantern(player.position)
+		var dark: bool = night_active() and not light.visible and not by_lantern
 		var alone := true
 		for s in survivors:
 			if not s.local and s.active() and s.position.distance_to(player.position) < 12.0:
@@ -4125,6 +4136,8 @@ func update_nerve(delta: float, moving: bool) -> void:
 				break
 		if not night_active():
 			change += 0.012
+		elif by_lantern:
+			change += 0.008
 		if not alone:
 			change += 0.006
 		if crouched and not moving and (foliage_hidden() or (story != null and story.sheltered(player.position))):
@@ -4554,6 +4567,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			"bandage":
 				if story != null:
 					story.use_bandage()
+			"lantern":
+				if story != null:
+					story.gear.use_lantern()
+			"smoke":
+				if story != null:
+					story.gear.set_smoke_pot()
+			"herbs":
+				if story != null:
+					story.gear.use_herbs()
 
 # X: mark where you're looking (or the creature you're looking at) for the crew for 12 seconds. Silent.
 func ping() -> void:
@@ -4805,7 +4827,7 @@ func interact() -> void:
 			perch = site
 			if coop != null and not coop.is_host:
 				coop.request("climbed",[perches.find(perch)])
-			elif chase and (hunted == null or hunted == me) and creature.position.distance_to(player.position) < 25.0 and not blocked(creature.position+Vector3.UP*1.91,camera.global_position,5):
+			elif chase and (hunted == null or hunted == me) and creature.position.distance_to(player.position) < 25.0 and not unseen(creature.position+Vector3.UP*1.91,camera.global_position):
 				pursue_tree(perch)
 			climb_path = PackedVector3Array([perch.base])
 			if perch != landmark_perch:
@@ -5229,6 +5251,8 @@ func step_world(delta: float) -> void:
 		player.velocity = Vector3.ZERO
 		jump_requested = false  # no stored jump firing the moment a climb ends
 		advance_climb(delta)
+	elif story != null and story.zipline.riding:
+		story.zipline.ride(delta)
 	elif floaters.raft_step(delta,move):
 		pass  # riding the raft
 	elif water.swim_step(delta,move):
@@ -5271,6 +5295,7 @@ func step_world(delta: float) -> void:
 	eye_height = move_toward(eye_height,0.35 if me.down else (0.42 if prone else (1.42 if water.swimming else (0.82 if crouched else 1.65))),delta*5)
 	sound.step(delta, sprinting)
 	mood.step(delta)
+	smoke.step(delta)
 	doors.step(delta)
 	arms.step(delta, move)
 	camera.position = Vector3(arms.head_offset.x + lean*0.42, eye_height+arms.head_offset.y, 0.0)  # peeking leans the head out
@@ -5608,6 +5633,9 @@ func update_light(clock := -1.0) -> void:
 	moon.light_energy = darkness*(1.0-0.3*GLOOM)*(0.42+0.62*maxf(moon_dir.y,0.0))*(1.0-0.4*shade)*(1.0-0.6*weather_dim)*(1.0-0.6*fury)
 	moon.light_volumetric_fog_energy = lerpf(1.0,lerpf(0.5,1.3,trees),GLOOM)
 	moon.visible = darkness > 0.02
+	var reach: float = sun.directional_shadow_max_distance if sun.visible else moon.directional_shadow_max_distance
+	if reach != shadow_reach:
+		set_shadow_reach(reach)
 	population.set_glow(darkness)
 	RenderingServer.global_shader_parameter_set("sun_light",sun.light_color*sun.light_energy if sun.visible else Color.BLACK)
 
@@ -5619,6 +5647,10 @@ func orbital_direction(progress: float, lift: float, alignment: float) -> Vector
 func blocked(from: Vector3, to: Vector3, mask := 1) -> bool:
 	var query := PhysicsRayQueryParameters3D.create(from,to,mask)
 	return not get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+
+# Can something at `from` not see `to`? Walls, trunks, screens and smoke are in the way.
+func unseen(from: Vector3, to: Vector3) -> bool:
+	return smoke.hides(from, to) or blocked(from, to, 5)
 
 func pursue_tree(site: TreePerch) -> void:
 	if site == pursuing_perch:
@@ -5644,7 +5676,10 @@ func refresh_local() -> void:
 	me.pitch = camera.rotation.x
 	me.crouched = crouched
 	me.prone = prone
-	me.light = light.visible and mood.torch_out <= 0.0  # a dead flashlight gives nobody away
+	me.lantern = story != null and story.gear.lantern_up()
+	me.light = light.visible and mood.torch_out <= 0.0 or me.lantern  # a dead flashlight gives nobody away
+	me.masked = story != null and story.gear.masked > 0.0
+	me.riding = story != null and story.zipline.riding
 	me.spores = spore_time > 0.0
 	me.wading = wading
 	me.swimming = water.swimming
@@ -5715,10 +5750,10 @@ func update_creature(delta: float, sprinting: bool) -> void:
 	var facing := -creature.basis.z.dot(offset.normalized()) > 0.25
 	# Jungle shade hides you; a lit flashlight mostly gives that back.
 	var under_canopy: float = f.canopy*(0.15 if f.light else 0.42)
-	var sight_range: float = (33.0 if f.light else (7.0 if f.prone else (10.5 if f.crouched else 20.0))) * (1.0-0.37*swamp_weight(f.position)) * (1.0-under_canopy)
-	var seen: bool = not f.invisible and distance < sight_range*(1.8 if f.spores else 1.0) and (facing or distance < 3.0) and (not hidden or f.light or f.spores) and not blocked(creature.position + Vector3.UP * 1.91, f.eye,5)
+	var sight_range: float = (33.0*(story.gear.SEEN_FURTHER if f.lantern else 1.0) if f.light else (7.0 if f.prone else (10.5 if f.crouched else 20.0))) * (1.0-0.37*swamp_weight(f.position)) * (1.0-under_canopy)
+	var seen: bool = not f.invisible and distance < sight_range*(1.8 if f.spores else 1.0) and (facing or distance < 3.0) and (not hidden or f.light or f.spores) and not unseen(creature.position + Vector3.UP * 1.91, f.eye)
 	if seen:
-		detection = minf(detection + delta * (2.8 if f.light else 1.7),1.0)
+		detection = minf(detection + delta * (2.8 if f.light else 1.7) * (0.5 if f.masked else 1.0),1.0)
 		if detection >= 1.0:
 			if not chase:
 				tell(f, "It saw you!")

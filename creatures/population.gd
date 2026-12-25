@@ -46,6 +46,8 @@ class Creature:
 	var ignoring := false     # ignoring the current decoy (it has learned them)
 	var away := Vector3.ZERO  # reeling: which way,
 	var thrown := 0.0         # and how many metres it still has to go
+	var side := 1.0           # walking round something: which way it turned,
+	var skirting := 0.0       # and for how many seconds it keeps to that
 
 var game
 var list: Array[Creature] = []
@@ -317,13 +319,8 @@ func move(c: Creature, goal: Vector3, speed: float, delta: float, avoid_water :=
 	var step := minf(speed * delta, dist)
 	var chosen := unit
 	if c.tier == 0:
-		chosen = Vector3.ZERO
-		var chest := pos + Vector3.UP * 1.0
-		for degrees in [0.0, 30.0, -30.0, 60.0, -60.0, 95.0, -95.0]:
-			var steer := unit.rotated(Vector3.UP, deg_to_rad(degrees))
-			if not game.blocked(chest, chest + steer * 0.8):
-				chosen = steer
-				break
+		c.skirting = maxf(c.skirting - delta, 0.0)
+		chosen = way_round(c, unit)
 		if chosen == Vector3.ZERO:
 			return false
 	var next := pos + chosen * step
@@ -336,6 +333,22 @@ func move(c: Creature, goal: Vector3, speed: float, delta: float, avoid_water :=
 	face(c, next + chosen, 6.0, delta)
 	return true
 
+# The way past whatever is in front of it, or ZERO if there is none. For a while it keeps to the side it chose first:
+# changing its mind at every step, it would dither in front of a wide trunk until it gave up.
+func way_round(c: Creature, unit: Vector3) -> Vector3:
+	var chest := c.body.position + Vector3.UP
+	for degrees in [0.0, 30.0, 60.0, 90.0, 120.0]:
+		for side in ([c.side] if c.skirting > 0.0 else [c.side, -c.side]):
+			var steer := unit.rotated(Vector3.UP, deg_to_rad(degrees * side))
+			if not game.blocked(chest, chest + steer * 0.8):
+				if degrees > 0.0:
+					c.side = side
+					c.skirting = 1.5
+				return steer
+	c.side = -c.side   # a dead end: try the other way round
+	c.skirting = 0.0
+	return Vector3.ZERO
+
 # Shared senses ----------------------------------------------------------------------------------
 
 func player_hidden() -> bool:
@@ -343,7 +356,7 @@ func player_hidden() -> bool:
 	return f.crouched and not f.light and (f.foliage or f.leafy)
 
 func line_of_sight(c: Creature, eye: float) -> bool:
-	return not game.blocked(c.body.position + Vector3.UP * eye, game.focus.eye, 5)
+	return not game.unseen(c.body.position + Vector3.UP * eye, game.focus.eye)
 
 func in_cone(c: Creature, half_angle_deg: float) -> bool:
 	var to: Vector3 = game.focus.position - c.body.position
@@ -356,13 +369,13 @@ func can_chase(chasers: int) -> bool:
 	return chasers < MAX_CHASERS
 
 func noticing() -> float:
-	return (0.5 if calm > 0.0 else 1.0)*(1.0+game.alert_boost())
+	return (0.5 if calm > 0.0 else 1.0)*(1.0+game.alert_boost())*(0.5 if game.focus != null and game.focus.masked else 1.0)
 
 func catch_if_close(c: Creature, reach: float) -> bool:
 	if game.ended or game.focus.invisible:
 		return false
 	var d: float = c.body.position.distance_to(game.focus.position)
-	if d < reach and line_of_sight(c, 1.0):
+	if d < reach and not game.blocked(c.body.position + Vector3.UP, game.focus.eye, 5):   # (smoke won't save you from this close)
 		game.catch_survivor(game.focus, c.body, c.anim, c.kind)
 		return true
 	return false
@@ -450,7 +463,7 @@ func update_hollow(c: Creature, delta: float, chasers: int) -> void:
 		var sight: float = 45.0 * (1.0 - 0.6 * game.canopy_cover(p)) * (1.8 if game.focus.spores else 1.0) * sight_scale(c) * (0.6 if game.focus.prone else 1.0)
 		var lit: bool = game.focus.light
 		if lit:
-			sight = 70.0
+			sight = 70.0 * (game.story.gear.SEEN_FURTHER if game.focus.lantern else 1.0)
 		if dist < sight and in_cone(c, 65.0) and line_of_sight(c, 2.1):
 			var moving: bool = player_speed > 0.35 or game.focus.climbing
 			if lit or game.focus.spores or dist < 3.0 or (moving and not hidden_from(c)):

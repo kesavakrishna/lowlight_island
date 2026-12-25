@@ -156,6 +156,14 @@ func survivor_clips() -> Dictionary:
 		both(p, "forearm", Vector3(26, 0, 0))
 		return grip(p, 12.0)
 
+	# Hanging from the bar of the old cable's pulley by both hands, with nothing under the boots. They hang lower and
+	# further forward than the game's idea of where they are: that one keeps your own eyes level with the bar.
+	var hang := func(x: float, t: float) -> Dictionary:
+		var p := R({"@hand_R": Vector3(0.13, 1.6, -0.32), "@palm_R": Vector3(76, 0, 0), "@elbow_R": Vector3(1, -0.5, 0.3)})
+		p = add(p, {"@pos": Vector3(0.012 * S(x), -0.3 + 0.006 * S(t * 5.0), -0.2), "hips": Vector3(-10 + 3 * S(x), 0, 4 * S(x)), "spine": Vector3(4, 0, -2 * S(x)), "chest": Vector3(6, 0, 0), "neck": Vector3(4, 0, 0), "head": Vector3(2, 6 * S(x + 0.2), 0),
+			"thigh_R": Vector3(22 + 7 * S(x), 0, 3), "shin_R": Vector3(-38 + 8 * C(x), 0, 0), "foot_R": Vector3(-30, 0, 0), "thigh_L": Vector3(8 - 8 * S(x + 0.1), 0, -3), "shin_L": Vector3(-30 - 9 * C(x + 0.1), 0, 0), "foot_L": Vector3(-36, 0, 0)})
+		return grip(p, 44.0)
+
 	# Caught. Face down in the dirt, one knee drawn up beside them, one hand still reaching for you.
 	var knee_out := (Basis(Vector3.BACK, 0.62)*Basis(Vector3.UP, -1.35)).get_rotation_quaternion()
 	var down := func(x: float, t: float) -> Dictionary:
@@ -170,4 +178,4 @@ func survivor_clips() -> Dictionary:
 			side(p, "finger%d" % f, true, Vector3(0, 0, 20.0 * reach_out - 22.0 * twitch(x, 0.84 + 0.02 * f, 0.1)))
 		return p
 	return {"idle": [5.0, true, idle], "walk": [CYCLE.walk, true, walk], "run": [CYCLE.run, true, run], "crouch": [5.0, true, crouch], "creep": [CYCLE.creep, true, creep], "prone": [5.0, true, prone], "crawl": [CYCLE.crawl, true, crawl],
-		"tread": [1.6, true, tread], "swim": [1.25, true, swim], "climb": [0.55, true, climb], "ride": [3.2, true, ride], "hold": [5.0, true, hold], "carry": [CYCLE.carry, true, carry], "air": [0.8, true, air], "down": [4.5, true, down]}
+		"tread": [1.6, true, tread], "swim": [1.25, true, swim], "climb": [0.55, true, climb], "ride": [3.2, true, ride], "hold": [5.0, true, hold], "carry": [CYCLE.carry, true, carry], "air": [0.8, true, air], "hang": [1.9, true, hang], "down": [4.5, true, down]}

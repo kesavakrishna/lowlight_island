@@ -37,7 +37,7 @@ All in `story/expedition.gd`, with small hooks in `island.gd`.
 | Old mine (Power Core) | Foot of a karst tower: a rock-roofed tunnel winding into a chamber | Very dark. Three Hollows sleep around the core. A flashlight in their line of sight, sprinting, or walking upright close by wakes them, and they chase and kill. Crouched, dark and slow is safe. Lifting the core stirs them |
 | Fisherman's hut (diving mask) | Lake shore at the walkway | Mask raises breath from 5 s to 45 s |
 | Flooded lab (Lens) | Deepest reachable part of the lake, plank walkway from the shore | The locker is under water. Pry it crouched (head under) for 6 s without letting go. Running out of air ends the run. Veilcaps wait on the shore, but the boards carry no footsteps |
-| Gorge camp (rope and grapple) | Beside the waterfall's plunge pool | Unlocks the rope climbs |
+| Gorge camp (rope and grapple, cable pulley) | Beside the waterfall's plunge pool | Unlocks the rope climbs, and the old cable down from the summit |
 | Rope climbs | The waterfall cliff, and a cliff on the way to the summit | E at the foot (or top) with the grapple |
 | Weather station (Fuel, binoculars) | Highest level ground on the island | Two Thornbacks guard the slopes. The fuel can is heavy (no sprinting). Binoculars zoom with Z |
 
@@ -57,6 +57,10 @@ Days repeat in the expedition (no six-minute deadline). The clock runs at half s
 | The Lowlight | Its own model on the Hollow's skeleton (`creatures/Lowlight.scn`), at 3.2x scale, with a light in its ribs and its own howl. Wakes once a night when the alert reaches 95%, and on the night the lamp is lit. Walks at 3.4 m/s and hears movement or light within 170 m (anything within 25 m). Only hiding loses it. Its wet footsteps carry about 70 m and its breathing about 30 m, and the ground shakes with each step. A flare stuns it for 7 s. It kills within 3.4 m and is gone at dawn |
 | Falls and injury | Landing at about 5 m injures you (70% speed, no sprinting). About 12 m, or any hard landing while injured, ends the run. H uses a bandage (you start with one) |
 | Flares and glow sticks | 1 fires a flare: creatures within 22 m break off and back away, Stalkers dive, gliders flee for 40 s, the Lowlight is stunned. It costs 12% alert. 2 drops a glow stick to mark a trail |
+| Lantern | Hangs by the door inside the keeper's cabin; L lights it. It lights everything within about 13 m and steadies the Nerve of everyone within 9 m, but creatures see it 35% further off than a flashlight, from every side, and it raises the alert like one. It takes a free hand: it hangs shut while you climb, swim, lie flat or carry the fuel can, and water puts it out. A hunt can't put it out |
+| Smoke pots | Three in the abandoned village. 5 sets one down: for 28 s nothing sees into, out of or across its smoke (about 5 m each way), and whatever was after you goes to look where it saw you last. A creature close enough to touch you still can |
+| Bitter herbs | Two bunches in the cabin, two in the fisherman's hut. 6 rubs one into your clothes: for two minutes creatures notice you half as fast, and Veilcap spores come off |
+| The old cable | From near the weather station down to lower ground, 60–175 m long, over water where it can (`story/zipline.gd` picks the place). Its pulley lies in the gorge camp. Fit it (E) and anyone can ride down, even with the fuel can. It is heard 30 m around all the way. Jump lets go early. The pulley takes some 15 s to come back up, so a crew goes one by one |
 | Weather | Day 1 is clear. Later days roll storm (30%), fog (20%) or clear, and nights roll a blood moon (20%), fog (22%) or clear. Storms darken the sky and bring rain and lightning. Above 42 m in the open during a storm you have 10 s to get under canopy or indoors (the station hut counts) before lightning strikes. After 40 s of storm, anyone within 36 m of the plunge pool has 8 s to climb out before the flood sweeps them 45 m downstream, injured. Half of all storms bring a landslide that buries one rope climb for good |
 | Tides | Two a day, ±0.3 m on the sea (`island.sea_offset`). The shoals to the islets can only be waded near low tide |
 | Optional sites | **Shipwreck** on an islet: a case of 3 distress flares, 2 decoys, the keeper's last page. **Sunken plane** in the marsh nearest the crash: 2 bandages, the 1962 manifest. **Abandoned village** at a plain's edge: 6 planks, 6 glow sticks, a bandage, the village notice. **Watchtower** on a plain: climb it and hold Z with the binoculars to mark every creature within 300 m for 12 s. **Sinkhole** near the mine: a rope straight down into the chamber beside the nest, and back up |
@@ -70,12 +74,12 @@ Built (CO-OP.md): 2–4 players over ENet with one player as host, from MULTIPLA
 ## Tests and review
 
 - `world/checks/test-expedition-threats.gd` (full population, 32 checks) covers stages 3–5: alert, falls and bandages, flares, a whole final night at the lighthouse, Stalker, gliders, Lowlight, lightning, flood, landslide, tides, optional sites, sinkhole, watchtower, saving and resuming, and the hidden ending.
+- `world/checks/test-gear.gd` (28 checks) covers the lantern, smoke pots, herbs and the old cable: finding them, what they do to creatures and to you, the ride, and saving.
 - `world/checks/test-expedition.gd` (in `world/run_checks.ps1`, solo creature) covers three seeds: dry sites, walking into the cabin, through the mine and down the lab walkway with player physics, every pickup, the underwater locker, each rope climb, fitting and lighting, the day wrap, the ship, and boarding. It also covers the nest waking and killing, the nest staying asleep for a crouched dark player, and drowning without the mask.
 - `world/capture_expedition.gd` (windowed) writes pictures of every site to `world/review/<seed>/expedition/`.
 
 ## Known limits
 
-- The opening three flashes are mostly hidden by forest from the crash (the lighthouse is about 1 km away). The message tells the story.
-- Grass grows on the mine floor.
-- Siege Hollows that wedge on roots push straight on after 3 s, so they can clip through a trunk on the way in.
-- Grass shows through the sinkhole floor.
+- The lighthouse is about 1 km from the crash, behind the forest. What you see of its three opening flashes is the sky lighting up behind the trees (`loom` in `story/expedition.gd`); you wake up facing it.
+- A siege Hollow that has got no nearer for 12 s pushes straight on, whatever is in its way, so that the siege always arrives.
+- The sinkhole's shaft is painted on the ground (`world/pit.gdshader`): you can look into it, but only the rope takes you down.

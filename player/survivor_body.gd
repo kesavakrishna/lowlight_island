@@ -25,6 +25,7 @@ var airborne := false
 var lens := MeshInstance3D.new()
 var facing := 0.0                # which way the feet point; the head may be turned elsewhere
 var wet := 0.0
+var held_up := 0.0               # 1 with a lantern in the left hand
 var ground := {"_R": 0.0, "_L": 0.0}   # how much higher the ground is under each foot than under the body
 
 # Puts the model under this node and gets its movements ready. (Also used by player/preview_teammate.gd.)
@@ -76,6 +77,8 @@ func pick() -> String:
 		return "down"
 	if s.climbing:
 		return "climb"
+	if s.riding:
+		return "hang"
 	if s.rafting:
 		return "ride"
 	if s.swimming:
@@ -102,6 +105,7 @@ func move(delta: float, motion: Vector3) -> void:
 	anim.advance(delta*pace(motion))
 	look()
 	stand_on_ground(delta)
+	hold_lantern(delta)
 	wet = 1.0 if s.swimming else maxf(wet - delta/90.0, 0.0)
 	skin.set_shader_parameter("wet", wet)
 
@@ -180,11 +184,23 @@ func rise_at(away: Vector3, none := 0.0) -> float:
 # the poses are given from the eye, so they are put before this body's own eyes. `turned` and `up` are where it looks.
 func use_hands(gesture: String, t: float, turned: float, up: float) -> void:
 	var strength := smoothstep(0.0, 0.12, t)*smoothstep(Arms.gesture_length(gesture), Arms.gesture_length(gesture) - 0.22, t)
-	var view := Transform3D(Basis(Vector3.UP, clampf(turned, -1.3, 1.3))*Basis(Vector3.RIGHT, clampf(up, -0.8, 0.6)), eyes())
 	for left in [false, true]:
 		var pose = Arms.gesture_pose(gesture, left, t)
 		if pose != null:
-			reach(left, view*(pose[0] as Vector3), view.basis*pose[1], view.basis*pose[2], pose[3], strength)
+			pose_hand(left, pose, turned, up, strength)
+
+func pose_hand(left: bool, pose: Array, turned: float, up: float, strength: float) -> void:
+	var view := Transform3D(Basis(Vector3.UP, clampf(turned, -1.3, 1.3))*Basis(Vector3.RIGHT, clampf(up, -0.8, 0.6)), eyes())
+	reach(left, view*(pose[0] as Vector3), view.basis*pose[1], view.basis*pose[2], pose[3], strength)
+
+func hold_lantern(delta: float) -> void:
+	held_up = move_toward(held_up, float(s.lantern), delta*4.0)
+	if held_up > 0.0:
+		pose_hand(true, Arms.mirrored(Arms.LANTERN), angle_difference(facing, s.yaw), s.pitch*0.4, smoothstep(0.0, 1.0, held_up))
+
+# Where the handle of a lantern is in their left hand, in the world.
+func left_fist() -> Vector3:
+	return skeleton.to_global(bone_place("hand_L")*Vector3(0, -0.075, 0.0))
 
 # Bends one arm so that its wrist comes to `wrist`, with the fingers and the palm facing as given.
 func reach(left: bool, wrist: Vector3, fingers: Vector3, palm: Vector3, curl: float, strength: float) -> void:

@@ -18,7 +18,8 @@ const ALARM := Color("e47a5a")    # this can kill you
 const BREATH := Color("9fc4c4")
 const GOAL_SHOWS := 9.0           # seconds
 const CHANGE_SHOWS := 4.5
-const NAMES := {"planks": "plank", "decoys": "decoy", "flares": "flare", "bandages": "bandage", "glow sticks": "glow stick"}
+const NAMES := {"planks": "plank", "decoys": "decoy", "flares": "flare", "bandages": "bandage", "glow sticks": "glow stick",
+	"smoke pots": "smoke pot", "bunches of herbs": "bunch of herbs"}
 
 var g                             # island.gd
 var line := ""                    # a plain line top left, for viewers such as the forest walk
@@ -121,7 +122,8 @@ func watch_gauges(delta: float) -> void:
 func watch_stock(delta: float) -> void:
 	var now := {"planks": g.wood, "decoys": g.decoys}
 	if g.story != null:
-		now.merge({"flares": g.story.flares, "bandages": g.story.bandages, "glow sticks": g.story.glowsticks})
+		now.merge({"flares": g.story.flares, "bandages": g.story.bandages, "glow sticks": g.story.glowsticks,
+			"smoke pots": g.story.gear.smokepots, "bunches of herbs": g.story.gear.herbs})
 	for id in now:
 		if stock.has(id) and stock[id] != now[id]:
 			changes[id] = CHANGE_SHOWS

@@ -62,10 +62,10 @@ func test():
 		g.canopy_shade = 0.0
 		g.update_light(80.0)
 		var open_sun: float = g.sun.light_energy
-		var open_ambient: float = g.atmosphere.ambient_light_energy
+		var open_mist: float = g.atmosphere.volumetric_fog_density
 		g.canopy_shade = 1.0
 		g.update_light(80.0)
-		check(g.sun.light_energy < open_sun*0.6 and g.atmosphere.ambient_light_energy < open_ambient*0.7,"canopy shade dims sun and ambient (island %d)" % run)
+		check(g.sun.light_energy < open_sun*0.8 and g.atmosphere.volumetric_fog_density > open_mist*1.8,"under the canopy the sun is weaker and the air thicker (island %d)" % run)
 		g.queue_free()
 		await process_frame
 	check(tested >= 2,"tested stealth on at least two islands (%d)" % tested)

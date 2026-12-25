@@ -49,6 +49,7 @@ Anywhere (solo or with friends):
   or one that's about to reach you.
 - **Ctrl** lies flat: slow, but hidden from farther away. **3** and **4** (held) peek left and right
   round cover. **Space** at a ledge between knee and chest height climbs onto it.
+- **L** holds up the lantern, once you have it. It steadies the nerve of everyone near it, so a crew with one lantern stays together. **5** sets down a smoke pot, **6** rubs on bitter herbs (rules in STORY.md).
 - **Nerve** (on the HUD) drains alone in the dark and near creatures, and recovers by day, near your
   crew, or lying still in cover. Low nerve darkens the edges of your screen; very low nerve shows you
   shadows at the edge of your view. They're only on your screen, never close, and never make a sound or a warning.
@@ -68,7 +69,8 @@ Solo play is unchanged: click to start, and a catch ends the run.
 
 | Part | Owner | Where |
 |---|---|---|
-| Moving, climbing, hiding, building screens and platforms, swimming, the raft, floating logs and crates | Each player's own game (a raft is in its builder's game; teammates see it under its rider) | `island.gd` (unchanged solo code), `world/water.gd`, `world/floaters.gd` |
+| Moving, climbing, hiding, building screens and platforms, swimming, the raft | Each player's own game (a raft is in its builder's game; teammates see it under its rider) | `island.gd` (unchanged solo code), `world/water.gd`, `world/floaters.gd` |
+| Floating logs and crates | Each game floats its own on the same waves; five times a second the host says where its are, and the others nudge theirs that way | `world/floaters.gd` (`places()`, `follow()`), `net/coop.gd` |
 | What creatures and teammates know about a player (position, stance, light, cover, tree, spores, swimming, the raft) | Each player's game sends it 20 times a second | `net/survivor.gd`, `refresh_local()`, `pack_state()` |
 | The clock, every creature, detection, catches | Host | `update_creature`, `creatures/population.gd` |
 | Cave door, doors that slam in a hunt, wood caches, screens and platforms, downs, revives, boarding, the end | Host decides, then tells everyone | `net/coop.gd` (`request`, `world_event`) |
@@ -173,15 +175,11 @@ file for file.
 From README, STORY.md, WHAT-WE-BUILT.md, CLAUDE.md and MODEL-LIST.md:
 
 - **Flaky checks:** the cave check is fixed. On some islands the waterfall's upland shelf lifted the cave floor; it no longer lifts landmark pads. The jungle crossing check passed on 30 fixed islands and wasn't reproduced. `world/checks/scan-flaky.gd` re-checks both.
-- **Expedition rough edges:**
-  - grass grows on the mine floor and through the sinkhole floor
-  - the lighthouse's opening flashes are hidden by forest from the crash
-  - siege Hollows can clip through a trunk
-- **Expedition items not built:** machete, lantern, smoke pots, scent herbs, a repairable zipline across the gorge.
+- **Expedition item not built:** the machete.
 - **World:**
   - a second waterfall or gorge set piece
   - model-based rocks
   - fauna
   - the 74 entries in MODEL-LIST.md, which are made by the model maker and drop in by name
-- **Performance:** not measured on a GTX 1650 yet. On an RTX 4060 laptop at 1080p (24 December 2026, seed 1057, Medium) the summit, the crash site and the jungle run at 69, 91 and 94 fps, under the ~110 that matches 60 on a GTX 1650; the other views 120 to 167.
-- **Co-op visuals:** teammates are people now (`player/teammate.gd` and `player/survivor_body.gd`, checked by `world/checks/test-coop-avatar.gd`): a worn, hooded survivor in their own jacket colour who stands, walks, sprints, crouches, crawls, swims, climbs, rides the raft, carries the battery and reaches for you when caught. Their hands make the same moves as yours (shoving, throwing, bandaging, helping someone up: `doing` in the player state). Still missing: floating logs and crates move separately in each game.
+- **Performance:** not measured on a GTX 1650 yet. On an RTX 4060 laptop at 1080p (24 December 2026, seed 1057, Medium) the summit, the crash site and the jungle run at 69, 91 and 94 fps, under the ~110 that matches 60 on a GTX 1650; the other views 120 to 167. Since then nights draw about a tenth less (moon shadows to 55% of the sun's reach, and no prop is drawn once it is too small to see); measure again with `Measure-Speed.cmd`.
+- **Co-op visuals:** teammates are people now (`player/teammate.gd` and `player/survivor_body.gd`, checked by `world/checks/test-coop-avatar.gd`): a worn, hooded survivor in their own jacket colour who stands, walks, sprints, crouches, crawls, swims, climbs, rides the raft, carries the battery and reaches for you when caught. Their hands make the same moves as yours (shoving, throwing, bandaging, helping someone up: `doing` in the player state).

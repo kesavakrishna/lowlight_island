@@ -1,5 +1,6 @@
 """Makes the sounds of what your hands do (audio/actions/): taking things, hammering, doors, paper, bandages, the flare, and
-the alarm clock you throw as a decoy. Also your heartbeat, and steps in dry sand.
+the alarm clock you throw as a decoy. Also your heartbeat, steps in dry sand, and the pulley
+on the old cable.
 
 Wood, cloth and leaves come from the game's own recordings, reshaped with the tools in make_voices.py. Only the metal is
 built from nothing: a bell or a tin is a handful of notes that don't fit together, each dying away at its own speed.
@@ -209,6 +210,60 @@ def clock(dice, take):
         save('clock_ring', take, shape(np.tanh(out * 1.3), [(0, 1), (0.93, 1), (1, 0)]), 0.7)
 
 
+def match(dice):
+    """A match struck: the scratch, then the flare of it."""
+    out = silence(0.75)
+    scratch = band(noise(dice, int(0.16 * RATE)), 2600, 9000) * np.linspace(0.3, 1, int(0.16 * RATE)) ** 2
+    lay(out, loud(scratch), 0.0, 0.35)
+    lay(out, loud(shape(band(noise(dice, int(0.5 * RATE)), 160, 1500), [(0, 0), (0.12, 1), (0.4, 0.35), (1, 0)])), 0.13, 0.6)
+    return out
+
+
+def carried(dice, take):
+    """The lantern lit and shut, a smoke pot set down and lit, and bitter leaves crushed into a sleeve."""
+    lid = lambda: loud(load(f'amb/creak/{dice.integers(1, 4):02d}', dice.uniform(0.16, 0.22))[:int(0.2 * RATE)])
+    tick = lambda: ring(dice, [(1900, 1), (3100, 0.5), (5200, 0.3)], 0.12, 45)
+    out = silence(1.3)
+    lay(out, lid(), 0.0, 0.2)
+    lay(out, match(dice), 0.24, 1.0)
+    lay(out, tick(), 1.0, 0.25)
+    save('lantern', take, out, 0.35)
+    out = silence(0.7)
+    lay(out, lid(), 0.0, 0.2)
+    lay(out, loud(load(f'creatures/house/lamp_out/{take:02d}')[:int(0.45 * RATE)]), 0.16, 0.7)
+    lay(out, tick(), 0.12, 0.3)
+    save('lantern_out', take, out, 0.32)
+
+    out = silence(3.2)
+    lay(out, loud(load(f'steps/wood/{dice.integers(1, 13):02d}', 1.5)), 0.02, 0.8)          # clay on earth
+    lay(out, loud(load(f'steps/gravel/{dice.integers(1, 11):02d}', 1.2)), 0.04, 0.35)
+    lay(out, match(dice), 0.5, 0.7)
+    lay(out, shape(band(noise(dice, int(2.2 * RATE)), 1800, 7000), [(0, 0), (0.25, 1), (1, 0)]), 0.95, 0.035)   # damp leaves
+    for at in dice.uniform(1.0, 3.0, 14):
+        lay(out, loud(load(f'steps/leaves/{dice.integers(1, 9):02d}', 0.4)[:int(0.05 * RATE)]), at, dice.uniform(0.08, 0.35))
+    save('smoke_pot', take, out, 0.45)
+
+    out = silence(1.7)
+    for stroke in range(5):
+        crush = rustle(dice, 0.2, 500, 6500, 60)
+        lay(out, loud(crush), 0.25 + 0.2 * stroke + dice.uniform(-0.02, 0.02), dice.uniform(0.6, 1))
+        lay(out, loud(cloth(dice, 0.2)), 0.25 + 0.2 * stroke, 0.35)
+    save('herbs', take, out, 0.4)
+
+
+def pulley(dice):
+    """An iron wheel racing along a steel cable. A loop, so every part of it goes round a whole number of times."""
+    seconds = 3
+    time = np.arange(seconds * RATE) / RATE
+    whine = sum(strong * np.sin(2 * np.pi * pitch * time + dice.uniform(0, 6)) for pitch, strong in ((437, 1), (443, 0.8), (873, 0.5), (1319, 0.4), (2207, 0.25), (3331, 0.1)))
+    whine *= 1 + 0.45 * np.sin(2 * np.pi * 26 * time) + 0.25 * np.sin(2 * np.pi * 7 * time)
+    grind = np.fft.rfft(noise(dice, len(time)))
+    pitches = np.fft.rfftfreq(len(time), 1 / RATE)
+    grind = np.fft.irfft(grind * np.exp(-0.5 * (np.log(np.maximum(pitches, 1) / 1500) / 0.7) ** 2), len(time))
+    grind *= 1 + 0.5 * np.sin(2 * np.pi * 26 * time + 1)
+    kit.write('move/pulley', loud(np.tanh(0.5 * loud(whine) * 2) + 0.9 * loud(grind), 0.6), 5)
+
+
 def sand(dice, take):
     """Dry sand: nothing crunches. The heel sinks in with a sigh, the toe pushes some of it away."""
     out = silence(0.42)
@@ -233,9 +288,10 @@ def heart(dice, take):
 
 
 if __name__ == '__main__':
-    for work in (taking, building, machinery, tending, lights, clock, heart):
+    for work in (taking, building, machinery, tending, lights, clock, heart, carried):
         for take in range(1, 5):
             work(np.random.default_rng(1000 + 100 * take + len(work.__name__)), take)
     for take in range(1, 11):
         sand(np.random.default_rng(3000 + take), take)
+    pulley(np.random.default_rng(4000))
     print('action sounds written')

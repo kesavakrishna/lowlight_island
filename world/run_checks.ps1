@@ -48,6 +48,7 @@ Run-Check "world/checks/test-mood.gd" $false
 Run-Check "world/checks/test-hud.gd" $false
 Run-Check "world/checks/test-arms.gd" $false
 Run-Check "world/checks/test-own-body.gd" $false
+Run-Check "world/checks/test-gear.gd" $false
 Run-Check "world/checks/test-stuck.gd" $false
 Run-Check "world/checks/test-coop-avatar.gd" $false
 Run-Check "world/checks/test-speed.gd" $false

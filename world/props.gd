@@ -2,8 +2,8 @@ extends Node
 # The modelled props. Each kit in props/<kit>/ is one GLB of named meshes that share one painted material, so a room full
 # of them costs little to draw. Place one by its name: put("lantern", parent, position, turn).
 
-const KITS := ["plane", "boat", "house", "items", "coast", "mine", "built", "life"]
-const SMALL := 0.7  # metres; anything smaller isn't drawn from far away
+const KITS := ["plane", "boat", "house", "items", "coast", "mine", "built", "life", "gear"]
+const FAR := 80.0  # how many times its own size away a prop is still drawn: a chair to 100 m, a wall to 300 m
 const LAMP_BLOCKER := 32  # the render layer of whatever throws a shadow in lamplight: walls, props and creatures
 
 var meshes := {}    # name -> mesh
@@ -32,10 +32,8 @@ func put(prop: String, parent: Node3D, at: Vector3, turn := Vector3.ZERO, solid 
 	parent.add_child(item)
 	item.position = at
 	item.rotation_degrees = turn
-	var size: float = item.mesh.get_aabb().size.length()
-	if size < SMALL:
-		item.visibility_range_end = 45.0
-		item.visibility_range_end_margin = 5.0
+	item.visibility_range_end = maxf(item.mesh.get_aabb().size.length()*FAR, 45.0)
+	item.visibility_range_end_margin = 5.0
 	if solid:
 		var body := StaticBody3D.new()
 		var shape := CollisionShape3D.new()

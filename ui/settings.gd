@@ -94,7 +94,7 @@ func apply() -> void:
 	RenderingServer.sub_surface_scattering_set_quality([RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_DISABLED, RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_LOW,
 		RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_MEDIUM, RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_HIGH][p.soft])  # light sinking into skin
 	g.sun.directional_shadow_max_distance = p.shadow_reach
-	g.moon.directional_shadow_max_distance = p.shadow_reach*0.9
+	g.moon.directional_shadow_max_distance = p.shadow_reach*0.55   # so faint that nobody sees where its shadows end
 	g.set_shadow_reach(p.shadow_reach)  # speed pass: the shadow-only trees reach with it
 	# v9: four shadow cascades on High and Ultra, two on Medium and Low (about 5 fps in the forest); the
 	# volumetric light shafts at a resolution per preset.

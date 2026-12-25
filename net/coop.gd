@@ -46,7 +46,7 @@ var history: Array = []            # host: every shared event so far, replayed t
 var replaying := false             # applying a replay: no messages or journal pop-ups
 var away_time := {}                # host: peer -> seconds since they dropped
 var rejoining := {}                # host: peers who reconnected and are rebuilding the island (the run waits)
-const QUIET := ["msg", "flare", "ping", "slam", "end", "decoy"]   # events not worth replaying
+const QUIET := ["msg", "flare", "ping", "slam", "end", "decoy", "smoke"]   # events not worth replaying
 var test_down_at := -1.0           # --test-down=T (host): knock the first teammate down at time T
 var test_start_time := 0.0        # --start-time=T (host): start the clock at T (e.g. 40 for daylight)
 var test_skip_night := false       # --test-skip-night (host): once the lamp is lit, run the clock on to the ship
@@ -237,8 +237,11 @@ func _physics_process(delta: float) -> void:
 			if story_clock <= 0.0:
 				story_clock = STORY_RATE
 				var tale := story_snapshot()
+				var afloat: PackedFloat32Array = g.floaters.places()
 				for peer in remote_built():
 					_rpc_story.rpc_id(peer, tale)
+					if not afloat.is_empty():
+						_rpc_afloat.rpc_id(peer, afloat)
 	step_revive(delta)
 
 func _process(delta: float) -> void:
@@ -275,7 +278,7 @@ static func clip_id(clip: String) -> int:
 	return maxi(CLIPS.find(clip), 0)
 
 const FLAGS := ["crouched", "light", "spores", "wading", "noisy", "climbing", "leafy", "foliage", "carrying", "invisible", "prone",
-	"swimming", "rafting"]
+	"swimming", "rafting", "lantern", "masked", "riding"]
 
 func pack_state() -> Array:
 	var me = g.me
@@ -470,6 +473,10 @@ func _rpc_snap(data: Array) -> void:
 func _rpc_story(data: Array) -> void:
 	apply_story_snapshot(data)
 
+@rpc("authority", "unreliable_ordered")
+func _rpc_afloat(data: PackedFloat32Array) -> void:
+	g.floaters.follow(data)
+
 # ------------------------------------------------------------------ requests and world events
 
 # A player's action that changes the shared world: the host decides, then announces it to everyone.
@@ -498,7 +505,7 @@ func handle_request(peer: int, kind: String, args: Array) -> void:
 		"climbed":
 			var i: int = args[0]
 			if i >= 0 and i < g.perches.size() and g.chase and g.hunted == s and g.creature.position.distance_to(s.position) < 25.0 \
-					and not g.blocked(g.creature.position + Vector3.UP * 1.91, s.eye, 5):
+					and not g.unseen(g.creature.position + Vector3.UP * 1.91, s.eye):
 				g.pursue_tree(g.perches[i])
 		"decoy":
 			world_event("decoy", args)
@@ -545,6 +552,11 @@ func handle_request(peer: int, kind: String, args: Array) -> void:
 				world_event("flare", [args[0]])
 		"glowstick":
 			world_event("glowstick", [args[0]])
+		"smoke":
+			world_event("smoke", [args[0]])
+		"zip_fit":
+			if g.story != null and not g.story.zipline.fitted:
+				world_event("zip_fit", [])
 		"inv":
 			crew_inv[peer] = args[0]
 		"ping":
@@ -670,6 +682,10 @@ func apply_event(kind: String, args: Array) -> void:
 			g.story.threats.flare_light(args[0])
 		"glowstick":
 			g.story.place_glowstick(args[0])
+		"smoke":
+			g.smoke.add(args[0])
+		"zip_fit":
+			g.story.zipline.fit()
 		"shove":
 			if int(args[0]) == local:
 				g.show_message("You shove it back!" if bool(args[1]) else "Nothing close enough to shove.", 2.0)

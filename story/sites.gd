@@ -8,6 +8,8 @@ extends RefCounted
 #   Sinkhole        In the forest near the old mine: climb down a rope straight into the mine chamber
 #                   (and back up the rope hanging there). A shortcut, but it lands you beside the nest.
 
+const PIT := 3.6   # metres from the sinkhole's middle to its edge
+
 var g   # island.gd
 var s   # story/expedition.gd
 var rng := RandomNumberGenerator.new()
@@ -206,18 +208,29 @@ func build_tower() -> void:
 	g.name_place(tower, "Watchtower")
 
 func build_sinkhole() -> void:
+	# The ground can't be cut open, so the hole is painted on: a skin that lies on the ground and shows the walls of the
+	# shaft that would be under it.
+	var skin := SurfaceTool.new()
+	skin.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for ring in 5:
+		for k in 24:
+			var p := sinkhole+Vector3(cos(k*TAU/24.0), 0, sin(k*TAU/24.0))*PIT*ring/4.0
+			skin.set_normal(Vector3.UP)
+			skin.add_vertex(s.ground(p)+Vector3.UP*0.08)
+	for ring in 4:
+		for k in 24:
+			var a := ring*24+k
+			var b := ring*24+(k+1)%24
+			for v in [a, a+24, b, b, a+24, b+24]:
+				skin.add_index(v)
 	var pit := MeshInstance3D.new()
-	var hole := CylinderMesh.new()
-	hole.top_radius = 3.6
-	hole.bottom_radius = 3.6
-	hole.height = 0.06
-	pit.mesh = hole
-	var black := StandardMaterial3D.new()
-	black.albedo_color = Color(0.01, 0.01, 0.012)
-	black.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	pit.material_override = black
+	pit.mesh = skin.commit()
+	pit.material_override = ShaderMaterial.new()
+	pit.material_override.shader = preload("res://world/pit.gdshader")
+	pit.material_override.set_shader_parameter("middle", sinkhole)
+	pit.material_override.set_shader_parameter("radius", PIT)
+	pit.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	g.add_child(pit)
-	pit.position = sinkhole+Vector3.UP*0.05
 	var rock: ArrayMesh = g.rock_mesh()
 	for k in range(14):  # boulder rim the player cannot step through (karst.add_boulder skips reserved ground)
 		var a := k*TAU/14.0

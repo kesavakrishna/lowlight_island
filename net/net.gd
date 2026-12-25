@@ -14,7 +14,7 @@ signal peer_left(peer_id: int)
 signal peer_rejoined(old_id: int, new_id: int)
 signal peer_built(peer_id: int)
 
-const PROTOCOL_VERSION := 6
+const PROTOCOL_VERSION := 7
 const RECONNECT_GRACE := 120.0  # seconds a dropped player's slot waits for them
 const DEFAULT_PORT := 24680
 const MAX_PLAYERS := 4

@@ -203,14 +203,13 @@ func update_siege(delta: float) -> void:
 		if siege_tick <= 0.0 and d < 150.0 and c.state in ["rest", "patrol", "listen", "search", "investigate"]:
 			c.state = "investigate"
 			c.target = door
-		# The ordinary steering can wedge against roots and rock on the way in; a Hollow that has made no
-		# progress for 3 s pushes straight on, so the siege always arrives.
+		# A Hollow that has got no nearer for 12 s, whatever is in its way, pushes straight on: the siege always arrives.
 		if c.state == "investigate" and c.target == door and d > 2.5:
 			var track: Array = progress.get(c, [d, 0.0])
 			track[1] = track[1]+delta if d > track[0]-0.05 else 0.0
 			track[0] = minf(track[0], d)
 			progress[c] = track
-			if track[1] > 3.0:
+			if track[1] > 12.0:
 				var dir := Vector3(door.x-c.body.position.x, 0, door.z-c.body.position.z).normalized()
 				var next: Vector3 = c.body.position+dir*2.6*delta
 				next.y = g.ground_surface_height(next)
@@ -660,7 +659,7 @@ func update_lowlight(delta: float) -> void:
 			lowlight.anim.speed_scale = 0.5
 			lowlight.anim.play("recoil" if lowlight.dazzled else "scan", 0.3)
 		return
-	var hidden: bool = (f.crouched and not f.light and (f.foliage or f.leafy)) or f.invisible
+	var hidden: bool = (f.crouched and not f.light and (f.foliage or f.leafy)) or f.invisible or g.smoke.inside(f.position)
 	var moving: bool = f.speed > 0.6
 	lowlight.away = maxf(lowlight.away-delta, 0.0)
 	if s.lit and s.inside_lighthouse(p) and s.door_closed and not s.door_broken:
