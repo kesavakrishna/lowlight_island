@@ -1,4 +1,4 @@
-extends Node
+extends RefCounted
 # The keeper's lantern, the smoke pots, the scent herbs and the machete (the owner's designs, 24 December 2026).
 # Where they lie: the lantern by the keeper's cabin door, two smoke pots at the gorge camp (story/expedition.gd), the
 # machete at the abandoned village (story/sites.gd), herbs on lake and marsh shores (plant_herbs here). What they do:

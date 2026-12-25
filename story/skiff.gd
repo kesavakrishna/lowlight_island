@@ -1,4 +1,4 @@
-extends Node
+extends RefCounted
 # The keeper's skiff (the owner's design, 24 December 2026): a second, lesser way off the island. It lies pulled up on a far
 # beach. The keeper took its motor apart so that nobody would take it out at night, and his note in the boat (a page of the
 # journal) says where the pieces went: the motor head to the old wreck, the petrol to the plane in the marsh, the oars to the

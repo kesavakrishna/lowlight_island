@@ -1,4 +1,4 @@
-extends Node
+extends RefCounted
 # The old cable across the gorge by the waterfall (the owner's design, 24 December 2026). Someone strung it from a high
 # bank down across the water; its pulley's line has rotted through. Tie the gorge camp's rope to the pulley (the rope
 # stays yours: it still climbs) and it carries you down, fast and one way. The pulley squeals the whole ride, and every
