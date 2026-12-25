@@ -120,7 +120,7 @@ func update_alert(delta: float, speed: float) -> void:
 			if not f.active():
 				continue
 			if f.light:
-				rise += 0.012
+				rise += 0.006  # half what it was before the nights went dark: you need it now
 			if f.speed > 5.5:
 				rise += 0.015
 	var now := chasers()
@@ -261,7 +261,8 @@ func use_flare() -> void:
 		return
 	s.flares -= 1
 	var p: Vector3 = g.player.position
-	g.show_message("The flare burns red. Everything nearby recoils.", 3.0)
+	g.arms.play("raise")
+	g.hint("flare", "The flare drives back everything near you for a few seconds. Use them to run.", true)
 	if g.coop != null:
 		g.coop.request("flare", [p])
 		g.coop.send_inventory()
@@ -270,6 +271,7 @@ func use_flare() -> void:
 	flare_effect(p)
 
 func flare_light(p: Vector3) -> void:
+	g.sound.spot("actions/flare", p+Vector3.UP, 2.0)
 	var light := OmniLight3D.new()
 	g.add_child(light)
 	light.position = p+Vector3.UP*6.0
@@ -727,14 +729,10 @@ func local_step(delta: float) -> void:
 			light.queue_free()
 			flares_live.remove_at(i)
 
-func hud_lines() -> String:
-	var text := "\nIsland alert %d%%" % roundi(alert*100.0)
-	if alert >= 0.6:
-		text += "  (hunters are out)" if night() else ""
+func warnings() -> Array:
+	var out: Array = []
 	if stalking():
-		text += "\nSomething is in the water with you!"
+		out.append("Something is in the water with you")
 	if not gliders.is_empty():
-		text += "\nGliders circling. Crouch at the trunk to hold on."
-	if not lowlight.is_empty():
-		text += "\nThe Lowlight is awake (%d m)" % roundi(flat_distance(lowlight.body.position, g.player.position))
-	return text
+		out.append("Gliders are circling. Crouch at the trunk to hold on")
+	return out

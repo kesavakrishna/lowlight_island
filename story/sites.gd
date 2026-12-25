@@ -150,12 +150,12 @@ func build_shipwreck() -> void:
 	var crate_at: Vector3 = s.ground(shipwreck+side_dir*3.0)
 	s.item_node("crate", crate_at, face)
 	var flares: Node3D = s.item_node("signal_case", crate_at+Vector3.UP*0.49, face)
-	s.add_pickup("flaregun", flares.position, "Take the distress signals (3 flares)", "flaregun", -1, flares, "DISTRESS SIGNALS")
+	s.add_pickup("flaregun", flares.position, "Take the distress signals (3 flares)", "flaregun", -1, flares)
 	var box_at: Vector3 = s.ground(shipwreck+side_dir*3.0+face*1.6)
 	var decoys: Node3D = s.item_node("clocks", box_at, face)
-	s.add_pickup("decoys", decoys.position, "Take the decoys (+2)", "decoys", -1, decoys, "DECOYS")
+	s.add_pickup("decoys", decoys.position, "Take the decoys (+2)", "decoys", -1, decoys)
 	var page_at: Vector3 = s.ground(shipwreck-side_dir*2.6)
-	s.add_pickup("page_ship", page_at, "Read the logbook", "", 7, s.page_node(page_at), "LOG PAGE")
+	s.add_pickup("page_ship", page_at, "Read the logbook", "", 7, s.page_node(page_at))
 	g.name_place(shipwreck, "Shipwreck")
 
 func build_plane() -> void:
@@ -168,11 +168,10 @@ func build_plane() -> void:
 	top.rotation.y = s.yaw_of(face)
 	top.hide()  # the modelled roof is just above it
 	var kit: Node3D = s.item_node("medkit", bag_at, face)
-	s.add_pickup("bandages_plane", kit.position, "Take the medical kit (2 bandages)", "bandages2", -1, kit, "MEDICAL KIT")
+	s.add_pickup("bandages_plane", kit.position, "Take the medical kit (2 bandages)", "bandages2", -1, kit)
 	var page_at := Vector3(plane.x, water+0.46, plane.z)+face*1.8
 	var manifest: Node3D = s.page_node(page_at)
-	s.add_pickup("page_plane", page_at, "Read the flight manifest", "", 8, manifest, "")
-	g.marker(manifest, "Log Page", 0.35)
+	s.add_pickup("page_plane", page_at, "Read the flight manifest", "", 8, manifest)
 	g.name_place(Vector3(plane.x, water, plane.z), "Sunken Plane")
 
 func build_village() -> void:
@@ -185,13 +184,13 @@ func build_village() -> void:
 	g.props.put("well", g, village, Vector3(0, 25, 0), true)
 	s.dressing.village(village)
 	var planks: Node3D = s.item_node("plank_stack", s.ground(village+g.axis*2.5), g.axis)
-	s.add_pickup("planks_village", planks.position, "Take the planks (+6)", "planks", -1, planks, "PLANKS")
+	s.add_pickup("planks_village", planks.position, "Take the planks (+6)", "planks", -1, planks)
 	var sticks: Node3D = s.item_node("glow_box", s.ground(village-g.axis*2.5), g.axis)
-	s.add_pickup("glowsticks", sticks.position, "Take the glow sticks (6)", "glowsticks", -1, sticks, "GLOW STICKS")
+	s.add_pickup("glowsticks", sticks.position, "Take the glow sticks (6)", "glowsticks", -1, sticks)
 	var kit: Node3D = s.item_node("bandage", s.ground(village+g.side*2.5), g.axis)
-	s.add_pickup("bandage_village", kit.position, "Take the bandage", "bandage", -1, kit, "BANDAGE")
+	s.add_pickup("bandage_village", kit.position, "Take the bandage", "bandage", -1, kit)
 	var page_at: Vector3 = s.ground(village-g.side*2.0)
-	s.add_pickup("page_village", page_at, "Read the notice", "", 9, s.page_node(page_at), "LOG PAGE")
+	s.add_pickup("page_village", page_at, "Read the notice", "", 9, s.page_node(page_at))
 	g.name_place(village, "Abandoned Village")
 
 func build_tower() -> void:

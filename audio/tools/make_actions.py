@@ -1,0 +1,227 @@
+"""Makes the sounds of what your hands do (audio/actions/): taking things, hammering, doors, paper, bandages, the flare, and
+the alarm clock you throw as a decoy. Also your heartbeat.
+
+Wood, cloth and leaves come from the game's own recordings, reshaped with the tools in make_voices.py. Only the metal is
+built from nothing: a bell or a tin is a handful of notes that don't fit together, each dying away at its own speed.
+
+Run it from the game folder:  python audio/tools/make_actions.py     (needs numpy and scipy)
+"""
+import numpy as np
+
+import make_voices as kit
+from make_voices import RATE, band, fit, hit, load, loud, noise, shape, tail, thump
+
+
+def save(name, take, sound, peak):
+    kit.save('../actions/' + name, take, sound, peak)
+
+
+def lay(on, sound, at, strength=1.0):
+    """Puts one sound onto a longer one, `at` seconds in."""
+    start = int(at * RATE)
+    room = min(len(sound), len(on) - start)
+    if room > 0:
+        on[start:start + room] += sound[:room] * strength
+
+
+def silence(seconds):
+    return np.zeros(int(seconds * RATE))
+
+
+def ring(dice, notes, seconds, dies=6.0):
+    """Struck metal. `notes` is [(pitch in Hz, how strong)]; the high ones die first."""
+    time = np.arange(int(seconds * RATE)) / RATE
+    out = np.zeros(len(time))
+    for pitch, strong in notes:
+        pitch *= dice.uniform(0.99, 1.01)
+        out += strong * np.sin(2 * np.pi * pitch * time + dice.uniform(0, 6.28)) * np.exp(-time * dies * (pitch / notes[0][0]) ** 0.7)
+    return out
+
+
+def rustle(dice, seconds, low, high, crackle):
+    """Paper: dry leaves, pitched up until nobody would think of a forest."""
+    out = silence(seconds)
+    for _ in range(int(seconds * crackle)):
+        leaf = load(f'steps/leaves/{dice.integers(1, 9):02d}', dice.uniform(0.38, 0.62))
+        lay(out, loud(leaf[:int(0.12 * RATE)]), dice.uniform(0, seconds - 0.12), dice.uniform(0.2, 1))
+    return band(out, low, high)
+
+
+def cloth(dice, seconds, slow=1.0):
+    return fit(load(f'move/cloth/{dice.integers(1, 9):02d}', slow * dice.uniform(0.9, 1.1)), seconds)
+
+
+def nail(dice, sinks):
+    """One hammer blow. A nail rings higher the further it has gone in."""
+    wood = hit(dice, dice.uniform(1.0, 1.25), 118)
+    iron = ring(dice, [(1650 + 420 * sinks, 1), (2900 + 500 * sinks, 0.6), (4700, 0.35), (6900, 0.2)], 0.25, 32)
+    lay(wood, iron, 0.0, 0.22)
+    return wood
+
+
+# ---- the sounds (each is called four times: take 1 to 4) ----------------------------------------
+
+def taking(dice, take):
+    """Something small off a table and into a pocket."""
+    out = silence(0.6)
+    lay(out, loud(load(f'steps/wood/{dice.integers(1, 13):02d}', 0.5)[:2600]), 0.02, 0.4)
+    lay(out, loud(cloth(dice, 0.5, 0.85)), 0.1, 0.8)
+    save('take', take, shape(out, [(0, 1), (0.7, 0.8), (1, 0)]), 0.35)
+
+    # An armful of planks: they knock together, slide, and settle.
+    out = silence(1.0)
+    now = 0.02
+    for _ in range(dice.integers(4, 7)):
+        plank = load(f'steps/wood/{dice.integers(1, 13):02d}', dice.uniform(0.75, 1.15))
+        lay(out, loud(plank), now, dice.uniform(0.35, 1))
+        now += dice.uniform(0.06, 0.17)
+    lay(out, loud(load(f'move/climb/{take:02d}', 0.8)), 0.2, 0.4)
+    lay(out, loud(cloth(dice, 0.6)), 0.35, 0.3)
+    save('planks', take, out, 0.6)
+
+    # A page picked up or turned.
+    page = rustle(dice, 0.55, 900, 9000, 26)
+    save('paper', take, shape(page, [(0, 0.1), (0.15, 1), (0.45, 0.35), (0.7, 0.8), (1, 0)]), 0.3)
+
+
+def building(dice, take):
+    # Three or four blows, no two gaps alike, and the boards creak as they take the strain.
+    out = silence(1.9)
+    now = 0.03
+    blows = dice.integers(3, 5)
+    for i in range(blows):
+        lay(out, nail(dice, i / 3), now, dice.uniform(0.75, 1))
+        now += dice.uniform(0.27, 0.4)
+    lay(out, loud(load(f'amb/creak/{1 + take % 3:02d}', 0.75)[:int(0.8 * RATE)]), now, 0.18)
+    save('hammer', take, tail(dice, out, 0.5, 0.16), 0.8)
+
+    # A heavy door on old hinges: the creak, then the latch.
+    for way in ('open', 'shut'):
+        out = silence(1.2)
+        creak = fit(load(f'amb/creak/{1 + (take + (way == "shut")) % 3:02d}', dice.uniform(0.6, 0.75)), 0.8)
+        lay(out, shape(loud(creak), [(0, 0.1), (0.4, 1), (1, 0.1)]), 0.1 if way == 'open' else 0.0, 0.55)
+        latch = ring(dice, [(720, 1), (1390, 0.7), (2230, 0.5), (3900, 0.3)], 0.16, 38)
+        lay(out, latch, 0.02 if way == 'open' else 0.66, 0.35)
+        lay(out, hit(dice, 1.7, 70), 0.0 if way == 'open' else 0.6, 0.25 if way == 'open' else 0.9)
+        save('door_' + way, take, tail(dice, out, 0.5, 0.2), 0.55 if way == 'open' else 0.7)
+
+
+def machinery(dice, take):
+    """A lighthouse part going home: iron on iron, then a bolt."""
+    out = silence(1.3)
+    body = [(168, 1), (311, 0.8), (497, 0.7), (842, 0.5), (1430, 0.3), (2310, 0.2)]
+    lay(out, ring(dice, body, 1.0, 5), 0.02, 0.7)
+    lay(out, hit(dice, 1.4, 60), 0.02, 0.8)
+    lay(out, ring(dice, [(640, 1), (1210, 0.7), (2180, 0.5), (3650, 0.3)], 0.4, 17), dice.uniform(0.36, 0.46), 0.5)
+    save('metal', take, tail(dice, out, 0.8, 0.25), 0.7)
+
+    # Rusty iron giving way, for the locker under water.
+    groan = fit(load(f'amb/creak/{1 + take % 3:02d}', dice.uniform(0.9, 1.3)), 1.0)
+    time = np.arange(len(groan)) / RATE
+    groan = loud(groan) * (0.4 + np.abs(np.sin(2 * np.pi * 211 * time) * np.sin(2 * np.pi * 347 * time)))
+    save('pry', take, shape(groan, [(0, 0), (0.2, 1), (0.8, 0.8), (1, 0)]), 0.5)
+
+
+def tending(dice, take):
+    # Cloth torn off a roll in short pulls, then wound round and round.
+    out = silence(1.5)
+    now = 0.05
+    for _ in range(3):
+        tear = band(noise(dice, int(0.16 * RATE)), 700, 5200) * kit.flutter(dice, int(0.16 * RATE), 85, 0.9, 0.5)
+        lay(out, shape(tear, [(0, 0.1), (0.7, 1), (1, 0)]), now, dice.uniform(0.1, 0.17))
+        now += dice.uniform(0.17, 0.26)
+    for _ in range(3):
+        lay(out, loud(cloth(dice, 0.35, 0.8)), now, dice.uniform(0.3, 0.6))
+        now += dice.uniform(0.18, 0.28)
+    save('bandage', take, out, 0.4)
+
+    # A shove: a grunt of cloth, and your weight landing on something.
+    out = silence(0.6)
+    lay(out, loud(cloth(dice, 0.5, 1.2)), 0.0, 0.7)
+    lay(out, thump(int(0.45 * RATE), 110, 46, 3000, 2200), 0.09, 0.9)
+    lay(out, loud(load(f'steps/mud/{dice.integers(1, 9):02d}', 1.1)), 0.09, 0.4)
+    save('shove', take, out, 0.6)
+
+
+def lights(dice, take):
+    # A distress flare: the cap struck, a gulp of air, then a hiss that spits.
+    seconds = 4.5
+    hiss = band(noise(dice, int(seconds * RATE)), 500, 9000)
+    hiss *= kit.flutter(dice, len(hiss), 23, 0.6, 0.7)
+    hiss = shape(hiss, [(0, 0), (0.02, 0.15), (0.05, 1), (0.12, 0.6), (0.75, 0.42), (1, 0)])
+    for _ in range(26):
+        spit = load(f'steps/gravel/{dice.integers(1, 11):02d}', 0.4)[:900]
+        lay(hiss, loud(spit), dice.uniform(0.2, seconds - 0.4), dice.uniform(0.3, 1.6))
+    lay(hiss, band(noise(dice, int(0.5 * RATE)), 60, 420) * np.exp(-np.linspace(0, 6, int(0.5 * RATE))), 0.1, 2.5)
+    lay(hiss, loud(load(f'steps/gravel/{take:02d}', 0.6)), 0.0, 1.2)
+    save('flare', take, hiss, 0.55)
+
+    # A glow stick: the glass inside snaps, and you shake it.
+    out = silence(0.8)
+    lay(out, loud(load(f'steps/wood/{dice.integers(1, 13):02d}', 0.32)[:900]), 0.03, 1)
+    for i in range(4):
+        lay(out, loud(band(load(f'steps/shallow/{dice.integers(1, 9):02d}', 0.45), 700, 6000)[:3600]), 0.2 + i * dice.uniform(0.1, 0.13), 0.22)
+    save('glow_stick', take, out, 0.4)
+
+    if take == 1:
+        # The great lamp: a switch thrown, a deep breath of power, and the hum it settles into.
+        time = np.arange(int(5.0 * RATE)) / RATE
+        climb = np.clip(time / 1.6, 0, 1) ** 1.6
+        hum = sum(np.sin(2 * np.pi * np.cumsum(50 * k * (0.35 + 0.65 * climb)) / RATE + k) / k ** 1.1 for k in (1, 2, 3, 4, 6, 8))
+        out = shape(hum * climb, [(0, 0), (0.3, 1), (0.6, 0.6), (1, 0)]) * 0.5
+        lay(out, ring(dice, [(210, 1), (420, 0.6), (735, 0.5), (1610, 0.4), (3200, 0.2)], 1.0, 7), 0.0, 0.8)
+        lay(out, thump(int(1.6 * RATE), 70, 30, 9000, 12000), 0.12, 1.2)
+        save('great_lamp', take, tail(dice, out, 1.6, 0.3), 0.9)
+
+
+BELLS = ([(2140, 1), (3390, 0.75), (4980, 0.6), (6650, 0.4), (8900, 0.25)], [(2470, 1), (3920, 0.7), (5710, 0.55), (7700, 0.35)])
+
+
+def clock(dice, take):
+    # Thrown: a sleeve, and the thing turning over in the air.
+    out = band(noise(dice, int(0.45 * RATE)), 240, 1700)
+    out = shape(out, [(0, 0), (0.35, 1), (1, 0)]) * 0.5
+    lay(out, loud(cloth(dice, 0.4, 0.8)), 0.0, 0.8)
+    save('throw', take, out, 0.4)
+
+    # It comes down on the ground, hops twice, and its bells and springs jump.
+    out = silence(1.1)
+    now, strength = 0.0, 1.0
+    for _ in range(3):
+        lay(out, loud(load(f'steps/forest/{dice.integers(1, 9):02d}', 1.0)[:9000]), now, 0.55 * strength)
+        lay(out, ring(dice, BELLS[dice.integers(0, 2)], 0.45, 15), now, 0.22 * strength)
+        lay(out, ring(dice, [(388, 1), (917, 0.8), (1745, 0.6), (2960, 0.3)], 0.2, 24), now, 0.4 * strength)
+        now += dice.uniform(0.2, 0.3) * (0.4 + 0.6 * strength)
+        strength *= 0.5
+    save('clock_land', take, out, 0.6)
+
+    if take <= 2:
+        # The alarm: a little hammer flying between two bells that aren't quite in tune, until the spring runs down.
+        out = silence(6.6)
+        now, side = 0.0, 0
+        while now < 5.9:
+            tired = np.clip((now - 3.6) / 2.3, 0, 1)
+            strength = dice.uniform(0.75, 1) * (1 - 0.8 * tired)
+            lay(out, ring(dice, BELLS[side], 0.6, 5.5), now, strength * 0.3)
+            lay(out, loud(load(f'steps/gravel/{dice.integers(1, 11):02d}', 0.4)[:260]), now, strength * 0.3)
+            now += dice.normal(1, 0.05) / (17 - 10 * tired ** 2)
+            side = 1 - side
+        save('clock_ring', take, shape(np.tanh(out * 1.3), [(0, 1), (0.93, 1), (1, 0)]), 0.7)
+
+
+def heart(dice, take):
+    """Lub-dub, felt more than heard. Small speakers can't play the bottom of it, so a little of the knock is left in."""
+    out = silence(0.55)
+    for at, strength, deep in ((0.0, 1.0, 62), (dice.uniform(0.21, 0.24), 0.62, 74)):
+        beat = thump(int(0.26 * RATE), deep, deep * 0.62, 2600, 1900)
+        beat += 0.35 * thump(int(0.26 * RATE), deep * 2.4, deep * 1.5, 1500, 850)
+        beat *= np.clip(np.arange(len(beat)) / (0.012 * RATE), 0, 1)
+        lay(out, beat, at, strength)
+    save('heart', take, band(out, 35, 420), 0.9)
+
+
+if __name__ == '__main__':
+    for work in (taking, building, machinery, tending, lights, clock, heart):
+        for take in range(1, 5):
+            work(np.random.default_rng(1000 + 100 * take + len(work.__name__)), take)
+    print('action sounds written')

@@ -1,0 +1,108 @@
+[gd_resource type="Theme" load_steps=12 format=3]
+
+[ext_resource type="FontFile" path="res://ui/fonts/Aileron-Regular.ttf" id="1"]
+
+[sub_resource type="StyleBoxFlat" id="button"]
+content_margin_left = 14.0
+content_margin_top = 6.0
+content_margin_right = 14.0
+content_margin_bottom = 7.0
+bg_color = Color(0.09, 0.105, 0.11, 0.85)
+border_width_bottom = 1
+border_color = Color(0.91, 0.88, 0.82, 0.22)
+
+[sub_resource type="StyleBoxFlat" id="button_over"]
+content_margin_left = 14.0
+content_margin_top = 6.0
+content_margin_right = 14.0
+content_margin_bottom = 7.0
+bg_color = Color(0.17, 0.17, 0.16, 0.95)
+border_width_bottom = 1
+border_color = Color(1, 0.86, 0.62, 0.75)
+
+[sub_resource type="StyleBoxFlat" id="button_down"]
+content_margin_left = 14.0
+content_margin_top = 6.0
+content_margin_right = 14.0
+content_margin_bottom = 7.0
+bg_color = Color(0.82, 0.77, 0.67, 1)
+
+[sub_resource type="StyleBoxFlat" id="button_off"]
+content_margin_left = 14.0
+content_margin_top = 6.0
+content_margin_right = 14.0
+content_margin_bottom = 7.0
+bg_color = Color(0.07, 0.08, 0.085, 0.5)
+
+[sub_resource type="StyleBoxEmpty" id="none"]
+
+[sub_resource type="StyleBoxFlat" id="panel"]
+content_margin_left = 26.0
+content_margin_top = 22.0
+content_margin_right = 26.0
+content_margin_bottom = 24.0
+bg_color = Color(0.028, 0.036, 0.04, 0.95)
+border_width_top = 1
+border_color = Color(0.91, 0.88, 0.82, 0.3)
+
+[sub_resource type="StyleBoxFlat" id="field"]
+content_margin_left = 10.0
+content_margin_top = 6.0
+content_margin_right = 10.0
+content_margin_bottom = 7.0
+bg_color = Color(0.015, 0.02, 0.022, 0.9)
+border_width_bottom = 1
+border_color = Color(0.91, 0.88, 0.82, 0.35)
+
+[sub_resource type="StyleBoxFlat" id="track"]
+content_margin_top = 1.0
+content_margin_bottom = 1.0
+bg_color = Color(0.91, 0.88, 0.82, 0.2)
+
+[sub_resource type="StyleBoxFlat" id="track_full"]
+content_margin_top = 1.0
+content_margin_bottom = 1.0
+bg_color = Color(1, 0.86, 0.62, 0.8)
+
+[sub_resource type="StyleBoxFlat" id="tip"]
+content_margin_left = 8.0
+content_margin_top = 4.0
+content_margin_right = 8.0
+content_margin_bottom = 5.0
+bg_color = Color(0.028, 0.036, 0.04, 0.95)
+
+[resource]
+default_font = ExtResource("1")
+default_font_size = 16
+Button/colors/font_color = Color(0.86, 0.84, 0.78, 1)
+Button/colors/font_disabled_color = Color(0.86, 0.84, 0.78, 0.35)
+Button/colors/font_focus_color = Color(1, 0.95, 0.86, 1)
+Button/colors/font_hover_color = Color(1, 0.95, 0.86, 1)
+Button/colors/font_hover_pressed_color = Color(0.09, 0.08, 0.08, 1)
+Button/colors/font_pressed_color = Color(0.09, 0.08, 0.08, 1)
+Button/styles/disabled = SubResource("button_off")
+Button/styles/focus = SubResource("none")
+Button/styles/hover = SubResource("button_over")
+Button/styles/hover_pressed = SubResource("button_down")
+Button/styles/normal = SubResource("button")
+Button/styles/pressed = SubResource("button_down")
+CheckBox/colors/font_color = Color(0.86, 0.84, 0.78, 1)
+CheckBox/colors/font_hover_color = Color(1, 0.95, 0.86, 1)
+CheckBox/colors/font_hover_pressed_color = Color(1, 0.95, 0.86, 1)
+CheckBox/colors/font_pressed_color = Color(0.91, 0.88, 0.82, 1)
+CheckBox/styles/focus = SubResource("none")
+CheckBox/styles/hover = SubResource("none")
+CheckBox/styles/hover_pressed = SubResource("none")
+CheckBox/styles/normal = SubResource("none")
+CheckBox/styles/pressed = SubResource("none")
+HSlider/styles/grabber_area = SubResource("track_full")
+HSlider/styles/grabber_area_highlight = SubResource("track_full")
+HSlider/styles/slider = SubResource("track")
+Label/colors/font_color = Color(0.89, 0.865, 0.8, 1)
+LineEdit/colors/font_color = Color(0.91, 0.88, 0.82, 1)
+LineEdit/colors/font_placeholder_color = Color(0.66, 0.635, 0.576, 0.7)
+LineEdit/styles/focus = SubResource("none")
+LineEdit/styles/normal = SubResource("field")
+PanelContainer/styles/panel = SubResource("panel")
+TooltipLabel/colors/font_color = Color(0.89, 0.865, 0.8, 1)
+TooltipPanel/styles/panel = SubResource("tip")

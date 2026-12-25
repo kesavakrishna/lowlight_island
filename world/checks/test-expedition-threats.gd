@@ -75,7 +75,7 @@ func check() -> void:
 	game.light.visible = true
 	steps(game, 10.0)
 	game.light.visible = false
-	report(s.threats.alert > before+0.1 and game.alert_boost() > 0.0, "flashlight at night raises the island alert (%.2f -> %.2f)" % [before, s.threats.alert])
+	report(s.threats.alert > before+0.05 and game.alert_boost() > 0.0, "flashlight at night raises the island alert (%.2f -> %.2f)" % [before, s.threats.alert])
 	game.time = 60.0
 	place(game, spot+Vector3.UP*7.0)
 	steps(game, 2.0)

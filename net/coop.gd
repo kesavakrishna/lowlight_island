@@ -12,6 +12,8 @@ extends Node
 # The run ends when nobody is left on their feet, or the pickup window closes.
 
 const Survivor := preload("res://net/survivor.gd")
+const Teammate := preload("res://player/teammate.gd")
+const Arms := preload("res://player/arms.gd")
 const SEND_RATE := 0.05
 const SNAP_RATE := 1.0 / 15.0
 const REVIVE_TIME := 2.5
@@ -44,7 +46,7 @@ var history: Array = []            # host: every shared event so far, replayed t
 var replaying := false             # applying a replay: no messages or journal pop-ups
 var away_time := {}                # host: peer -> seconds since they dropped
 var rejoining := {}                # host: peers who reconnected and are rebuilding the island (the run waits)
-const QUIET := ["msg", "flare", "ping", "end"]   # events not worth replaying
+const QUIET := ["msg", "flare", "ping", "slam", "end", "decoy"]   # events not worth replaying
 var test_down_at := -1.0           # --test-down=T (host): knock the first teammate down at time T
 var test_start_time := 0.0        # --start-time=T (host): start the clock at T (e.g. 40 for daylight)
 var test_skip_night := false       # --test-skip-night (host): once the lamp is lit, run the clock on to the ship
@@ -67,6 +69,7 @@ func setup(game) -> void:
 		by_peer[s.peer] = s
 		everyone.append(s)
 	g.survivors = everyone
+	g.arms.wear(g.me.jacket())
 	Net.peer_left.connect(_on_peer_left)
 	Net.peer_rejoined.connect(_on_peer_rejoined)
 	Net.peer_built.connect(_built)
@@ -160,104 +163,9 @@ func survivor_name(peer: int) -> String:
 # ------------------------------------------------------------------ avatars (teammates' bodies)
 
 func make_avatar(s) -> Node3D:
-	var root := Node3D.new()
-	root.name = "Avatar%d" % s.peer
-	g.add_child(root)
-	var jacket: Color = [Color("b8683f"), Color("4f7fa8"), Color("7f9f4c"), Color("b3913d")][s.slot % 4]
-	var body := Node3D.new()
-	body.name = "Body"
-	root.add_child(body)
-	var raft: Node3D = g.props.put("raft", root, Vector3(0, -0.26, 0))  # under their feet while they ride their raft
-	raft.name = "Raft"
-	raft.hide()
-	# A plain survivor: legs, jacket, arms, head and a pack. Faces -Z like the player.
-	part(body, capsule(0.11, 0.86), Vector3(-0.12, 0.43, 0), Color("3c3f3a"))
-	part(body, capsule(0.11, 0.86), Vector3(0.12, 0.43, 0), Color("3c3f3a"))
-	part(body, capsule(0.24, 0.72), Vector3(0, 1.17, 0), jacket)
-	var arm_l := part(body, capsule(0.075, 0.66), Vector3(-0.31, 1.13, 0), jacket.darkened(0.1))
-	arm_l.rotation.z = 0.12
-	var arm_r := part(body, capsule(0.075, 0.66), Vector3(0.31, 1.13, 0), jacket.darkened(0.1))
-	arm_r.rotation.z = -0.12
-	var head_mesh := SphereMesh.new()
-	head_mesh.radius = 0.13
-	head_mesh.height = 0.27
-	part(body, head_mesh, Vector3(0, 1.66, 0), Color("c9a588"))
-	var pack_mesh := BoxMesh.new()
-	pack_mesh.size = Vector3(0.34, 0.44, 0.18)
-	part(body, pack_mesh, Vector3(0, 1.2, 0.24), jacket.darkened(0.5))
-	var cell_mesh := BoxMesh.new()
-	cell_mesh.size = Vector3(0.42, 0.3, 0.3)
-	var cell := part(body, cell_mesh, Vector3(0, 1.0, -0.34), Color("d79543"))
-	cell.name = "Battery"
-	cell.hide()
-	var lamp := SpotLight3D.new()
-	lamp.name = "Lamp"
-	lamp.position = Vector3(0, 1.55, -0.22)
-	lamp.spot_range = 30
-	lamp.spot_angle = 30
-	lamp.light_energy = g.TORCH_LIGHT
-	lamp.spot_attenuation = g.TORCH_FALL
-	lamp.light_color = g.light.light_color
-	lamp.light_volumetric_fog_energy = g.light.light_volumetric_fog_energy
-	lamp.light_projector = g.light.light_projector
-	lamp.hide()
-	g.lamps.add(lamp)
-	body.add_child(lamp)
-	var tag := Label3D.new()
-	tag.name = "Name"
-	tag.text = s.name
-	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	tag.position.y = 2.05
-	tag.font_size = 28
-	tag.pixel_size = 0.004
-	tag.outline_size = 6
-	tag.modulate = Color(1, 1, 1, 0.8)
-	root.add_child(tag)
-	return root
-
-func capsule(radius: float, height: float) -> CapsuleMesh:
-	var m := CapsuleMesh.new()
-	m.radius = radius
-	m.height = height
-	return m
-
-func part(parent: Node3D, m: Mesh, at: Vector3, color: Color) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.mesh = m
-	mi.position = at
-	mi.material_override = g.material(color)
-	parent.add_child(mi)
-	return mi
-
-const HEAD := 1.66   # the figure's head, above its feet
-
-func update_avatar(s, delta: float) -> void:
-	var a: Node3D = s.avatar
-	if a == null:
-		return
-	a.visible = not s.escaped and not s.away
-	a.position = a.position.lerp(s.position, minf(delta * 14.0, 1.0))
-	if a.position.distance_to(s.position) > 6.0:
-		a.position = s.position
-	a.rotation.y = lerp_angle(a.rotation.y, s.yaw, minf(delta * 12.0, 1.0))
-	var body: Node3D = a.get_node("Body")
-	var lying: bool = s.down or s.prone
-	var stroke: bool = s.swimming and not lying and s.speed > 0.6   # still in the water: treading, upright
-	body.rotation.x = move_toward(body.rotation.x, -PI * 0.5 if lying else (-1.2 if stroke else 0.0), delta * 4.0)
-	if s.swimming and not lying:
-		# The head stays where their eyes are (1.42 m up, just above the water) as the body tips into the stroke.
-		body.position = Vector3(0, 1.42 - HEAD * cos(body.rotation.x), -HEAD * sin(body.rotation.x))
-	else:
-		body.position = Vector3(0, 0.25 if lying else 0.0, 0)
-	body.scale.y = move_toward(body.scale.y, 0.62 if (s.crouched and not lying) else 1.0, delta * 5.0)
-	var raft: Node3D = a.get_node("Raft")
-	raft.visible = s.rafting
-	raft.rotation.y = s.raft_yaw - a.rotation.y
-	var lamp: SpotLight3D = body.get_node("Lamp")
-	lamp.visible = s.light and not s.down
-	lamp.rotation.x = s.pitch - body.rotation.x   # the beam follows their look, whatever the body's tilt
-	body.get_node("Battery").visible = s.carrying
-	(a.get_node("Name") as Label3D).text = s.name + ("  (down)" if s.down else "")
+	var body := Teammate.new()
+	body.setup(g, s)
+	return body
 
 # ------------------------------------------------------------------ per-frame sync
 
@@ -336,7 +244,8 @@ func _process(delta: float) -> void:
 	if g == null:
 		return
 	for s in g.survivors:
-		update_avatar(s, delta)
+		if s.avatar != null:
+			s.avatar.step(delta)
 	if not is_host:
 		var k := minf(delta * 10.0, 1.0)
 		g.creature.position = g.creature.position.lerp(creature_goal, k)
@@ -373,7 +282,7 @@ func pack_state() -> Array:
 	for i in FLAGS.size():
 		if me.get(FLAGS[i]):
 			bits |= 1 << i
-	return [me.position, me.yaw, me.pitch, bits, me.canopy, g.perches.find(me.perch) if me.perch != null else -1, me.climb_end_y, me.speed, me.eye, me.look, me.noise, me.raft_yaw]
+	return [me.position, me.yaw, me.pitch, bits, me.canopy, g.perches.find(me.perch) if me.perch != null else -1, me.climb_end_y, me.speed, me.eye, me.look, me.noise, me.raft_yaw, Arms.GESTURES.find(me.doing)]
 
 # Client -> host: this player's state. The host passes it on to everyone else who is ready.
 @rpc("any_peer", "unreliable_ordered")
@@ -392,7 +301,7 @@ func _rpc_peer_state(peer: int, data: Array) -> void:
 
 func set_state(peer: int, data: Array) -> void:
 	var s = by_peer.get(peer)
-	if s == null or s.local or data.size() < 12:
+	if s == null or s.local or data.size() < 13:
 		return
 	remote_inputs += 1
 	s.position = data[0]
@@ -410,6 +319,7 @@ func set_state(peer: int, data: Array) -> void:
 	s.look = data[9]
 	s.noise = data[10]
 	s.raft_yaw = data[11]
+	s.doing = Arms.GESTURES[clampi(data[12], 0, Arms.GESTURES.size()-1)]
 
 # Host -> clients: the clock and every creature a survivor could see.
 func snapshot() -> Array:
@@ -590,12 +500,9 @@ func handle_request(peer: int, kind: String, args: Array) -> void:
 					and not g.blocked(g.creature.position + Vector3.UP * 1.91, s.eye, 5):
 				g.pursue_tree(g.perches[i])
 		"decoy":
-			var landing: Vector3 = args[0]
-			if g.population.decoy(landing) > 0:
-				tell(s, "Something out there didn't fall for the decoy this time.", 3.0)
-			if not g.chase:
-				g.target = Vector3(landing.x, 0, landing.z)
-				g.investigate = 7.0
+			world_event("decoy", args)
+			if g.lure(args[1]) > 0:
+				tell(s, "Something out there didn't fall for it this time.", 3.0)
 		"revive":
 			var t = by_peer.get(int(args[0]))
 			if t != null and t.down and not s.down and s.position.distance_to(t.position) < 3.5:
@@ -672,7 +579,7 @@ func apply_event(kind: String, args: Array) -> void:
 			g.supply_caches[int(args[0])].hide()
 			if int(args[1]) == local:
 				g.wood += 4
-				g.show_message("Picked up four planks")
+				g.sound.act("planks", -4.0, 5.0)
 		"door":
 			g.door_built = args[0]
 			g.door_broken = args[1]
@@ -720,9 +627,11 @@ func apply_event(kind: String, args: Array) -> void:
 		"screen":
 			if int(args[2]) != local or replaying:
 				g.make_screen(args[0], args[1])
+				g.sound.spot("actions/hammer", args[0], 0.0)
 		"platform":
 			if int(args[2]) != local or replaying:
 				g.make_platform(args[0], int(args[1]))
+				g.sound.spot("actions/hammer", args[0].origin, 0.0)
 		"msg":
 			g.show_message(str(args[0]), float(args[1]))
 		"take":
@@ -749,6 +658,10 @@ func apply_event(kind: String, args: Array) -> void:
 			g.story.arrive_ship()
 		"day":
 			g.story.apply_day(args)
+		"slam":
+			g.doors.slam(int(args[0]))
+		"decoy":
+			g.fly_decoy(args[0], args[1])
 		"rope":
 			if not is_host:
 				g.story.collapse_rope(int(args[0]))

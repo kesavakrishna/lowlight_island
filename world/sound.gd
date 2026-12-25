@@ -83,6 +83,8 @@ var under_time := 0.0
 var light_was := false
 var surface_now := "grass"
 var breath_level := 0.0
+var fear := 0.0            # 0 calm, 1 heart in your throat (eased mood.scare())
+var heart_timer := 0.0
 
 # ambience state
 var weights := {}
@@ -244,6 +246,14 @@ func play(path: String, db := 0.0, pitch := 1.0) -> void:
 	if played.size() > 64:
 		played.remove_at(0)
 
+# Something you do with your hands (audio/actions/). `carries` is how far away it is heard, in metres.
+func act(what: String, db := 0.0, carries := 0.0) -> void:
+	if g.quiet:
+		return  # a co-op run being replayed after a reconnect
+	play("actions/"+what, db)
+	g.arms.did(what)
+	noise = maxf(noise, carries)
+
 # ---- the player ---------------------------------------------------------------------------------
 # From island.step_world after the move.
 func step(delta: float, sprinting: bool) -> void:
@@ -318,6 +328,13 @@ func step(delta: float, sprinting: bool) -> void:
 	if g.light.visible != light_was:
 		light_was = g.light.visible
 		play("move/click", -6.0)
+	# Your heart: the more something has noticed you, the harder and faster it beats. Nothing on the screen tells you.
+	var scare: float = g.mood.scare()
+	fear = move_toward(fear, scare, delta*(1.2 if scare > fear else 0.15))
+	heart_timer -= delta
+	if fear > 0.1 and heart_timer <= 0.0:
+		heart_timer = lerpf(1.05, 0.4, fear)
+		play("actions/heart", lerpf(-24.0, -4.0, fear))
 
 func footstep(db: float, running: bool, pitch := 1.0) -> void:
 	var s: Array = SURFACES.get(surface_now, SURFACES.grass)
@@ -359,6 +376,13 @@ func surface() -> String:
 			other = true
 	if other and not on_terrain:
 		return "rock"  # boulders, cliff shells, towers, story stonework
+	var ground := ground_at(p)
+	if ground in ["forest", "grass"] and player.get_floor_normal().y < 0.8 and g.gen.weight(p, g.gen.HIGH) > 0.4:
+		return "rock"
+	return ground
+
+# What the open ground is made of.
+func ground_at(p: Vector3) -> String:
 	var gen = g.gen
 	if g.trails.on(p, 0.2):
 		return "pebbles"
@@ -369,11 +393,14 @@ func surface() -> String:
 		return "mud"
 	if gen.fresh_distance_at(p) < 5.0:
 		return "gravel"
-	if player.get_floor_normal().y < 0.8 and gen.weight(p, gen.HIGH) > 0.4:
-		return "rock"
-	if g.regional_cover(p) > 0.5:
-		return "forest"
-	return "grass"
+	return "forest" if g.regional_cover(p) > 0.5 else "grass"
+
+# A teammate's step, heard from where they are (player/teammate.gd). In the dark you can't tell whose it is.
+func step_of(feet: AudioStreamPlayer3D, s) -> void:
+	var under := "wade" if s.wading else ("wood" if s.perch != null else ground_at(s.position))
+	feet.stream = sound_set(SURFACES[under][0])
+	feet.volume_db = float(SURFACES[under][1]) + (4.0 if s.speed > 5.8 else (-9.0 if s.crouched else 0.0))
+	feet.play()
 
 # ---- ambience -----------------------------------------------------------------------------------
 func _process(delta: float) -> void:
@@ -420,7 +447,8 @@ func ambience_weights() -> Dictionary:
 	var storm: float = smoothstep(0.3, 1.0, rain)
 	var height := smoothstep(25.0, 120.0, p.y)
 	gust = lerpf(gust, rng.randf(), 0.02)
-	var wind := clampf(0.3+0.5*height+0.6*storm+0.25*(gust-0.5), 0.0, 1.0)
+	var fury: float = g.mood.fury  # something is hunting you: the wind gets up
+	var wind := clampf(0.3+0.5*height+0.6*storm+0.6*fury+0.25*(gust-0.5), 0.0, 1.0)
 	var inside := clampf(indoor, 0.0, 1.0)
 	var out := 1.0-inside*0.85
 	# The insects and frogs fall silent when something that hunts is near: often the first warning you get.
@@ -434,7 +462,7 @@ func ambience_weights() -> Dictionary:
 		"cicadas": clampf(day*night*4.0, 0.0, 1.0)*(0.4+0.6*forest)*(1.0-storm)*calm,
 		"wind_leaves": forest*wind,
 		"wind_open": open*(0.5+0.5*wind),
-		"wind_strong": maxf(height, storm)*wind,
+		"wind_strong": maxf(maxf(height, storm), 0.8*fury)*wind,
 		"surf": coast*(1.0-storm),
 		"surf_big": coast*storm,
 		"rain_leaves": rain*maxf(forest, inside),
@@ -516,7 +544,7 @@ func update_spots(delta: float) -> void:
 
 func spot(path: String, at: Vector3, db: float) -> void:
 	var s := sound_set(path, 1.08, 3.0)
-	if s.streams_count == 0:
+	if s.streams_count == 0 or g.quiet:
 		return
 	var e := spots[next_spot]
 	next_spot = (next_spot+1) % spots.size()

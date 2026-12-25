@@ -27,7 +27,8 @@ The launchers look for Godot at `engine/Godot.exe`. That file is not on GitHub b
 | E | Use: pick up, climb, open, fit, reinforce, board |
 | Q / V | Climb higher in a tree / build a platform |
 | B, T | Place and rotate a lookout screen |
-| G | Throw a decoy |
+| G | Throw a decoy: an alarm clock that rings where it lands |
+| Tab (hold) | Where to go, what you carry, how your crew is doing, and every key |
 | **J** | Journal (Expedition) |
 | **Z** | Binoculars, hold (Expedition) |
 | **1** | Fire a flare (Expedition) |
@@ -124,6 +125,7 @@ The game saves automatically at each dawn, and when you rest at the cabin bunk. 
 | 4 | Stages 3–5: alert meter and lighthouse siege, Mire Stalker, Canopy Gliders, the Lowlight, falls and bandages, flares, storms, floods, landslides, fog, blood moons, tides, five optional sites, saving, lore across runs, the hidden ending. Third push |
 | 5 | Water update phase 0 ([WATER-PLAN.md](WATER-PLAN.md)): Forward+ renderer, six-minute Rescue removed, settings menu with quality presets, frame-rate measurement |
 | 6 | Water update phases 2 and 3: real sea waves, depth-based water colour, reflections, caustics, glowing plankton, a showcase lagoon and coral reef, rivers with currents, ripples, swimming and diving, floating objects, the raft, deep water as a refuge from land creatures |
+| 7 | Horror pass, 23–24 December 2026 ("Horror look" in [V8-ART-PLAN.md](V8-ART-PLAN.md)): grim light, dark misty nights, new models and movements for every creature, furnished places, an island that gets angry during a hunt, an empty screen with paper map and pages, sounds for what your hands do, the cave and lookout above ground, moths that warn you, and a worn survivor for your hands and your teammates |
 
 ---
 

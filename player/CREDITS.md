@@ -1,5 +1,9 @@
 # Player body: sources and licences
 
+**The survivor** (`player/survivor/`: your hands and your teammates' bodies, 24 December 2026) was sculpted, painted and animated for this game. It uses no outside assets.
+
+The rest of this page is about the earlier passenger, which the game doesn't use.
+
 `player/passenger/Passenger.scn` is built by `player/build_passenger.gd` from MakeHuman assets. Every asset used is **CC0 1.0**: no attribution is required, and it is credited here anyway. MakeHuman's program code is AGPL. None of that code is used: the build script reads the data files only.
 
 | Part | MakeHuman asset | Source |

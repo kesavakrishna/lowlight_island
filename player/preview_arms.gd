@@ -4,8 +4,7 @@ extends SceneTree
 # Writes first-person views of each pose and an outside view of the model.
 
 class Stub:
-	var wood := 0
-	var decoys := 0
+	var me := preload("res://net/survivor.gd").new()
 	var started := false
 
 func _initialize() -> void:
@@ -45,15 +44,19 @@ func run() -> void:
 	arms.visible = true
 	var poses := {
 		"Rest-forward": [arms.P(Vector3(0.16, -0.26, -0.42), Vector3(0, 0, -1), Vector3(0, -1, 0), 0.15, 0.2)],
-		"Grab": [arms.gesture_pose("grab", false, 0.4), arms.gesture_pose("grab", true, 0.4)],
-		"Throw-wind": [arms.gesture_pose("throw", false, 0.22), arms.gesture_pose("throw", true, 0.22)],
-		"Landing": [arms.gesture_pose("land", false, 0.15), arms.gesture_pose("land", true, 0.15)],
-		"Mantle": [arms.gesture_pose("mantle", false, 0.2), arms.gesture_pose("mantle", true, 0.2)],
 		"Climb-grip": [arms.P(Vector3(0.14, -0.05, -0.4), Vector3(-0.2, 1, 0.1), Vector3(0, 0, -1), 0.55, 0.6),
 			arms.P(Vector3(-0.12, -0.28, -0.42), Vector3(0.2, 1, 0.1), Vector3(0, 0, -1), 0.55, 0.6)],
 		"Fist": [arms.P(Vector3(0.16, -0.24, -0.4), Vector3(0, 0.2, -1), Vector3(-0.4, -1, 0), 1.0, 1.0)],
 		"Guard": [arms.P(Vector3(0.12, -0.1, -0.34), Vector3(0.05, 1.0, -0.25), Vector3(0, 0.1, -1), 0.3, 0.35)],
 	}
+	# One-off moves, each caught at its clearest moment (seconds in).
+	for move in [["grab", 0.6], ["take", 0.38], ["place", 0.45], ["throw", 0.36], ["shove", 0.18], ["push", 0.4],
+			["pry", 0.36], ["wrap", 0.62], ["snap", 0.24], ["raise", 0.8], ["land", 0.15], ["mantle", 0.2]]:
+		var pose := []
+		for left in [false, true]:
+			var at = arms.gesture_pose(move[0], left, move[1])
+			pose.append(at if at != null else (arms.mirrored(arms.HIDDEN) if left else arms.HIDDEN))
+		poses[move[0]] = pose
 	for view in poses:
 		var pose: Array = poses[view]
 		arms.hand[0] = pose[0]

@@ -1234,6 +1234,16 @@ func has(p: Vector3, flag: int) -> bool:
 func slope_at(p: Vector3) -> float:
 	return slope_cell(roundi((p.x-ORIGIN)/CELL), roundi((p.z-ORIGIN)/CELL))
 
+# A level floor `inner` metres round a place, running out into the ground as it was by `outer` (the cave near the crash).
+func level(at: Vector3, inner: float, outer: float) -> void:
+	var floor_height := height_at(at)
+	var c := Vector2i(roundi((at.x-ORIGIN)/CELL), roundi((at.z-ORIGIN)/CELL))
+	var reach := ceili(outer/CELL)+1
+	for z in range(c.y-reach, c.y+reach+1):
+		for x in range(c.x-reach, c.x+reach+1):
+			var away := cell_pos(x, z).distance_to(Vector2(at.x, at.z))
+			height[z*N+x] = lerpf(floor_height, height[z*N+x], smoothstep(inner, outer, away))
+
 # The crash site (the expedition's start, at the origin) is always dry, nearly flat ground: after all the
 # carving (valleys, rivers, deltas), a pad at least 2.5 m above the sea within 22 m, blending out by 60 m,
 # with no water on it.

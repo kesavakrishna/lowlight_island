@@ -1,8 +1,9 @@
 extends SceneTree
-# Co-op teammates' bodies (net/coop.gd update_avatar) and the player state they are drawn from (pack_state,
-# set_state): lying flat is drawn lying, like being down; a swimmer tips into the stroke with the head kept at
-# eye height, and treads water upright; a rider stands on a raft turned the way their raft faces; and the swim
-# and raft flags reach the other games, while a packet from an older build is refused.
+# Co-op teammates' bodies (player/teammate.gd) and the player state they are drawn from (net/coop.gd pack_state,
+# set_state): each thing a teammate does has its own movement, with their head where their own eyes are, their feet on
+# the ground and their hands clear of it; the head turns before the feet; their lamp follows their look; a rider stands
+# on a raft turned the way their raft faces; and the swim and raft flags reach the other games, while a packet from an
+# older build is refused.
 #   engine/Godot_console.exe --headless --fixed-fps 60 --path . --script world/checks/test-coop-avatar.gd
 
 var failures := 0
@@ -17,14 +18,12 @@ func check(ok: bool, what: String) -> void:
 		failures += 1
 		print("FAIL ", what)
 
-func settle(coop, s) -> void:
-	for i in range(120):
-		coop.update_avatar(s, 1.0/60.0)
+func settle(body, seconds := 2.0) -> void:
+	for i in range(roundi(seconds*60.0)):
+		body.step(1.0/60.0)
 
-# The figure's head in its own frame (feet at the origin, facing -Z).
-func head(a: Node3D) -> Vector3:
-	var body: Node3D = a.get_node("Body")
-	return body.transform*Vector3(0, 1.66, 0)
+func bone(body, name: String) -> Vector3:
+	return body.skeleton.global_transform*body.skeleton.get_bone_global_pose(body.skeleton.find_bone(name)).origin
 
 func run() -> void:
 	var story_script = load("res://story/expedition.gd")
@@ -40,47 +39,79 @@ func run() -> void:
 	s.name = "Mate"
 	s.position = game.player.position
 	s.avatar = coop.make_avatar(s)
-	var a: Node3D = s.avatar
-	var body: Node3D = a.get_node("Body")
-	var raft: Node3D = a.get_node("Raft")
-	settle(coop, s)
-	check(absf(body.rotation.x) < 0.01 and not raft.visible, "standing: upright, no raft")
-	s.prone = true
-	settle(coop, s)
-	check(absf(body.rotation.x+PI*0.5) < 0.01 and head(a).y < 0.6, "lying flat: drawn lying (head %.2f m up)" % head(a).y)
-	s.prone = false
-	s.swimming = true
-	s.speed = 2.0
-	settle(coop, s)
-	var h := head(a)
-	check(absf(body.rotation.x+1.2) < 0.01 and absf(h.y-1.42) < 0.03 and absf(h.z) < 0.03,
-		"swimming: tips into the stroke with the head at eye height (%.2f m up, %.2f m off)" % [h.y, h.z])
+	var body = s.avatar
+	body.position = s.position
+	# What they do, the movement it gives, and how high their eyes are then in their own game (island.gd eye_height).
+	for row in [["standing", {}, "idle", 1.65], ["walking", {"speed": 4.7}, "walk", 1.65], ["sprinting", {"speed": 6.9}, "run", 1.65], ["crouched", {"crouched": true}, "crouch", 0.82],
+			["sneaking", {"crouched": true, "speed": 2.2}, "creep", 0.82], ["lying flat", {"prone": true}, "prone", 0.42], ["crawling", {"prone": true, "speed": 1.1}, "crawl", 0.42],
+			["swimming", {"swimming": true, "speed": 2.0}, "swim", 1.42], ["treading water", {"swimming": true}, "tread", 1.42], ["carrying the battery", {"carrying": true, "speed": 3.0}, "carry", 1.65],
+			["caught", {"down": true}, "down", 0.35]]:
+		for flag in ["crouched", "prone", "swimming", "carrying", "down"]:
+			s.set(flag, row[1].get(flag, false))
+		s.speed = row[1].get("speed", 0.0)
+		settle(body, 1.0)
+		var high := 0.0
+		var lowest := INF
+		for i in range(60):
+			body.step(1.0/60.0)
+			high += (body.head().y + 0.09 - s.position.y)/60.0   # the eyes are 9 cm above the joint of the head
+			for foot in ["foot_R", "foot_L", "hand_R", "hand_L"]:
+				lowest = minf(lowest, bone(body, foot).y - s.position.y)
+		check(body.clip == row[2] and absf(high - row[3]) < 0.2, "%s: plays %s, eyes %.2f m up (%.2f in their own game)" % [row[0], body.clip, high, row[3]])
+		if not s.swimming:
+			check(lowest > -0.02, "%s: hands and feet stay above the ground (lowest %.2f m)" % [row[0], lowest])
+	s.down = false
+	s.speed = 4.7
+	var steps := 0
+	for i in range(120):
+		body.feet.stream = null
+		body.step(1.0/60.0)
+		steps += int(body.feet.stream != null)
+	check(steps >= 5 and steps <= 7, "you hear them walk: %d steps in two seconds" % steps)
 	s.speed = 0.0
-	settle(coop, s)
-	h = head(a)
-	check(absf(body.rotation.x) < 0.01 and absf(h.y-1.42) < 0.03, "treading water: upright, head at eye height (%.2f m)" % h.y)
-	s.swimming = false
+	settle(body)
+	s.doing = "shove"
+	settle(body, 0.2)
+	var before: Vector3 = body.global_transform.affine_inverse()*((bone(body, "hand_R") + bone(body, "hand_L"))*0.5)
+	check(before.z < -0.4 and before.y > 1.1, "a shove: you see both their hands come up and out (%.2f m ahead, %.2f m up)" % [-before.z, before.y])
+	s.doing = ""
+	settle(body)
+	check(body.doing == "", "and go back down")
+	s.light = true
+	s.pitch = 0.3
+	settle(body)
+	check(body.lamp.visible and absf(body.lamp.global_rotation.x - 0.3) < 0.01 and body.lamp.global_position.distance_to(body.lens.global_position) < 0.05, "their lamp shines from the chest strap along their look")
+	var feet: float = body.rotation.y
+	var nose: Vector3 = body.skeleton.get_bone_global_pose(body.skeleton.find_bone("head")).basis.z
+	s.yaw += 0.6
+	settle(body)
+	var turned: float = nose.angle_to(body.skeleton.get_bone_global_pose(body.skeleton.find_bone("head")).basis.z)
+	check(absf(angle_difference(feet, body.rotation.y)) < 0.01 and turned > 0.3, "a small turn moves the head, not the feet (head %.2f)" % turned)
+	s.yaw += 1.0
+	settle(body)
+	check(absf(angle_difference(feet, body.rotation.y)) > 0.5, "a big turn moves the feet too (%.2f)" % angle_difference(feet, body.rotation.y))
 	s.rafting = true
-	s.yaw = 0.3
 	s.raft_yaw = 1.0
-	settle(coop, s)
-	check(raft.visible and absf(angle_difference(raft.global_rotation.y, 1.0)) < 0.02 and absf(body.rotation.x) < 0.01,
-		"on the raft: standing on a raft that faces its own way (%.2f)" % raft.global_rotation.y)
+	settle(body)
+	check(body.clip == "ride" and body.raft.visible and absf(angle_difference(body.raft.global_rotation.y, 1.0)) < 0.02,
+		"on the raft: standing on a raft that faces its own way (%.2f)" % body.raft.global_rotation.y)
 	# The packet: the local player's swim and raft state reach a teammate's record.
 	game.water.swimming = true
 	game.floaters.rafting = true
 	game.floaters.raft = RigidBody3D.new()
 	game.floaters.raft.rotation.y = 0.7
+	game.arms.play("throw")
 	game.refresh_local()
 	check(game.me.swimming and game.me.rafting and is_equal_approx(game.me.raft_yaw, 0.7), "refresh_local reads swimming and the raft")
 	var data: Array = coop.pack_state()
 	var mate = load("res://net/survivor.gd").new()
 	mate.peer = 9
 	coop.by_peer[9] = mate
-	coop.set_state(9, data.slice(0, 11))
-	check(not mate.swimming and not mate.rafting, "a packet from an older build (11 fields) is refused")
+	coop.set_state(9, data.slice(0, 12))
+	check(not mate.swimming and not mate.rafting, "a packet from an older build (12 fields) is refused")
 	coop.set_state(9, data)
 	check(mate.swimming and mate.rafting and is_equal_approx(mate.raft_yaw, 0.7), "swimming, the raft and its heading reach the teammate")
+	check(mate.doing == "throw", "what your hands do reaches them too (%s)" % mate.doing)
 	game.floaters.raft.free()
 	game.floaters.raft = null
 	game.floaters.rafting = false

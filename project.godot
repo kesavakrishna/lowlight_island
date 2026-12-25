@@ -3,12 +3,17 @@ config_version=5
 [application]
 config/name="Lowlight Island"
 run/main_scene="res://island.tscn"
+config/icon="res://ui/icon.png"
 
 [display]
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/size/mode=3
 window/stretch/mode="canvas_items"
+
+[gui]
+
+theme/custom="res://ui/theme.tres"
 
 [rendering]
 renderer/rendering_method="forward_plus"

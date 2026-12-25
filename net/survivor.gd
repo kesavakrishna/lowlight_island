@@ -3,6 +3,9 @@ extends RefCounted
 # island.gd's own state every step (refresh_local); a teammate's arrives from their game over the network
 # (net/coop.gd). Creatures only ever read these records, so solo play and co-op share one rule set.
 
+# One faded jacket for each player: on their body as the others see it, and on their own sleeves.
+const JACKETS := [Color("855845"), Color("48606f"), Color("5d6a47"), Color("867146")]
+
 var peer := 1
 var name := "Survivor"
 var slot := 0
@@ -30,11 +33,15 @@ var leafy := false               # crouched in thick leaves up a tree
 var foliage := false             # crouched in a bush or tall grass on the ground
 var canopy := 0.0                # canopy_cover() where they stand
 var carrying := false
+var doing := ""                  # the one-off move their hands are making (player/arms.gd GESTURES)
 var invisible := false           # F9 test invisibility
 var down := false                # caught in co-op: waiting for a teammate to help them up
 var escaped := false
 var away := false                # connection dropped (co-op)
 var avatar: Node3D               # a teammate's body in this game (null for the local player)
+
+func jacket() -> Color:
+	return JACKETS[slot % JACKETS.size()]
 
 func active() -> bool:
 	return not down and not escaped and not away and not invisible
