@@ -152,9 +152,14 @@ func beach() -> void:
 # An outboard's motor head: the cowling, the shaft and the tiller.
 func motor_node(parent: Node3D, base: Vector3) -> void:
 	var paint := Color("2f3a33")
-	s.wood(parent, base+Vector3(0, 0.17, 0), Vector3(0.34, 0.36, 0.42), paint)
-	s.wood(parent, base+Vector3(0, -0.45, 0.02), Vector3(0.08, 0.6, 0.1), Color("3a3833"))
-	s.wood(parent, base+Vector3(0, 0.12, 0.42), Vector3(0.05, 0.05, 0.5), Color("3a3833"))
+	var steel := Color("3a3833")
+	var cowl := SphereMesh.new()   # the rounded cowl, longer than it is wide
+	cowl.radius = 0.2
+	cowl.height = 0.4
+	g.mesh(parent, cowl, base+Vector3(0, 0.19, 0), paint).scale = Vector3(0.85, 1.0, 1.15)
+	s.wood(parent, base+Vector3(0, 0.0, 0.0), Vector3(0.26, 0.06, 0.34), steel)   # the band under the cowl
+	s.wood(parent, base+Vector3(0, -0.45, 0.02), Vector3(0.08, 0.6, 0.1), steel)
+	s.wood(parent, base+Vector3(0, 0.12, 0.42), Vector3(0.05, 0.05, 0.5), steel)
 
 # Half-width, keel depth below the gunwale, and the sheer's rise, at t from the transom (0) to the bow (1).
 func section(t: float) -> Vector3:
