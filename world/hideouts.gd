@@ -12,6 +12,7 @@ const LADDER := Vector2(1.6, 2.95)   # where the ladder comes up, from the middl
 var g                         # island.gd
 var cave_pose: Transform3D
 var hinge := Node3D.new()     # the cave's door hangs from this
+var rock: MeshInstance3D      # the slab the cave is under
 var swing: Tween
 
 # ---- the cave -----------------------------------------------------------------------------------
@@ -34,7 +35,7 @@ func build_cave() -> void:
 	cave_pose.origin.y = g.ground_surface_height(cave_pose.origin)
 	g.cave = cave_pose.origin
 	var model := CAVE.instantiate()
-	var rock: MeshInstance3D = model.find_child("cave", true, false)
+	rock = model.find_child("cave", true, false)
 	rock.owner = null
 	rock.get_parent().remove_child(rock)
 	model.free()

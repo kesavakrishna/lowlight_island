@@ -68,7 +68,7 @@ func build_help() -> void:
 	var k := func(id: String) -> String: return Prefs.key_name(id)
 	heading("How to play")
 	para("You crashed on an island that hunts at night. The creatures go by sight, light and sound, and you can't fight them: you hide. Crouch (%s) in bushes, tall grass or thick leaves up a tree, keep your flashlight (%s) off when they're near, and don't run past them." % [k.call("crouch"), k.call("light")])
-	para("Watch the place itself. Lamps falter when something is close. When it hunts you, they go out one by one, the mist closes in and doors slam. When they burn again, it has lost you.")
+	para("Watch the place itself. Lamps falter when something is close. When it hunts you, they go out one by one, the mist closes in and doors slam. When they burn again, it has lost you. Crows fly up when anything comes near them, you included, and everything hears it: crouch to slip past. A flock that goes up somewhere else means something is there.")
 	para("Search the wreck, then the keeper's cabin. Find the Power Core, the Lens and the Fuel, fit them at the lighthouse and light the lamp. Hold the lighthouse through the night it draws, and board the ship at dawn. Days repeat; there's no deadline.")
 	para("The ones who hid here before you left things that help. A lantern (%s) steadies you, but it is seen from far away. Nothing sees through the smoke of a smoke pot (%s). Bitter herbs (%s) hide your smell. And below the weather station hangs a cable that you could ride, if you had its pulley." % [k.call("lantern"), k.call("smoke"), k.call("herbs")])
 	para("Hold %s to see where to go, what you carry and every key. %s opens the map, %s the pages you have found." % [k.call("status"), k.call("map"), k.call("journal")])

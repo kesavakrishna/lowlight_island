@@ -127,7 +127,7 @@ The game saves automatically at each dawn, and when you rest at the cabin bunk. 
 | 6 | Water update phases 2 and 3: real sea waves, depth-based water colour, reflections, caustics, glowing plankton, a showcase lagoon and coral reef, rivers with currents, ripples, swimming and diving, floating objects, the raft, deep water as a refuge from land creatures |
 | 7 | Horror pass, 23–24 December 2026 ("Horror look" in [V8-ART-PLAN.md](V8-ART-PLAN.md)): grim light, dark misty nights, new models and movements for every creature, furnished places, an island that gets angry during a hunt, an empty screen with paper map and pages, sounds for what your hands do, the cave and lookout above ground, moths that warn you, and a worn survivor for your hands and your teammates |
 | 8 | Christmas Eve, 24 December 2026: your own body and shadow (`player/own_body.gd`), music and scares ([SOUND.md](SOUND.md)), sound files a tenth of the size, and four items the story plan still owed: a lantern, smoke pots, bitter herbs and a cable to ride (rules in [STORY.md](STORY.md)). Also small things: the sky lights up behind the forest with the lighthouse's first flashes, the sinkhole has a shaft you can look into, Hollows walk round a trunk instead of through it, and a crew sees the same floating logs |
-| 9 | Christmas Day, 25 December 2026 ("Fifth pass" in [V8-ART-PLAN.md](V8-ART-PLAN.md)): the cabin, weather station, hut and flooded lab rebuilt board by board; a dark sea with dead coral, kelp, a wreck, a whale and the drowned; Hollows in the clothes they died in, and four different players |
+| 9 | Christmas Day, 25 December 2026 ("Fifth pass" in [V8-ART-PLAN.md](V8-ART-PLAN.md)): the cabin, weather station, hut and flooded lab rebuilt board by board; a dark sea with dead coral, kelp, a wreck, a whale and the drowned; Hollows in the clothes they died in, and four different players; crows that give you away and warn you, bats and crabs |
 
 ---
 
@@ -138,6 +138,7 @@ The game saves automatically at each dawn, and when you rest at the cabin bunk. 
 | Original game tests (creatures, smoke, open world, climbing, jungle, stealth, ecosystem…) | The island, climbing, creatures | Pass, except two checks that each failed once on a random island (below) |
 | `world/checks/test-expedition.gd` | Stages 1–2 on three islands: sites, walking into each place, every pickup, the underwater locker, ropes, lighting, the ship. Also the nest killing you, and drowning without the mask | 57 of 57 |
 | `world/checks/test-gear.gd` | The lantern, smoke pots, bitter herbs and the old cable | 28 of 28 |
+| `world/checks/test-wildlife.gd` | Crows, bats and crabs: where they are, what sends them up, and who hears it | 32 of 32 |
 | `world/checks/test-expedition-threats.gd` | Stages 3–5: alert, falls, flares, a whole night under siege at the lighthouse (survived), every new creature, lightning, flood, landslide, tides, optional sites, sinkhole, watchtower, save and resume, hidden ending | 32 of 32 |
 
 Run everything with `world/run_checks.ps1`. `world/capture_expedition.gd` saves screenshots of every site, each creature and the weather, for review.

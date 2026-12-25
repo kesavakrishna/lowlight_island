@@ -8,6 +8,7 @@ extends RefCounted
 # (world/life/), so it costs no script time per frame.
 
 const KIT := "res://props/life/life"
+const WILD := "res://props/wild/wild"   # the crows, bats and crabs of world/wildlife.gd
 
 var g
 var rng := RandomNumberGenerator.new()
@@ -89,7 +90,7 @@ func commit(groups: Dictionary, animal: String, reach: float) -> int:
 		total += items.size()
 	return total
 
-func crowd(animal: String, count: int, reach: float) -> MultiMeshInstance3D:
+func crowd(animal: String, count: int, reach: float, kit := KIT) -> MultiMeshInstance3D:
 	var batch := MultiMesh.new()
 	batch.transform_format = MultiMesh.TRANSFORM_3D
 	batch.use_colors = true
@@ -98,18 +99,18 @@ func crowd(animal: String, count: int, reach: float) -> MultiMeshInstance3D:
 	batch.instance_count = count
 	var view := MultiMeshInstance3D.new()
 	view.multimesh = batch
-	view.material_override = coat(animal)
+	view.material_override = coat(animal, kit)
 	view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	view.visibility_range_end = reach
 	return view
 
-func coat(animal: String) -> ShaderMaterial:
+func coat(animal: String, kit := KIT) -> ShaderMaterial:
 	if not coats.has(animal):
 		var material := ShaderMaterial.new()
 		material.shader = load("res://world/life/%s.gdshader" % animal)
-		material.set_shader_parameter("paint", load(KIT+"_color.jpg"))
-		material.set_shader_parameter("relief", load(KIT+"_normal.jpg"))
-		material.set_shader_parameter("orm", load(KIT+"_orm.jpg"))
+		material.set_shader_parameter("paint", load(kit+"_color.jpg"))
+		material.set_shader_parameter("relief", load(kit+"_normal.jpg"))
+		material.set_shader_parameter("orm", load(kit+"_orm.jpg"))
 		coats[animal] = material
 	return coats[animal]
 

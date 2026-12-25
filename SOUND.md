@@ -28,6 +28,7 @@ The owner's decisions (5 December 2026):
 | Doors and lamps | `world/doors.gd`, `world/lamps.gd` | doors left ajar creak, and slam during a hunt; a lamp that dies near you goes out with a soft puff |
 | Your friends' steps | `sound.step_of()` | in co-op every teammate is heard walking, from where they are and on whatever they walk on. You can't tell them from anything else out there |
 | Your hands | `sound.act()`, `audio/actions/` | taking, planks, hammering, prying, shoving, bandaging, a glow stick, a flare, the great lamp, and the alarm clock you throw. Hammering carries 14 m, a shove 6, planks and prying 4–5: creatures hear it. Teammates hear planks and hammering from where you are (`sound.spot()`) |
+| Crows, bats, crabs | `world/wildlife.gd`, `audio/life/` | a flock going up, a caw now and then by day, bats pouring out, the tick of crabs by the water. Made by `make_animals.py`, without a recording of any of them |
 | Your heart | `sound.fear` | beats faster the closer something is to noticing you. It replaced the number on the screen |
 | Noise | `sound.noise` (metres, decays) | walking about 5 m (more on gravel, leaves, wood, water), crouching 1.5–2.5 m, sprinting 14+, bushes 7–16, landing 6–14, splashes 8–18. The crash-site Hollow (`update_creature`) and patrolling Hollows (`population.update_hollow`) come to look when you're inside it |
 | Files | `audio/` | OGG, 25 MB (they were 200 MB of WAV until 24 December 2026). A folder of numbered takes is a set (random order without repeats, slight pitch and level changes) |
@@ -67,7 +68,7 @@ Kesav asked for low music and sudden sounds. There is hardly any music, because 
   * `cut` takes one piece.
   * Everything is high-passed at 40 Hz and levelled.
 * `make_voices.py`: makes the creatures' voices from the recordings already in the game (Python, needs numpy and scipy). Change a recipe there and run it again; nothing in it keeps a beat, so nothing sounds like a machine.
-* `make_actions.py`: makes `audio/actions/` in the same way, and `make_music.py` the music and scares.
+* `make_actions.py`: makes `audio/actions/` in the same way, `make_animals.py` the crows, bats and crabs, and `make_music.py` the music and scares.
 * `compress.py`: turns new WAVs into OGG and removes the WAVs. Run it after `process.mjs`, then open the project once.
 * To audition: `Sound-Board.cmd` (`audio/sound_board.gd`).
 * Check: `world/checks/test-sound.gd` (16 checks).

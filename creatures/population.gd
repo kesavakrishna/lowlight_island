@@ -241,6 +241,10 @@ func set_glow(darkness: float) -> void:
 				mat.set_shader_parameter("glow", darkness)
 				break
 
+# Is it up and about? It goes by what you see, because that is all a joining player's game is told (net/coop.gd).
+func up(c: Creature) -> bool:
+	return c.body.visible and c.clip not in ["sleep", "dormant"]
+
 func night_out(c: Creature) -> bool:
 	return game.night_active() and (c.night == 1 or game.second_night())
 

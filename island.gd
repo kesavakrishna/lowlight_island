@@ -254,6 +254,7 @@ var eye_height := 1.65        # sound pass: footsteps, ambience, water, weather,
 var daylight := 1.0                  # 0 at night, 1 by day (update_light); the ambience follows it
 var wardrobe := preload("res://creatures/wardrobe.gd").new()  # what the Hollows wear
 var critters := preload("res://world/critters.gd").new()  # World v7: moths, fish and frogs (ambient)
+var wildlife := preload("res://world/wildlife.gd").new()  # crows, bats and crabs: they startle you, and they warn you
 var spawn_rules := preload("res://world/spawn_rules.gd").new()  # World v7: per-model spawn rules
 var reef := preload("res://world/reef.gd").new()          # everything on the seabed: dead coral, kelp, wrecks
 var indoor := 0.0                    # 0 outside, 1 deep in the mine (eased): dims the ambient light
@@ -1234,6 +1235,8 @@ func build_world() -> void:
 	await stage("build_creature")
 	if story != null:
 		story.build()
+		wildlife.setup(self)
+		wildlife.build()
 	flush_tree_casters()
 	build_far_forest()
 	await stage("build_far_forest")
@@ -5287,6 +5290,8 @@ func step_world(delta: float) -> void:
 	mood.step(delta)
 	smoke.step(delta)
 	doors.step(delta)
+	if story != null:
+		wildlife.step(delta)
 	arms.step(delta, move)
 	camera.position = Vector3(arms.head_offset.x + lean*0.42, eye_height+arms.head_offset.y, 0.0)  # peeking leans the head out
 	camera.rotation.z = arms.roll - lean*0.12

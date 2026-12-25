@@ -104,7 +104,7 @@ func danger_at(spot: Vector3, reach := WARNS_AT) -> float:
 	if g.creature.visible:
 		danger = 1.0 - g.creature.global_position.distance_to(spot) / reach
 	for c in g.population.list:
-		if c.body.visible and c.kind != "Veilcap" and c.state not in ["rest", "sleep"]:
+		if c.kind != "Veilcap" and g.population.up(c):
 			danger = maxf(danger, 1.0 - c.body.global_position.distance_to(spot) / reach)
 	if g.story != null:
 		danger = maxf(danger, 0.35*g.story.threats.alert)  # the whole island is restless
