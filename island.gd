@@ -5490,7 +5490,9 @@ func unstick(delta: float, move: Vector3) -> bool:
 	var blocked_sides := 0
 	for k in range(8):
 		var dir := Vector3(cos(k*TAU/8.0), 0, sin(k*TAU/8.0))
-		if player.test_move(player.global_transform, dir*0.3+Vector3.UP*0.32):  # lifting, so a slope alone never counts
+		# A wall stops you both lifted (so a slope alone never counts) and level (so a low ceiling, such as the slanting
+		# leg of an arch root you have walked under, doesn't either: you can still walk back out).
+		if player.test_move(player.global_transform, dir*0.3+Vector3.UP*0.32) and player.test_move(player.global_transform, dir*0.3):
 			blocked_sides += 1
 	if blocked_sides < 6:
 		return false
