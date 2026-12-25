@@ -58,8 +58,9 @@ func check() -> void:
 	for seed_value in [1057, 92745, 80313]:
 		var game = await make(seed_value)
 		var s = game.story
-		report(s != null and s.pickups.size() == (27 if s.zipline.exists() else 26), "seed %d expedition built, %d pickups, %d rope climbs" % [seed_value, s.pickups.size(), s.ropes.size()])
+		report(s != null and s.pickups.size() == (27 if s.zipline.exists() else 26)+(4 if s.skiff.exists() else 0), "seed %d expedition built, %d pickups (4 of them the skiff's), %d rope climbs" % [seed_value, s.pickups.size(), s.ropes.size()])
 		report(s.ropes.size() >= 1, "seed %d at least one rope climb" % seed_value)
+		report(s.skiff.exists() and s.skiff.at.distance_to(s.lighthouse) > 150.0, "seed %d has the keeper's skiff on a far beach" % seed_value)
 		var sites := {"cabin": s.cabin, "lighthouse": s.lighthouse, "station": s.station, "camp": s.camp, "hut": s.hut}
 		var bad: Array = []
 		for name_key in sites:

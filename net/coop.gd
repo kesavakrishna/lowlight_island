@@ -355,7 +355,7 @@ func story_snapshot() -> Array:
 	var giant: Array = []
 	if not st.threats.lowlight.is_empty():
 		giant = [st.threats.lowlight.body.position, st.threats.lowlight.body.rotation.y, clip_id(st.threats.lowlight.anim.current_animation)]
-	return [st.threats.alert, st.door_hp, st.stir, nest, water, wings, giant]
+	return [st.threats.alert, st.door_hp, st.stir, nest, water, wings, giant, st.skiff.clock]
 
 func apply_story_snapshot(data: Array) -> void:
 	var st = g.story
@@ -368,6 +368,8 @@ func apply_story_snapshot(data: Array) -> void:
 	door_seen = hp
 	st.door_hp = hp
 	st.stir = data[2]
+	if data.size() > 7 and float(data[7]) >= 0.0 and st.skiff.clock >= 0.0 and not st.skiff.gone:
+		st.skiff.clock = float(data[7])   # keep the motor's time in step with the host's
 	var nest: Array = data[3]
 	for i in mini(nest.size(), st.sleepers.size()):
 		var sl = st.sleepers[i]
@@ -511,6 +513,20 @@ func handle_request(peer: int, kind: String, args: Array) -> void:
 			world_event("decoy", args)
 			if g.lure(args[1]) > 0:
 				tell(s, "Something out there didn't fall for it this time.", 3.0)
+		"skiff_fit":
+			if g.story != null:
+				var parts: Array = args[0].filter(func(part) -> bool: return part in g.story.skiff.PARTS and not g.story.skiff.fitted.has(part))
+				if not parts.is_empty():
+					world_event("skiff_fit", [parts, peer])
+		"skiff_start":
+			var boat = g.story.skiff if g.story != null else null
+			if boat != null and boat.fitted.size() == boat.PARTS.size() and boat.clock < 0.0 and not boat.gone and g.night_active():
+				world_event("skiff_start", [])
+		"skiff_board":
+			if g.story != null and g.story.skiff.afloat() and not s.escaped and not s.down:
+				world_event("escaped", [peer, "skiff"])
+				check_end()
+
 		"revive":
 			var t = by_peer.get(int(args[0]))
 			if t != null and t.down and not s.down and s.position.distance_to(t.position) < 3.5:
@@ -628,11 +644,12 @@ func apply_event(kind: String, args: Array) -> void:
 			if s == null:
 				return
 			s.escaped = true
+			s.boat = str(args[1]) if args.size() > 1 else "ship"
 			if s.local:
 				g.carrying = false
-				g.show_message("You're aboard the ship.\nWaiting for the others...", 0.0)
+				g.show_message("You're aboard the %s.\nWaiting for the others..." % s.boat, 0.0)
 			else:
-				g.show_message("%s is aboard the ship." % s.name, 4.0)
+				g.show_message("%s is aboard the %s." % [s.name, s.boat], 4.0)
 		"left":
 			var s = by_peer.get(int(args[0]))
 			if s != null:
@@ -675,6 +692,13 @@ func apply_event(kind: String, args: Array) -> void:
 			g.doors.slam(int(args[0]))
 		"decoy":
 			g.fly_decoy(args[0], args[1])
+		"skiff_fit":
+			g.story.skiff.fit(args[0], int(args[1]))
+		"skiff_start":
+			g.story.skiff.start()
+		"skiff_gone":
+			g.story.skiff.leave()
+
 		"rope":
 			if not is_host:
 				g.story.collapse_rope(int(args[0]))
@@ -733,6 +757,7 @@ func log_moment(kind: String, args: Array) -> void:
 			g.moment("%s took %s" % [who.call(1), pick.id])
 		"install": g.moment("%s fitted %s" % [who.call(1), ", ".join(PackedStringArray(args[0]))])
 		"light": g.moment("The lighthouse lamp was lit")
+		"skiff_start": g.moment("The skiff's motor was started")
 		"ship": g.moment("The ship arrived")
 		"day": g.moment("Day %d began" % int(args[0]))
 		"lh_door":
@@ -842,18 +867,27 @@ func check_end() -> void:
 	for s in g.survivors:
 		if s.escaped:
 			aboard += 1
-	var boat := "the ship"
+	var by_ship := false
+	var by_skiff := false
+	for s in g.survivors:
+		if s.escaped:
+			by_skiff = by_skiff or s.boat == "skiff"
+			by_ship = by_ship or s.boat != "skiff"
+	var boat := "the skiff" if by_skiff and not by_ship else ("a boat" if by_skiff else "the ship")
+	var ending := ""
+	if g.story != null:   # the ship's ending if anyone took it: it is the true one
+		ending = "\n" + (g.story.skiff.ending_text() if by_skiff and not by_ship else g.story.ending_text())
 	if aboard == 0:
-		end_run(false, "Nobody made it to %s." % boat)
+		end_run(false, "Nobody made it to the ship.")
 	elif aboard == g.survivors.size():
-		end_run(true, ("The whole crew reached %s." % boat) + ("\n" + g.story.ending_text() if g.story != null else ""))
+		end_run(true, ("The whole crew reached %s." % boat) + ending)
 	else:
-		end_run(true, "%d of %d reached %s." % [aboard, g.survivors.size(), boat] + ("\n" + g.story.ending_text() if g.story != null else ""))
+		end_run(true, "%d of %d reached %s." % [aboard, g.survivors.size(), boat] + ending)
 
 func end_run(won: bool, reason: String) -> void:
 	var lines: Array = []
 	for s in g.survivors:
-		var fate := ("aboard the ship" if g.story != null else "aboard the boat") if s.escaped else ("down" if s.down else ("lost connection" if s.away else "left behind"))
+		var fate: String = ("aboard the " + (s.boat if s.boat != "" else "ship") if g.story != null else "aboard the boat") if s.escaped else ("down" if s.down else ("lost connection" if s.away else "left behind"))
 		lines.append("%s: %s" % [s.name, fate])
 	world_event("end", [won, reason, "\n".join(lines)])
 

@@ -3,6 +3,8 @@
 The sounds in this folder are made from Freesound recordings. Almost all are **CC0 1.0** (public domain), which needs no credit;
 this list records where each one came from and when it was downloaded.
 
+The skiff's motor (`amb/motor.wav`) is not a recording: `tools/make_motor.py` synthesises it.
+
 **Credit required:** recordings under **CC BY** must stay credited, here and in the game (the credit line on the main menu).
 
 | Freesound id | Recording | Author | Licence | Downloaded |
