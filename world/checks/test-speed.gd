@@ -1,6 +1,6 @@
 extends SceneTree
-# Speed pass: the faster lookups give exactly the answers of the full scans they replaced, and the generator,
-# whose loops run on worker threads, builds the same ground every time.
+# Speed pass: the faster lookups give exactly the answers of the full scans they replaced, the generator, whose
+# loops run on worker threads, builds the same ground every time, and the merged distant plants are the same plants.
 #   engine/Godot_console.exe --headless --fixed-fps 60 --path . --script world/checks/test-speed.gd
 var g
 var failures := 0
@@ -108,6 +108,40 @@ func run() -> void:
 		if old and not g.trails.on(p):
 			under_floors += 1
 	check(bare_same == 20000 and under_floors > 0, "bare ground is the same as the full scan's: %d/20000 (%d under floors)" % [bare_same, under_floors])
+	# Drawing: the distant plant models are batched over 3 x 3 cells. Per species they must be the near plants that swap
+	# to them: as many, at the same places (the sum of their positions) and with the same tints. A headless run's
+	# renderer keeps no plant positions or tints, so there only the counts are compared (run it in a window for all).
+	var windowed := DisplayServer.get_name() != "headless"
+	var species_of := {}
+	for k in g.flora:
+		if g.flora[k] is Mesh:
+			species_of[g.flora[k]] = String(k).trim_suffix(" distant")
+	var tally := func(nodes: Array) -> Dictionary:
+		var t := {}
+		for n in nodes:
+			var s: String = species_of[n.multimesh.mesh]
+			if not t.has(s):
+				t[s] = [0, Vector3.ZERO, Color(0, 0, 0, 0)]
+			for i in n.multimesh.instance_count:
+				t[s][0] += 1
+				t[s][1] += (n.transform*n.multimesh.get_instance_transform(i)).origin
+				t[s][2] += n.multimesh.get_instance_color(i)
+		return t
+	var near_t: Dictionary = tally.call(g.plant_chunks.filter(func(c: Node) -> bool: return c.has_meta("swap")))
+	var far_nodes: Array = g.get_children().filter(func(c: Node) -> bool: return c is MultiMeshInstance3D and is_equal_approx(g.nature.fade_of(c).z, 19.99))
+	var far_t: Dictionary = tally.call(far_nodes)
+	var same_species := 0
+	var near_count := 0
+	for sp in near_t:
+		var n: Array = near_t[sp]
+		var f: Array = far_t.get(sp, [0, Vector3.INF, Color()])
+		near_count += n[0]
+		var tint_gap := Vector4(f[2].r-n[2].r, f[2].g-n[2].g, f[2].b-n[2].b, f[2].a-n[2].a).length()
+		if f[0] == n[0] and (not windowed or f[1].distance_to(n[1]) < 0.001*n[0] and tint_gap < 0.001*n[0]):
+			same_species += 1
+	check(same_species == near_t.size() and near_t.size() == far_t.size() and near_count > 0,
+		"the distant plant models are the near plants that swap to them: %d/%d species, %d plants in %d batches (were %d)%s" % [same_species, near_t.size(), near_count, far_nodes.size(),
+		g.plant_chunks.filter(func(c: Node) -> bool: return c.has_meta("swap")).size(), "" if windowed else " (counts only: headless)"])
 	# Load time: a race between the generator's threads would make two builds of one seed differ.
 	var a = load("res://world/generator/worldgen.gd").new()
 	var b = load("res://world/generator/worldgen.gd").new()

@@ -3359,6 +3359,7 @@ func batch_jungle_plants(plants: Dictionary) -> void:
 		"Ledge Bromeliad":42.0,"Branch Rosette":42.0,"Cup Bromeliad":42.0,"Hanging Moss Strands":48.0,"Liana Loop":48.0,  # v9: branch overgrowth (thousands) drawn nearer
 		"Round Boulder A":150.0,"Round Boulder B":110.0,"Round Boulder C":170.0,"Flat Slab":110.0,"Pebble Scatter":34.0,"Cobble Cluster":45.0,
 		"Meadow Tuft":44.0,"Tall Tuft":48.0,"Lush Grass Patch":42.0,"Leaf Mound":44.0}  # Verdant: stones carry far, grass tufts (many) drawn nearer
+	var far_groups := {}  # [species, 3 x 3 cells] -> [poses, tints, height of the first cell, tall?, the cell's half diagonal]
 	for key in plants:
 		var poses: Array = plants[key]
 		var cell := plant_cell(key[0])
@@ -3391,27 +3392,39 @@ func batch_jungle_plants(plants: Dictionary) -> void:
 		if key[0] in ["Creeper Mat","Lantern Orchid","Curtain Vine","Pebble Scatter","Cobble Cluster","Meadow Tuft","Lush Grass Patch","Leaf Mound"]:
 			chunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if flora.has(key[0]+" distant"):
-			var far:=MultiMeshInstance3D.new()
-			var reduced:=MultiMesh.new()
-			reduced.transform_format=MultiMesh.TRANSFORM_3D
-			reduced.use_colors=true  # the same tint per plant as the near model, so the cross-fade doesn't shift colour
-			reduced.mesh=flora[key[0]+" distant"]
-			reduced.instance_count=poses.size()
+			# Speed: the distant models (they cast no shadow) are batched over 3 x 3 cells, a third of the draw calls.
+			# Each plant still fades in and out at its own distance (world/nature.gd), so what is drawn is the same.
+			var group_key := [key[0], Vector2i(floori(key[1].x/3.0), floori(key[1].y/3.0))]
+			if not far_groups.has(group_key):
+				far_groups[group_key] = [[], [], center.y, batch.mesh.get_aabb().size.y > 4, half_diagonal]
 			for i in poses.size():
-				var t:Transform3D=poses[i]
-				t.origin-=center
-				reduced.set_instance_transform(i,t)
-				reduced.set_instance_color(i,batch.get_instance_color(i))
-			far.multimesh=reduced
-			far.position=center
+				far_groups[group_key][0].append(poses[i])
+				far_groups[group_key][1].append(batch.get_instance_color(i))  # the near model's tint: no colour shift at the swap
 			# v9 pop-in fix: the near models hand over 26 m out, cross-faded; cohesion pass: per plant, dithered.
 			chunk.set_meta("swap", true)
 			nature.fade(chunk, 20.0, 26.0)
-			var far_end: float = (FILLER_BEGIN+12.0 if batch.mesh.get_aabb().size.y>4 else 72.0)+half_diagonal*0.5
-			nature.fade(far, far_end-10.0, far_end, 19.99, 20.0)
-			far.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			add_child(far)
 		add_child(chunk)
+	for group_key in far_groups:
+		var group: Array = far_groups[group_key]
+		var cell := plant_cell(group_key[0])*3.0
+		var center := Vector3((group_key[1].x+0.5)*cell, group[2], (group_key[1].y+0.5)*cell)
+		var reduced := MultiMesh.new()
+		reduced.transform_format = MultiMesh.TRANSFORM_3D
+		reduced.use_colors = true
+		reduced.mesh = flora[group_key[0]+" distant"]
+		reduced.instance_count = group[0].size()
+		for i in group[0].size():
+			var t: Transform3D = group[0][i]
+			t.origin -= center
+			reduced.set_instance_transform(i, t)
+			reduced.set_instance_color(i, group[1][i])
+		var far := MultiMeshInstance3D.new()
+		far.multimesh = reduced
+		far.position = center
+		var far_end: float = (FILLER_BEGIN+12.0 if group[3] else 72.0)+group[4]*0.5  # (the plant's cell, as before)
+		nature.fade(far, far_end-10.0, far_end, 19.99, 20.0)
+		far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(far)
 
 func on_cliff_approach(pos: Vector3) -> bool:
 	for ridge in ridges:

@@ -31,6 +31,13 @@ The owner's decisions after the island tour (1 December 2026). Tour pictures: `w
   * The renderer takes in the build's 70,000 meshes and plant batches as frames are drawn: about 5 s in all. Fewer, bigger batches (the drawing work) would cut this.
   * The forest, the cliff skins and the other placement draw from the island's shared `rng` in order, so they can't be threaded without changing the island.
 
+**Drawing (24 December 2026; same laptop, release build, Medium, 1920×1080, with another game running).**
+
+* The distant plant models (they cast no shadow) are batched over 3×3 cells: 2,593 batches instead of 6,327. Each plant still fades in and out at its own distance, so the pictures are the same: 7 views taken at a fixed frame differ in at most 0.04% of their pixels, by rounding. The main pass has 46–69 fewer draw calls (Crash 780 → 734, Summit 1,500 → 1,431), and the card's time is unchanged. `test-speed.gd` checks that they are the same plants. (Merging the batches that cast shadows was dropped in the speed pass: see above.)
+* The weather station's mast light redrew its shadow every frame, because the station's ajar doors moved every frame. In Godot, anything a light shines on that moves redraws that light's shadow, even when the light's caster mask leaves it out. Doors now move in half-degree steps (8 mm at the edge), so the mast light redraws on 1 frame in 5: 1.0 → 0.3 ms at the summit.
+* Not done: small plants (under 2 m) without sun shadows would save 0.4–1.4 ms per view, but the ground in the open looks flatter. The owner kept the shadows (24 December, from before/after pictures). Keeping small plants out of the torch's shadow saves nothing measurable: the torch's 3 ms at the crash site at night comes from the big plants and trees.
+* Still the dearest views: Summit about 14.5 ms, Crash 11.6, Jungle 11.1, Crash at night 11.7 (with the torch, 12.9).
+
 **Current state (4 December 2026, late).** Read this block first; the older notes below it describe how the work has been done.
 
 * **Nothing since `bd6b185` is committed.** That covers about 130 files across the cohesion, pop-in/water/vines/swamp, one-art-direction and Verdant passes (sections below). The owner said: don't commit or push until they say so. When they do: commit on branch `world-v7` as `git -c user.name=tanoojyt -c user.email=<owner's email> commit`, without changing the global git config. Never commit `engine/` or `world/review/`.

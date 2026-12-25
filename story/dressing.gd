@@ -9,7 +9,7 @@ var out := Vector3.BACK     # ...the way out through its door,
 var right := Vector3.RIGHT  # ...and what is on your right as you look out
 
 var clock := 0.0
-var hinges: Array = []      # [a door on its hinge, the angle it hangs at, its own rhythm, how it moved last]
+var hinges: Array = []      # [a door on its hinge, the angle it hangs at, its own rhythm, where it last creaked, where it was last moved to]
 var watchers: Array = []    # [the coat or the doll, the way it faced at first, how far it can turn]
 var great_door: MeshInstance3D       # the lighthouse's: it swings when you shut it and jumps when something hits it
 var splinters: MeshInstance3D
@@ -30,7 +30,11 @@ func _process(delta: float) -> void:
 	# Doors that never quite stay still. Now and then one creaks.
 	for h in hinges:
 		var angle: float = h[1]+deg_to_rad(16.0*sin(clock*0.23+h[2])*sin(clock*0.61+h[2]*2.0))
-		h[0].rotation.y = angle
+		# Speed: a door moves in half-degree steps (8 mm at its edge), because every move redraws the shadow of
+		# each lamp near it: moving every frame kept the station's mast light redrawing (1 ms a frame).
+		if absf(angle-h[4]) > deg_to_rad(0.5):
+			h[4] = angle
+			h[0].rotation.y = angle
 		if absf(angle-h[3]) > deg_to_rad(7.0):
 			h[3] = angle
 			if g.started and h[0].global_position.distance_to(g.player.position) < 14.0:
@@ -68,7 +72,7 @@ func ajar(x: float, z: float, wide: float, open: float) -> void:
 	hinge.position = spot(x, 0.02, z)
 	var leaf: MeshInstance3D = g.props.put("door", hinge, Vector3(wide*0.5, 0, 0))
 	leaf.scale.x = wide/0.9
-	hinges.append([hinge, s.yaw_of(-out)+deg_to_rad(open), hinges.size()*2.1, 0.0])
+	hinges.append([hinge, s.yaw_of(-out)+deg_to_rad(open), hinges.size()*2.1, 0.0, INF])
 
 # Something with a face. It can turn `most` degrees from the way it was put.
 func watches(thing: Node3D, most: float) -> void:
