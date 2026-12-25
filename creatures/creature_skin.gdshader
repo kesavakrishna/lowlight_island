@@ -9,6 +9,7 @@ uniform float glow = 0.0;        // 0 by day, 1 at night (population.gd)
 uniform float glow_floor = 0.0;  // glowing parts keep this much light by day
 uniform float glow_energy = 2.5;
 instance uniform float scars = 0.0;  // burns and claw marks from fights with the players, 0 to 3
+instance uniform vec4 tint : source_color = vec4(1.0);  // so that two of a kind differ (wardrobe.gd)
 
 varying vec2 rest;  // where this point is on the resting body, in metres: the model keeps it in its second UV
 
@@ -31,7 +32,7 @@ float scar_lines(vec2 p) {
 
 void fragment() {
 	vec3 orm = texture(orm_map, UV).rgb;
-	vec3 color = texture(color_map, UV).rgb;
+	vec3 color = texture(color_map, UV).rgb * tint.rgb;
 	float mark = scars > 0.0 ? scar_lines(rest) : 0.0;
 	ALBEDO = mix(color, vec3(0.42, 0.2, 0.15), mark * 0.85);
 	NORMAL_MAP = texture(normal_map, UV).rgb;

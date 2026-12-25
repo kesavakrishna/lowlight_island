@@ -825,6 +825,7 @@ func build_mine() -> void:
 		body.position = at
 		var heading := rng.randf()*TAU
 		body.rotation.y = heading
+		g.wardrobe.dress(body, "miner")
 		g.props.put("nest_a" if c.x == 0 else "nest_b", g, at, Vector3(0, 140.0*c.y, 0))
 		var anim := AnimationPlayer.new()
 		body.add_child(anim)

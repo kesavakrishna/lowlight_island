@@ -11,6 +11,7 @@ const SHADE := 128    # ...and the one that only throws a shadow
 const EYES := 0.2     # metres from the neck forward to the camera
 
 var shade: MeshInstance3D
+var gear: MeshInstance3D    # your hat or helmet, in the shadow only
 var knees := SpotLight3D.new()
 var before := Vector3.ZERO
 var shift := Vector3.ZERO   # from the middle of the player to where the model stands, so that its neck is behind the camera
@@ -60,8 +61,15 @@ func fill_belly() -> void:
 	skeleton.add_child(hips)
 	hips.add_child(disc)
 
+# In co-op, once it is known which of the players you are.
 func wear(jacket: Color) -> void:
 	skin.set_shader_parameter("jacket", jacket)
+	if gear != null:
+		gear.queue_free()
+	gear = outfit(s.slot)
+	if gear != null:
+		gear.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		gear.layers = shade.layers
 
 # From island.step_world, after the camera has moved.
 func step(delta: float) -> void:

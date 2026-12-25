@@ -12,6 +12,7 @@ const GAITS := ["walk", "run", "creep", "carry"]   # a foot comes down a quarter
 const ON_FEET := ["idle", "walk", "run", "crouch", "creep", "hold", "carry"]
 const LYING := ["prone", "crawl", "down"]
 const LENS := Vector3(0.094, 0.091, -0.13)  # the lamp on the chest strap, from the chest bone
+const OUTFITS := ["", "drifter", "caver", "courier"]  # by player: the first has only what everyone has
 
 var g   # island.gd
 var s   # their record (net/survivor.gd)
@@ -61,6 +62,28 @@ func dress(jacket: Color) -> void:
 	lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	lens.hide()
 	strap.add_child(lens)
+
+# What is theirs alone, so that you know your friends by their shape in the dark: a hat and a cape, a helmet and rope,
+# a scarf and a radio. Null for the first player.
+func outfit(slot: int) -> MeshInstance3D:
+	var who: String = OUTFITS[slot%OUTFITS.size()]
+	if who == "":
+		return null
+	var rack: Node = preload("res://player/survivor/Outfits.glb").instantiate()
+	var gear: MeshInstance3D = rack.find_child(who, true, false)
+	gear.owner = null
+	gear.get_parent().remove_child(gear)
+	rack.free()
+	var paint := ORMMaterial3D.new()
+	paint.albedo_texture = preload("res://player/survivor/outfits_color.jpg")
+	paint.orm_texture = preload("res://player/survivor/outfits_orm.jpg")
+	paint.normal_enabled = true
+	paint.normal_texture = preload("res://player/survivor/outfits_normal.jpg")
+	skeleton.add_child(gear)
+	gear.skeleton = NodePath("..")
+	gear.material_override = paint
+	gear.extra_cull_margin = 1.0
+	return gear
 
 static func coat(shader: Shader, jacket: Color) -> ShaderMaterial:
 	var material := ShaderMaterial.new()

@@ -144,6 +144,8 @@ func add(kind: String, at: Vector3, night: int) -> Creature:
 	c.body.add_child(c.anim)
 	c.anim.add_animation_library("", LIBRARIES[kind])
 	game.voices.give(kind, c.body, c.anim)
+	if kind == "Hollow":
+		game.wardrobe.dress_from(c.body, at)
 	c.body.hide()
 	list.append(c)
 	c.personality = PERSONALITIES[absi(hash(Vector2i(list.size(), int(game.world_seed) % 100000))) % PERSONALITIES.size()]

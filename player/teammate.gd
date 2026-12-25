@@ -21,7 +21,9 @@ func setup(game, record) -> void:
 	g.add_child(self)
 	facing = s.yaw
 	dress(s.jacket())
-	body.layers |= g.props.LAMP_BLOCKER  # a lantern throws their shadow on the wall
+	for part in [body, outfit(s.slot)]:
+		if part != null:
+			part.layers |= g.props.LAMP_BLOCKER  # a lantern throws their shadow on the wall
 	raft = g.props.put("raft", self, Vector3(0, -0.26, 0))
 	raft.hide()
 	load_ = g.props.put("power_core", self, Vector3(0, 0.84, -0.36))

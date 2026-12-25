@@ -199,6 +199,7 @@ func drown(p: Vector3) -> void:
 	g.add_child(body)
 	body.position = Vector3(p.x, g.ground_surface_height(p)+0.1, p.z)
 	body.rotation.y = rng.randf()*TAU
+	g.wardrobe.dress(body, ["passenger", "fisherman"][rng.randi()%2])
 	var moves := AnimationPlayer.new()
 	body.add_child(moves)
 	moves.add_animation_library("", preload("res://creatures/Hollow_anims.res"))

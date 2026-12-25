@@ -252,6 +252,7 @@ var arms := preload("res://player/arms.gd").new()   # first-person arms and head
 var own_body := preload("res://player/own_body.gd").new()   # the rest of you, when you look down, and your shadow
 var eye_height := 1.65        # sound pass: footsteps, ambience, water, weather, and how far your noise carries
 var daylight := 1.0                  # 0 at night, 1 by day (update_light); the ambience follows it
+var wardrobe := preload("res://creatures/wardrobe.gd").new()  # what the Hollows wear
 var critters := preload("res://world/critters.gd").new()  # World v7: moths, fish and frogs (ambient)
 var spawn_rules := preload("res://world/spawn_rules.gd").new()  # World v7: per-model spawn rules
 var reef := preload("res://world/reef.gd").new()          # everything on the seabed: dead coral, kelp, wrecks
@@ -1120,6 +1121,7 @@ func build_world() -> void:
 	batch_forest()
 	await stage("batch_forest")
 	critters.setup(self)  # before the first lamp, which has moths round it
+	wardrobe.setup(self)
 	hideouts.build_lookout()
 	await stage("build_treehouse")
 	for i in range(43):
@@ -3999,6 +4001,7 @@ func build_creature() -> void:
 	creature.hide()
 	var body: Node3D = preload("res://creatures/Hollow.scn").instantiate()
 	creature.add_child(body)
+	wardrobe.dress_from(body, creature.position)
 	creature_anim = AnimationPlayer.new()
 	body.add_child(creature_anim)
 	creature_anim.add_animation_library("",preload("res://creatures/Hollow_anims.res"))
@@ -4157,6 +4160,7 @@ func update_phantom(delta: float) -> void:
 	add_child(phantom)
 	phantom.position = at
 	phantom.look_at(Vector3(player.position.x, at.y, player.position.z))
+	wardrobe.dress_from(phantom, at)
 	for mi in phantom.find_children("*", "MeshInstance3D", true, false):
 		var shade := StandardMaterial3D.new()
 		shade.albedo_color = Color(0.02, 0.02, 0.03, 0.55)
