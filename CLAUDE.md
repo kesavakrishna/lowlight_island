@@ -27,6 +27,10 @@ engine/Godot.exe --path .
 # Parse-check one script (a parse error in a script the game loads makes the engine hang, not exit)
 engine/Godot_console.exe --headless --path . --check-only --script world/water.gd
 
+# After pulling new assets (fonts, models, sounds), import them once before Play.cmd or any check: running a script
+# never imports, and a missing import breaks every script that loads the asset. The first run can crash: run it again.
+engine/Godot_console.exe --headless --path . --import
+
 # Run one check (each prints PASS/FAIL lines; exit code 1 on failure)
 engine/Godot_console.exe --headless --fixed-fps 60 --path . --script world/checks/test-water.gd
 engine/Godot_console.exe --headless --fixed-fps 60 --path . --script world/checks/test-expedition.gd

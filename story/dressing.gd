@@ -100,6 +100,7 @@ func clear_ground() -> void:
 		g.trails.floors.append([wreck()*(5.6+1.3*z), 1.5])
 	for c in s.mine_cells:
 		g.trails.floors.append([s.cell_center(c), 2.2])
+	g.trails.floors.append([s.sites.sinkhole, 4.2])  # the pit and the inside of its rim: grass came up through the hole
 
 # The way from where you wake to the front half of your plane.
 func wreck() -> Vector3:
