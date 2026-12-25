@@ -125,7 +125,7 @@ func check() -> void:
 	var data = JSON.parse_string(FileAccess.get_file_as_string("user://test_skiff_save.json"))
 	var kept: Dictionary = sk.fitted.duplicate()
 	sk.fitted.clear()
-	sk.set_world(data.tools)
+	sk.set_world(data.get("skiff", {}))
 	report(sk.fitted.size() == 3, "a save keeps the parts fitted")
 	sk.fitted = kept
 
