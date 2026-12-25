@@ -13,6 +13,7 @@ const ACTIONS := [
 	["rotate", "Rotate screen", KEY_T], ["decoy", "Throw decoy", KEY_G], ["map", "Map", KEY_M], ["ping", "Ping", KEY_X],
 	["journal", "Journal", KEY_J], ["binoculars", "Binoculars (hold)", KEY_Z], ["flare", "Flare", KEY_1],
 	["glowstick", "Glow stick", KEY_2], ["bandage", "Bandage", KEY_H], ["prone", "Lie flat", KEY_CTRL],
+	["smoke", "Throw smoke pot", KEY_5], ["rub", "Rub on herbs", KEY_R], ["lantern", "Lantern down / up", KEY_L],
 	["lean_left", "Peek left (hold)", KEY_3], ["lean_right", "Peek right (hold)", KEY_4],
 	["status", "What to do, what you carry (hold)", KEY_TAB],
 ]

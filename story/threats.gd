@@ -660,7 +660,7 @@ func update_lowlight(delta: float) -> void:
 			lowlight.anim.speed_scale = 0.5
 			lowlight.anim.play("recoil" if lowlight.dazzled else "scan", 0.3)
 		return
-	var hidden: bool = (f.crouched and not f.light and (f.foliage or f.leafy)) or f.invisible
+	var hidden: bool = (f.crouched and not f.light and (f.foliage or f.leafy)) or f.invisible or g.in_smoke(f.position)
 	var moving: bool = f.speed > 0.6
 	lowlight.away = maxf(lowlight.away-delta, 0.0)
 	if s.lit and s.inside_lighthouse(p) and s.door_closed and not s.door_broken:

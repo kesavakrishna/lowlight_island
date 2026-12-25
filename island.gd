@@ -219,6 +219,10 @@ var carrying := false
 var crouched := false
 var wood := 0
 var decoys := 2
+var smoke_clouds: Array = []    # world/smoke.gd clouds still hanging (sight_blocked)
+const CLIMB_SPEED := 3.8         # metres a second along a climb path (trees, ropes)
+var climb_speed := CLIMB_SPEED   # faster while riding the old cable (story/zipline.gd)
+var fallen_trunks: Array = []   # [one end, the other end, reach] of every fallen trunk, on the ground (story/tools.gd: the machete)
 var stamina := 100.0
 var chase := false
 var detection := 0.0
@@ -3325,6 +3329,8 @@ func add_jungle_plant(plants: Dictionary, kind: String, pose: Transform3D) -> vo
 	if not plants.has(key):
 		plants[key] = []
 	plants[key].append(pose)
+	if kind == "Fallen Trunk Crossing":
+		fallen_trunks.append([pose*Vector3(-7.6, 0.0, 0.0), pose*Vector3(6.0, 0.0, 0.0), 1.2*pose.basis.z.length()+1.2])
 
 # v9 pop-in fix: batch cell size. A species with a distant version swaps near/far per batch, so it batches
 # in 24 m cells (a whole 56 m cell used to swap at once, trees beside the player included).
@@ -4557,6 +4563,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			"bandage":
 				if story != null:
 					story.use_bandage()
+			"smoke":
+				if story != null:
+					story.tools.throw_smoke()
+			"rub":
+				if story != null:
+					story.tools.rub_herbs()
+			"lantern":
+				if story != null:
+					story.tools.toggle_lantern()
 
 # X: mark where you're looking (or the creature you're looking at) for the crew for 12 seconds. Silent.
 func ping() -> void:
@@ -4672,6 +4687,16 @@ func throw_decoy() -> void:
 		return
 	decoys -= 1
 	sound.act("throw", -6.0, 2.0)
+	var path := throw_path()
+	if coop != null:
+		coop.request("decoy", path)
+		return
+	fly_decoy(path[0], path[1])
+	if lure(path[1]) > 0:
+		show_message("Something out there didn't fall for it this time.", 3.0)
+
+# Where something thrown from your hand comes down: up to 11 m ahead, short of a wall, on the floor below. [hand, landing]
+func throw_path() -> Array:
 	var eye := camera.global_position
 	var ahead := -player.global_transform.basis.z
 	var reach := 11.0
@@ -4681,13 +4706,24 @@ func throw_decoy() -> void:
 	var landing := eye+ahead*reach
 	var floor_below := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(landing, landing+Vector3.DOWN*60.0, 1))
 	landing.y = ground_surface_height(landing) if floor_below.is_empty() else floor_below.position.y
-	var hand := eye+camera.global_basis*Vector3(0.3, -0.25, -0.4)
-	if coop != null:
-		coop.request("decoy", [hand, landing])
-		return
-	fly_decoy(hand, landing)
-	if lure(landing) > 0:
-		show_message("Something out there didn't fall for it this time.", 3.0)
+	return [eye+camera.global_basis*Vector3(0.3, -0.25, -0.4), landing]
+
+# A smoke pot thrown by anyone (co-op: the "smoke" event).
+func smoke(hand: Vector3, landing: Vector3) -> void:
+	var cloud = preload("res://world/smoke.gd").new()
+	smoke_clouds.append(cloud)
+	cloud.fly(self, hand, landing)
+
+# What a creature's eyes can't get past: walls and rock as before (mask 5), and smoke. Sound isn't asked here.
+func sight_blocked(from: Vector3, to: Vector3) -> bool:
+	for cloud in smoke_clouds:
+		if cloud.hides(from, to):
+			return true
+	return blocked(from, to, 5)
+
+func in_smoke(p: Vector3) -> bool:
+	var eye := p+Vector3.UP*1.5
+	return smoke_clouds.any(func(cloud) -> bool: return cloud.hides(eye, eye))
 
 func fly_decoy(hand: Vector3, landing: Vector3) -> void:
 	preload("res://world/decoy.gd").new().fly(self, hand, landing)
@@ -5349,7 +5385,7 @@ func chaos_step(delta: float) -> void:
 		chaos_move = Vector3(randf_range(-1, 1), 0, randf_range(-1, 1))
 	player.rotate_y(randf_range(-0.8, 0.8))
 	camera.rotation.x = clampf(camera.rotation.x + randf_range(-0.3, 0.3), -1.2, 1.2)
-	match randi() % 18:
+	match randi() % 19:
 		0: crouched = not crouched
 		1: light.visible = not light.visible
 		2: jump_requested = true
@@ -5383,6 +5419,14 @@ func chaos_step(delta: float) -> void:
 		16:
 			if coop != null and coop.downed_near() != null:
 				coop.start_revive(coop.downed_near())
+		17:
+			if story != null:   # the keeper's tools, always to hand: smoke, herbs, the lantern down and up again
+				var kit = story.tools
+				kit.smoke_pots = maxi(kit.smoke_pots, 1)
+				kit.herbs = maxi(kit.herbs, 1)
+				kit.machete = true
+				kit.lantern = kit.lantern or kit.lantern_at == null
+				[kit.throw_smoke, kit.rub_herbs, kit.toggle_lantern][randi() % 3].call()
 		_:
 			pass
 
@@ -5470,9 +5514,11 @@ func step_over_twig(motion: Vector3) -> void:
 	player.global_position += Vector3.UP*0.32+motion
 
 func advance_climb(delta: float) -> void:
-	player.position = player.position.move_toward(climb_path[0],delta*3.8)
+	player.position = player.position.move_toward(climb_path[0],delta*climb_speed)
 	if player.position.is_equal_approx(climb_path[0]):
 		climb_path.remove_at(0)
+		if climb_path.is_empty():
+			climb_speed = CLIMB_SPEED
 
 # GLOOM turns the neon night plants toward foxfire: the cold, sickly light of fungus on rotting wood.
 func foxfire(neon: Color) -> Color:
@@ -5647,7 +5693,8 @@ func refresh_local() -> void:
 	me.pitch = camera.rotation.x
 	me.crouched = crouched
 	me.prone = prone
-	me.light = light.visible and mood.torch_out <= 0.0  # a dead flashlight gives nobody away
+	me.light = (light.visible and mood.torch_out <= 0.0) or (story != null and story.tools.lights(player.position))  # a dead flashlight gives nobody away; a lit lantern beside you does
+	me.scented = story != null and story.tools.scented
 	me.spores = spore_time > 0.0
 	me.wading = wading
 	me.swimming = water.swimming
@@ -5719,9 +5766,9 @@ func update_creature(delta: float, sprinting: bool) -> void:
 	# Jungle shade hides you; a lit flashlight mostly gives that back.
 	var under_canopy: float = f.canopy*(0.15 if f.light else 0.42)
 	var sight_range: float = (33.0 if f.light else (7.0 if f.prone else (10.5 if f.crouched else 20.0))) * (1.0-0.37*swamp_weight(f.position)) * (1.0-under_canopy)
-	var seen: bool = not f.invisible and distance < sight_range*(1.8 if f.spores else 1.0) and (facing or distance < 3.0) and (not hidden or f.light or f.spores) and not blocked(creature.position + Vector3.UP * 1.91, f.eye,5)
+	var seen: bool = not f.invisible and distance < sight_range*(1.8 if f.spores else 1.0) and (facing or distance < 3.0) and (not hidden or f.light or f.spores) and not sight_blocked(creature.position + Vector3.UP * 1.91, f.eye)
 	if seen:
-		detection = minf(detection + delta * (2.8 if f.light else 1.7),1.0)
+		detection = minf(detection + delta * (2.8 if f.light else 1.7) * f.scent(),1.0)
 		if detection >= 1.0:
 			if not chase:
 				tell(f, "It saw you!")

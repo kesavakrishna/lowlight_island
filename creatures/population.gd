@@ -343,7 +343,7 @@ func player_hidden() -> bool:
 	return f.crouched and not f.light and (f.foliage or f.leafy)
 
 func line_of_sight(c: Creature, eye: float) -> bool:
-	return not game.blocked(c.body.position + Vector3.UP * eye, game.focus.eye, 5)
+	return not game.sight_blocked(c.body.position + Vector3.UP * eye, game.focus.eye)
 
 func in_cone(c: Creature, half_angle_deg: float) -> bool:
 	var to: Vector3 = game.focus.position - c.body.position
@@ -356,13 +356,13 @@ func can_chase(chasers: int) -> bool:
 	return chasers < MAX_CHASERS
 
 func noticing() -> float:
-	return (0.5 if calm > 0.0 else 1.0)*(1.0+game.alert_boost())
+	return (0.5 if calm > 0.0 else 1.0)*(1.0+game.alert_boost())*game.focus.scent()
 
 func catch_if_close(c: Creature, reach: float) -> bool:
 	if game.ended or game.focus.invisible:
 		return false
 	var d: float = c.body.position.distance_to(game.focus.position)
-	if d < reach and line_of_sight(c, 1.0):
+	if d < reach and not game.blocked(c.body.position + Vector3.UP, game.focus.eye, 5):  # smoke doesn't stop a hand at arm's length
 		game.catch_survivor(game.focus, c.body, c.anim, c.kind)
 		return true
 	return false
@@ -412,6 +412,20 @@ func alert(at: Vector3, reach: float, except: Creature = null, from_decoy := fal
 			continue
 		if c.kind == "Veilcap":
 			c.detection = maxf(c.detection, 0.6)
+			continue
+		c.state = "investigate"
+		c.target = at
+		c.timer = 0.0
+
+# A light standing in the open (the keeper's lantern, story/tools.gd): creatures out at night that can see it from where
+# they are go to look, as they would at a flashlight.
+func see_light(at: Vector3, reach: float) -> void:
+	for c in list:
+		if c.state not in ["rest", "patrol"] or not night_out(c) or c.kind == "Veilcap":
+			continue
+		if c.body.position.distance_to(at) > reach or game.sight_blocked(c.body.position + Vector3.UP * 1.8, at):
+			continue
+		if c.kind == "Thornback" and Vector2(at.x - c.home.x, at.z - c.home.z).length() > TERRITORY * 1.3:
 			continue
 		c.state = "investigate"
 		c.target = at

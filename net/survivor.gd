@@ -35,6 +35,7 @@ var canopy := 0.0                # canopy_cover() where they stand
 var carrying := false
 var doing := ""                  # the one-off move their hands are making (player/arms.gd GESTURES)
 var invisible := false           # F9 test invisibility
+var scented := false             # rubbed with the bitter herbs (story/tools.gd), until dawn
 var down := false                # caught in co-op: waiting for a teammate to help them up
 var escaped := false
 var away := false                # connection dropped (co-op)
@@ -45,3 +46,7 @@ func jacket() -> Color:
 
 func active() -> bool:
 	return not down and not escaped and not away and not invisible
+
+# How fast creatures notice this survivor: the herbs make it take 40% longer.
+func scent() -> float:
+	return 1.0/1.4 if scented else 1.0

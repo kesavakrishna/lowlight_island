@@ -189,6 +189,8 @@ func build_village() -> void:
 	s.add_pickup("glowsticks", sticks.position, "Take the glow sticks (6)", "glowsticks", -1, sticks)
 	var kit: Node3D = s.item_node("bandage", s.ground(village+g.side*2.5), g.axis)
 	s.add_pickup("bandage_village", kit.position, "Take the bandage", "bandage", -1, kit)
+	var blade: Node3D = s.tools.machete_node(s.ground(village+(g.axis+g.side).normalized()*2.8), g.side)
+	s.add_pickup("machete", blade.position, "Take the machete", "machete", -1, blade)
 	var page_at: Vector3 = s.ground(village-g.side*2.0)
 	s.add_pickup("page_village", page_at, "Read the notice", "", 9, s.page_node(page_at))
 	g.name_place(village, "Abandoned Village")

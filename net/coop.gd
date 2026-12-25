@@ -46,7 +46,7 @@ var history: Array = []            # host: every shared event so far, replayed t
 var replaying := false             # applying a replay: no messages or journal pop-ups
 var away_time := {}                # host: peer -> seconds since they dropped
 var rejoining := {}                # host: peers who reconnected and are rebuilding the island (the run waits)
-const QUIET := ["msg", "flare", "ping", "slam", "end", "decoy"]   # events not worth replaying
+const QUIET := ["msg", "flare", "ping", "slam", "end", "decoy", "smoke"]   # events not worth replaying
 var test_down_at := -1.0           # --test-down=T (host): knock the first teammate down at time T
 var test_start_time := 0.0        # --start-time=T (host): start the clock at T (e.g. 40 for daylight)
 var test_skip_night := false       # --test-skip-night (host): once the lamp is lit, run the clock on to the ship
@@ -274,7 +274,7 @@ static func clip_id(clip: String) -> int:
 	return maxi(CLIPS.find(clip), 0)
 
 const FLAGS := ["crouched", "light", "spores", "wading", "noisy", "climbing", "leafy", "foliage", "carrying", "invisible", "prone",
-	"swimming", "rafting"]
+	"swimming", "rafting", "scented"]
 
 func pack_state() -> Array:
 	var me = g.me
@@ -503,6 +503,17 @@ func handle_request(peer: int, kind: String, args: Array) -> void:
 			world_event("decoy", args)
 			if g.lure(args[1]) > 0:
 				tell(s, "Something out there didn't fall for it this time.", 3.0)
+		"smoke":
+			world_event("smoke", args)
+		"lantern":   # stand it only if none stands, lift it only if it stands: two hands can't both get it
+			if g.story != null and bool(args[0]) == (g.story.tools.lantern_at == null):
+				world_event("lantern", [args[0], args[1], peer])
+		"chop":
+			if g.story != null and not g.story.tools.chopped.has(int(args[0])):
+				world_event("chop", [args[0], peer])
+		"zipline":
+			if g.story != null and not g.story.zipline.fixed:
+				world_event("zipline", [peer])
 		"revive":
 			var t = by_peer.get(int(args[0]))
 			if t != null and t.down and not s.down and s.position.distance_to(t.position) < 3.5:
@@ -662,6 +673,17 @@ func apply_event(kind: String, args: Array) -> void:
 			g.doors.slam(int(args[0]))
 		"decoy":
 			g.fly_decoy(args[0], args[1])
+		"smoke":
+			g.smoke(args[0], args[1])
+		"lantern":
+			if bool(args[0]):
+				g.story.tools.stand_lantern(args[1], int(args[2]))
+			else:
+				g.story.tools.lift_lantern(int(args[2]))
+		"chop":
+			g.story.tools.chopped_trunk(int(args[0]), int(args[1]))
+		"zipline":
+			g.story.zipline.mend(int(args[0]))
 		"rope":
 			if not is_host:
 				g.story.collapse_rope(int(args[0]))

@@ -115,6 +115,8 @@ var threats = preload("res://story/threats.gd").new()
 var weather = preload("res://story/weather.gd").new()
 var sites = preload("res://story/sites.gd").new()
 var dressing = preload("res://story/dressing.gd").new()  # the furniture and traces in every place
+var tools = preload("res://story/tools.gd").new()        # the lantern, smoke pots, herbs and machete
+var zipline = preload("res://story/zipline.gd").new()    # the old cable across the gorge
 
 # Built pieces
 var lamp_light: OmniLight3D
@@ -145,6 +147,8 @@ func plan() -> void:
 	weather.setup(g, self)
 	sites.setup(g, self)
 	dressing.setup(g, self)
+	tools.setup(self)
+	zipline.setup(self)
 	plan_cabin()
 	plan_lighthouse()
 	plan_mine()
@@ -153,6 +157,7 @@ func plan() -> void:
 	plan_camp()
 	plan_ropes()
 	sites.plan()
+	zipline.plan()
 	dressing.clear_ground()
 
 func reserve(p: Vector3, radius: float) -> void:
@@ -452,6 +457,8 @@ func build() -> void:
 	build_camp()
 	build_ropes()
 	sites.build()
+	tools.plant_herbs()
+	zipline.build()
 	threats.build()
 	weather.build()
 	setup_ui()
@@ -543,6 +550,8 @@ func build_cabin() -> void:
 	var table := base-cabin_dir*1.3+right*1.4
 	var book := item_node("journal", table+Vector3.UP*0.755, cabin_dir.rotated(Vector3.UP, 0.4))
 	add_pickup("journal", book.position, "Read the keeper's journal", "", 1, book)
+	var spare := item_node("lantern", base+right*0.85+cabin_dir*1.55, cabin_dir)  # the keeper's spare, unlit, by the door
+	add_pickup("lantern", spare.position, "Take the keeper's lantern", "lantern", -1, spare)
 	g.name_place(base, "Keeper's Cabin")
 
 func build_lighthouse() -> void:
@@ -918,6 +927,8 @@ func build_camp() -> void:
 	item_node("crate", crate_at, face)
 	var rope := item_node("rope_coil", crate_at+Vector3.UP*0.49, face)
 	add_pickup("rope", rope.position, "Take the rope and grapple", "grapple", -1, rope)
+	var pots: Node3D = tools.smoke_pots_node(ground(camp+right*1.6-face*0.75))
+	add_pickup("smoke_pots", pots.position, "Take the smoke pots (2)", "smoke_pots", -1, pots)
 	add_pickup("page_camp", ground(camp+right*0.4+face*0.3), "Read the climber's tag", "", 5, page_node(ground(camp+right*0.4+face*0.3)))
 	g.name_place(camp, "Gorge Camp")
 
@@ -1019,6 +1030,11 @@ func action() -> String:
 		return "pry" if item.id == "lens" else "story_pickup"
 	if not near_rope().is_empty():
 		return "rope"
+	if tools.machete and (tools.chopping >= 0 or tools.near_trunk() >= 0):
+		return "chop"
+	var zip: String = zipline.action()
+	if zip != "":
+		return zip
 	var site: String = sites.action()
 	if site != "":
 		return site
@@ -1043,12 +1059,19 @@ func label(key: String) -> String:
 		"lh_reinforce": return "Reinforce the door with a plank (door %d / %d)" % [roundi(door_hp), roundi(DOOR_MAX)]
 		"rest": return "Rest and save (day %d)" % day
 		"jammed": return "Force the door"
+		"chop": return "Chop planks from the fallen trunk" if tools.chopping < 0 else "Chopping..."
+		"zip_fix", "zip_ride": return zipline.label(key)
 	var site: String = sites.label(key)
 	return site if site != "" else key
 
 func interact(key: String) -> void:
 	match key:
 		"story_pickup": take(near_pickup())
+		"chop":
+			if tools.chopping < 0:
+				tools.start_chop()
+		"zip_fix", "zip_ride":
+			zipline.interact(key)
 		"jammed":
 			g.sound.spot("creatures/house/bang", g.doors.jammed_near(g.player.position).middle+Vector3.UP, -10.0)
 			g.show_message("It won't open!", 1.5)
@@ -1169,7 +1192,9 @@ func apply_take(p: Dictionary, mine: bool, by := 0) -> void:
 		var named := {"core": "the Power Core", "lens": "the Lens", "fuel": "the fuel can", "mask": "the diving mask",
 			"grapple": "the rope and grapple", "binoculars": "the binoculars (hold Z)", "flaregun": "3 distress flares (1 to fire)",
 			"decoys": "two decoys", "bandages2": "two bandages (H)", "bandage": "a bandage (H)", "planks": "six planks",
-			"glowsticks": "six glow sticks (2 to drop one)"}
+			"glowsticks": "six glow sticks (2 to drop one)", "lantern": "the keeper's lantern (L to set it down, lit)",
+			"smoke_pots": "two smoke pots (5 to throw one)", "herbs": "a bunch of bitter herbs (R to rub them on)",
+			"machete": "a machete (E at a fallen trunk for planks)"}
 		match p.item:
 			"flaregun": flares += 3
 			"decoys": g.decoys += 2
@@ -1177,6 +1202,10 @@ func apply_take(p: Dictionary, mine: bool, by := 0) -> void:
 			"bandage": bandages += 1
 			"planks": g.wood += 6
 			"glowsticks": glowsticks += 6
+			"lantern": tools.lantern = true
+			"smoke_pots": tools.smoke_pots += 2
+			"herbs": tools.herbs += 1
+			"machete": tools.machete = true
 		items[p.item] = true
 		update_load()
 		g.sound.act({"planks": "planks", "core": "metal", "fuel": "metal"}.get(p.item, "take"), -6.0, 4.0 if p.item in ["planks", "core", "fuel"] else 0.0)
@@ -1237,7 +1266,8 @@ func v3(a: Array) -> Vector3:
 func inventory() -> Dictionary:
 	var p: Vector3 = g.player.position
 	return {"items": items.keys().filter(func(i: String) -> bool: return not installed.has(i)), "wood": g.wood, "decoys": g.decoys,
-		"flares": flares, "bandages": bandages, "glowsticks": glowsticks, "injured": injured, "player": [p.x, p.y, p.z]}
+		"flares": flares, "bandages": bandages, "glowsticks": glowsticks, "injured": injured, "player": [p.x, p.y, p.z],
+		"tools": tools.gear()}
 
 func set_inventory(inv: Dictionary) -> void:
 	for item in inv.get("items", []):
@@ -1247,6 +1277,7 @@ func set_inventory(inv: Dictionary) -> void:
 	flares = int(inv.get("flares", flares))
 	bandages = int(inv.get("bandages", bandages))
 	glowsticks = int(inv.get("glowsticks", glowsticks))
+	tools.set_gear(inv.get("tools", {}))
 	injured = bool(inv.get("injured", false))
 	if inv.has("player"):
 		g.player.position = v3(inv.player)+Vector3.UP*0.1
@@ -1260,7 +1291,7 @@ func save_crew() -> void:
 		"taken": pickups.filter(func(x: Dictionary) -> bool: return x.taken).map(func(x: Dictionary) -> String: return x.id),
 		"alert": threats.alert, "door_closed": door_closed, "door_broken": door_broken, "door_hp": door_hp, "collapsed": collapsed,
 		"today": weather.today, "tonight": weather.tonight, "storm_start": weather.storm_start, "storm_end": weather.storm_end,
-		"landslide": weather.landslide, "crew": g.coop.crew_inventories()}
+		"landslide": weather.landslide, "crew": g.coop.crew_inventories(), "tools": tools.world().merged(zipline.world())}
 	var file := FileAccess.open(crew_save_path, FileAccess.WRITE)
 	if file != null:
 		file.store_string(JSON.stringify(data))
@@ -1274,6 +1305,8 @@ static func read_crew_save() -> Dictionary:
 # Co-op: every game restores the shared story, then its own player's gear (by name).
 func restore_crew(data: Dictionary) -> void:
 	day = int(data.day)
+	tools.set_world(data.get("tools", {}))
+	zipline.set_world(data.get("tools", {}))
 	g.time = float(data.time)
 	for part in data.installed:
 		installed[part] = true
@@ -1333,7 +1366,7 @@ func save_game() -> void:
 		"wood": g.wood, "decoys": g.decoys, "flares": flares, "bandages": bandages, "glowsticks": glowsticks, "injured": injured,
 		"alert": threats.alert, "door_closed": door_closed, "door_broken": door_broken, "door_hp": door_hp, "collapsed": collapsed,
 		"today": weather.today, "tonight": weather.tonight, "storm_start": weather.storm_start, "storm_end": weather.storm_end,
-		"landslide": weather.landslide,
+		"landslide": weather.landslide, "tools": tools.gear().merged(tools.world()).merged(zipline.world()),
 	}
 	var file := FileAccess.open(save_path, FileAccess.WRITE)
 	if file != null:
@@ -1364,6 +1397,9 @@ func restore(data: Dictionary) -> void:
 	flares = int(data.flares)
 	bandages = int(data.bandages)
 	glowsticks = int(data.glowsticks)
+	tools.set_gear(data.get("tools", {}))
+	tools.set_world(data.get("tools", {}))
+	zipline.set_world(data.get("tools", {}))
 	injured = bool(data.injured)
 	threats.alert = float(data.alert)
 	door_hp = float(data.door_hp)
@@ -1421,6 +1457,7 @@ func indoor_at(p: Vector3) -> float:
 
 func new_day() -> void:
 	day += 1
+	tools.dawn()
 	if not coop():
 		g.moment("Day %d began" % day)
 	weather.roll(day)
@@ -1434,6 +1471,7 @@ func apply_day(args: Array) -> void:
 	if host():
 		return
 	day = int(args[0])
+	tools.dawn()
 	weather.today = args[1]
 	weather.tonight = args[2]
 	weather.storm_start = float(args[3])
@@ -1486,6 +1524,8 @@ func step(delta: float) -> void:
 	if hurtable:
 		update_breath(delta)
 	update_pry(delta)
+	tools.step(delta)
+	zipline.step(delta)
 	if host():
 		update_sleepers(delta)
 	if g.ended:
@@ -1588,7 +1628,7 @@ func update_sleepers(delta: float) -> void:
 					s.stir = maxf(s.stir-delta*0.2, 0.0)
 					continue
 				var add := 0.0
-				var sees: bool = not g.blocked(body.position+Vector3.UP*1.2, f.eye)
+				var sees: bool = not g.sight_blocked(body.position+Vector3.UP*1.2, f.eye)
 				if f.light and d < 13.0 and sees:
 					add += 0.35+0.9*(1.0-d/13.0)
 				if f.speed > 5.5 and d < 16.0:
@@ -1599,6 +1639,7 @@ func update_sleepers(delta: float) -> void:
 					add += 0.12
 				if f.invisible:
 					add = 0.0
+				add *= f.scent()
 				s.stir = clampf(s.stir+(add if add > 0.0 else -0.15)*delta, 0.0, 1.0)
 				stir = maxf(stir, s.stir)
 				if s.stir >= 1.0:
@@ -1708,7 +1749,7 @@ func gear_names() -> Array:
 	for item in names:
 		if items.has(item) and not installed.has(item):
 			out.append(names[item])
-	return out
+	return out+tools.gear_names()
 
 # What is about to go wrong. No numbers: how much the island has noticed you, and how near anything is, is for you to
 # feel (world/mood.gd).

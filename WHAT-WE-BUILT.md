@@ -34,6 +34,7 @@ The launchers look for Godot at `engine/Godot.exe`. That file is not on GitHub b
 | **1** | Fire a flare (Expedition) |
 | **2** | Drop a glow stick (Expedition) |
 | **H** | Bandage an injury (Expedition) |
+| **5** / **R** / **L** | Throw a smoke pot / rub on herbs / set the lantern down or pick it up (Expedition) |
 | Esc | Pause and settings (quality, mouse sensitivity, volume), with How to play and Controls |
 | In water | WASD swim where you look, Space up, C dive, Shift fast stroke |
 | On the raft | E board or step off, W/S paddle where you look, A/D turn |
@@ -136,6 +137,7 @@ The game saves automatically at each dawn, and when you rest at the cabin bunk. 
 | Original game tests (creatures, smoke, open world, climbing, jungle, stealth, ecosystem…) | The island, climbing, creatures | Pass, except two checks that each failed once on a random island (below) |
 | `world/checks/test-expedition.gd` | Stages 1–2 on three islands: sites, walking into each place, every pickup, the underwater locker, ropes, lighting, the ship. Also the nest killing you, and drowning without the mask | 57 of 57 |
 | `world/checks/test-expedition-threats.gd` | Stages 3–5: alert, falls, flares, a whole night under siege at the lighthouse (survived), every new creature, lightning, flood, landslide, tides, optional sites, sinkhole, watchtower, save and resume, hidden ending | 31 of 31 |
+| `world/checks/test-tools.gd` | The keeper's lantern, smoke pots, herbs and machete, and the old cable across the gorge: where each lies, what it does to the creatures, the ride, saving | Pass |
 
 Run everything with `world/run_checks.ps1`. `world/capture_expedition.gd` saves screenshots of every site, each creature and the weather, for review.
 
@@ -146,7 +148,6 @@ Run everything with `world/run_checks.ps1`. `world/capture_expedition.gd` saves 
 ## Not built yet
 
 * **Co-op and the dev branch's systems are in** (see [CO-OP.md](CO-OP.md)): co-op for 2–4 players in the Expedition, reconnecting, pings, the shove, the map, hints, How to play, Options with key rebinding, run reports, notes, creature memory, Nerve, peeking, mantling and lying flat. What's left there needs people: playtests on separate PCs, and tuning from what they show.
-* **Smaller items from the story plan:** machete, lantern, smoke pots, scent herbs, a repairable zipline across the gorge.
 * **Rough edges:**
   * From the crash, the forest hides the lighthouse's opening flashes.
   * The Stalker and Gliders are simple shapes.
