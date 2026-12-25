@@ -132,6 +132,8 @@ var tree_sites: Array[Vector3] = []
 var jungles: Array[Vector4] = []        # dense jungle patches: centre x, outline phase, centre z, radius
 var jungle_trails: Array[Array] = []    # winding gaps: [centre, along, across, amplitude, frequency, phase]
 var jungle_bridges: Array[Array] = []   # [start seat, end seat] of walkable crossings in the jungle
+var crossing_logs := {}                 # a crossing's end seat -> its log's collider, which may touch that seat
+var grove_bridge := false               # the crossing from the first tree to the lookout tree was laid (dress_grove)
 var canopy_shade := 0.0                 # 0 in the open, 1 deep under a joined jungle canopy (eased)
 var branch_platforms: Array[StaticBody3D] = []   # player-built plank platforms up in trees
 var jump_requested := false             # Space pressed; applied on the next physics step if standing
@@ -2272,7 +2274,11 @@ func open_air(pos: Vector3) -> bool:
 	return canopy_cover(pos) < 0.5 and regional_cover(pos) < 0.6
 
 func dress_grove() -> void:
-	add_crossing(perches[0].higher.seat,landmark_perch.higher.seat)
+	# As in the jungle, a branch across the way leaves the bridge out (on most islands). But these ends are fixed, so wood
+	# low enough to step over (the test body starts 0.95 m up, not 0.72) doesn't count against it.
+	grove_bridge = crossing_clear(perches[0].higher.seat,landmark_perch.higher.seat,0.95)
+	if grove_bridge:
+		add_crossing(perches[0].higher.seat,landmark_perch.higher.seat)
 	for i in range(13):
 		var basin:=i%swamps.size()
 		var pos:=swamps[basin]+Vector3(cos(i*2.4)*basin_sizes[basin].x,0,sin(i*2.4)*basin_sizes[basin].y)
@@ -2297,6 +2303,8 @@ func add_crossing(start: Vector3, end: Vector3) -> void:
 	collision.shape = solid
 	crossing.add_child(collision)
 	add_child(crossing)
+	crossing_logs[start] = crossing.get_rid()
+	crossing_logs[end] = crossing.get_rid()
 	for i in range(7):
 		var t := i/7.0
 		var next := (i+1)/7.0
@@ -3215,7 +3223,7 @@ func grow_jungle(patch: Vector4, plants: Dictionary) -> void:
 
 # Sweep a player-sized capsule along the planned crossing; any branch in the way rejects it.
 # Follows the trunk's own sway (see bridge_point in the crossing model) between the two seats.
-func crossing_clear(start: Vector3, end: Vector3) -> bool:
+func crossing_clear(start: Vector3, end: Vector3, lift := 0.72) -> bool:
 	var space := get_world_3d().direct_space_state
 	var body_shape := CapsuleShape3D.new()
 	body_shape.radius = 0.36
@@ -3228,7 +3236,7 @@ func crossing_clear(start: Vector3, end: Vector3) -> bool:
 	var samples := maxi(13,ceili(start.distance_to(end)*0.76/0.3))
 	for k in range(samples+1):
 		var t := lerpf(0.12,0.88,float(k)/samples)
-		var path := start.lerp(end,t)+across*0.55*sin(t*TAU)+Vector3.UP*(0.85*sin(t*TAU)+0.72)
+		var path := start.lerp(end,t)+across*0.55*sin(t*TAU)+Vector3.UP*(0.85*sin(t*TAU)+lift)
 		query.transform = Transform3D(Basis.IDENTITY,path)
 		if not space.intersect_shape(query,1).is_empty():
 			return false
@@ -4897,6 +4905,8 @@ func refit_blocked_forks() -> void:
 	var seat_free := func(site: TreePerch) -> bool:
 		query.transform = Transform3D(Basis.IDENTITY,site.seat+Vector3.UP*0.6)
 		query.exclude = site.wood
+		if crossing_logs.has(site.seat):
+			query.exclude = site.wood+[crossing_logs[site.seat]]  # a crossing lands on its seat: that log isn't in the way
 		return space.intersect_shape(query,1).is_empty()
 	for root in perches:
 		if root.higher == null:
