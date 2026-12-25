@@ -1,6 +1,6 @@
 extends SceneTree
 # Speed pass: the faster lookups give exactly the answers of the full scans they replaced, the generator, whose
-# loops run on worker threads, builds the same ground every time, and the merged distant plants are the same plants.
+# loops are ready for worker threads, builds the same ground every time, and the merged distant plants are the same plants.
 #   engine/Godot_console.exe --headless --fixed-fps 60 --path . --script world/checks/test-speed.gd
 var g
 var failures := 0
@@ -142,7 +142,7 @@ func run() -> void:
 	check(same_species == near_t.size() and near_t.size() == far_t.size() and near_count > 0,
 		"the distant plant models are the near plants that swap to them: %d/%d species, %d plants in %d batches (were %d)%s" % [same_species, near_t.size(), near_count, far_nodes.size(),
 		g.plant_chunks.filter(func(c: Node) -> bool: return c.has_meta("swap")).size(), "" if windowed else " (counts only: headless)"])
-	# Load time: a race between the generator's threads would make two builds of one seed differ.
+	# Load time: a race between the generator's threads (when each_row runs them) would make two builds of one seed differ.
 	var a = load("res://world/generator/worldgen.gd").new()
 	var b = load("res://world/generator/worldgen.gd").new()
 	a.build(1057)

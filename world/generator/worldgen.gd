@@ -84,16 +84,14 @@ func idx(x: int, z: int) -> int:
 func cell_pos(x: int, z: int) -> Vector2:
 	return Vector2(ORIGIN+x*CELL, ORIGIN+z*CELL)
 
-# Load time: body(row) for every row, on the worker threads. Each row reads shared data and writes only its own
-# cells (through a local: writing a member or a list's element from many threads at once is a race), so the
-# result is the same to the last bit. In a debug build (the editor) every call into the engine (a noise lookup)
-# takes one global lock: loops making such calls scale to about 6 threads and then collapse (8 threads were 3x
-# slower than 6 on an 8-core laptop), so there they get at most 4.
-func each_row(count: int, body: Callable, calls_engine: bool) -> void:
-	var threads := -1
-	if calls_engine and OS.is_debug_build():
-		threads = clampi(OS.get_processor_count()/2-1, 1, 4)
-	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(body, count, threads, true))
+# Load time: body(row) for every row. Each row reads shared data and writes only its own cells, through a local
+# (writing a member or a list's element from many threads at once is a race), so the rows can run on worker
+# threads: that cut a release build's load from about 64 to 53 s. For now they run on this thread, because about
+# one threaded build in a hundred crashed in a worker thread (24 December 2026, cause not found). The threaded
+# version is in commit 2d6abc8 (in a debug build, loops calling the engine got at most 4 threads there).
+func each_row(count: int, body: Callable, _calls_engine: bool) -> void:
+	for row in count:
+		body.call(row)
 
 func build(seed_in: int) -> void:
 	seed_value = seed_in

@@ -439,25 +439,25 @@ func cascade_at(p: Vector3) -> int:
 # run (R) or a resumed save (C on the start screen) goes straight to the loading view.
 static var menu_shown := false
 var menu: CanvasLayer = null
-# How far through the build each stage ends (ms, measured on seed 1057 with this loading screen showing: about
-# 54 s with a release build, 24 December 2026), and what the
-# loading screen says while the next one runs.
+# How far through the build each stage ends (ms, measured on seed 1057 with this loading screen showing, the generator's
+# loops on one thread: 80 s with a release build on a busy laptop, about 64 s on a quiet one, 24 December 2026), and
+# what the loading screen says while the next one runs.
 const LOAD_PLAN := {
-	"start": [0, "Shaping the island"], "generate_layout": [7060, "Mapping the forests"],
-	"map_forest": [7470, "Gathering plants and stones"], "nature": [9030, "Raising the land"],
-	"build_terrain": [13590, "Setting cliffs and towers"], "karst.place_karst": [15060, "Wearing the trails"],
-	"trails.build": [16040, "Growing the rainforest"], "ecology.reserve_nursewood": [16070, "Growing the rainforest"],
-	"build_rainforest": [16300, "Growing the jungle"], "build_jungle": [16570, "Growing the understory"],
-	"add_understory": [16810, "Growing the forests across the island"], "plant_outer_island": [27840, "Planting the forest floor"],
-	"dress_forest_floor": [30610, "Planting the forest floor"], "batch_forest": [30740, "Building the treehouse"],
-	"build_treehouse": [30760, "Hanging the leaves"], "add_leaves": [31170, "Growing the grass"],
-	"add_grass": [36620, "Dressing the riverbanks"], "karst.dress_water": [37790, "Weathering the cliffs"],
-	"karst.skin_steep": [43090, "Carpeting the forest floor"], "floor_cover": [45290, "Scattering logs and stones"],
-	"clutter.build": [48280, "Settling the stones"], "karst.flush_cobbles": [49160, "Fitting the branches"],
-	"refit_blocked_forks": [49260, "Growing the reef"], "reef.build": [49540, "Waking the wildlife"],
-	"critters.build": [49750, "Setting things afloat"], "floaters.build": [49760, "Something stirs in the dark"],
-	"build_creature": [49770, "Painting the distant forest"], "build_far_forest": [52760, "Finishing touches"],
-	"grass_layer.build": [54300, "Something is watching"], "done": [54790, "Ready"],
+	"start": [0, "Shaping the island"], "generate_layout": [15190, "Mapping the forests"],
+	"map_forest": [15670, "Gathering plants and stones"], "nature": [17630, "Raising the land"],
+	"build_terrain": [28540, "Setting cliffs and towers"], "karst.place_karst": [30430, "Wearing the trails"],
+	"trails.build": [31700, "Growing the rainforest"], "ecology.reserve_nursewood": [31760, "Growing the rainforest"],
+	"build_rainforest": [32140, "Growing the jungle"], "build_jungle": [32520, "Growing the understory"],
+	"add_understory": [32860, "Growing the forests across the island"], "plant_outer_island": [48060, "Planting the forest floor"],
+	"dress_forest_floor": [50780, "Planting the forest floor"], "batch_forest": [50910, "Building the treehouse"],
+	"build_treehouse": [50940, "Hanging the leaves"], "add_leaves": [51440, "Growing the grass"],
+	"add_grass": [58120, "Dressing the riverbanks"], "karst.dress_water": [59380, "Weathering the cliffs"],
+	"karst.skin_steep": [66140, "Carpeting the forest floor"], "floor_cover": [68670, "Scattering logs and stones"],
+	"clutter.build": [72230, "Settling the stones"], "karst.flush_cobbles": [73130, "Fitting the branches"],
+	"refit_blocked_forks": [73240, "Growing the reef"], "reef.build": [73580, "Waking the wildlife"],
+	"critters.build": [73850, "Setting things afloat"], "floaters.build": [73860, "Something stirs in the dark"],
+	"build_creature": [73870, "Painting the distant forest"], "build_far_forest": [77480, "Finishing touches"],
+	"grass_layer.build": [79000, "Something is watching"], "done": [79550, "Ready"],
 }
 
 # One finished stage of the build: timing, and with the menu showing, the progress bar and a frame drawn.
@@ -2500,8 +2500,8 @@ func build_terrain() -> void:
 		for x in CHUNK:
 			var i := z*(CHUNK+1)+x
 			indices.append_array(PackedInt32Array([i,i+1,i+CHUNK+1,i+1,i+CHUNK+2,i+CHUNK+1]))
-	# Load time: the tiles to build (as before), each tile's ground worked out on the worker threads (each reads
-	# the generator and writes only its own arrays), then the meshes and collision made in the same order.
+	# Load time: the tiles to build (as before), each tile's ground worked out first (gen.each_row, ready for worker
+	# threads: each reads the generator and writes only its own arrays), then the meshes and collision in the same order.
 	var corners: Array[Vector3] = []
 	var keys: Array[Vector2i] = []
 	for cz in range(-10,10):
