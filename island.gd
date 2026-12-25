@@ -221,6 +221,7 @@ var carrying := false
 var crouched := false
 var wood := 0
 var decoys := 2
+var fallen_trunks: Array = []   # [one end, the other end, reach] of every fallen trunk, on the ground (story/machete.gd)
 var stamina := 100.0
 var chase := false
 var detection := 0.0
@@ -3338,6 +3339,8 @@ func add_jungle_plant(plants: Dictionary, kind: String, pose: Transform3D) -> vo
 	if not plants.has(key):
 		plants[key] = []
 	plants[key].append(pose)
+	if kind == "Fallen Trunk Crossing":
+		fallen_trunks.append([pose*Vector3(-7.6, 0.0, 0.0), pose*Vector3(6.0, 0.0, 0.0), 1.2*pose.basis.z.length()+1.2])
 
 # v9 pop-in fix: batch cell size. A species with a distant version swaps near/far per batch, so it batches
 # in 24 m cells (a whole 56 m cell used to swap at once, trees beside the player included).

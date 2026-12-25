@@ -513,6 +513,9 @@ func handle_request(peer: int, kind: String, args: Array) -> void:
 			world_event("decoy", args)
 			if g.lure(args[1]) > 0:
 				tell(s, "Something out there didn't fall for it this time.", 3.0)
+		"chop":
+			if g.story != null and not g.story.machete.chopped.has(int(args[0])):
+				world_event("chop", [args[0], peer])
 		"skiff_fit":
 			if g.story != null:
 				var parts: Array = args[0].filter(func(part) -> bool: return part in g.story.skiff.PARTS and not g.story.skiff.fitted.has(part))
@@ -692,6 +695,8 @@ func apply_event(kind: String, args: Array) -> void:
 			g.doors.slam(int(args[0]))
 		"decoy":
 			g.fly_decoy(args[0], args[1])
+		"chop":
+			g.story.machete.chopped_trunk(int(args[0]), int(args[1]))
 		"skiff_fit":
 			g.story.skiff.fit(args[0], int(args[1]))
 		"skiff_start":

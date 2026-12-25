@@ -121,6 +121,7 @@ var dressing = preload("res://story/dressing.gd").new()  # the furniture and tra
 var gear = preload("res://story/gear.gd").new()          # the lantern, smoke pots and bitter herbs
 var zipline = preload("res://story/zipline.gd").new()    # the old cable down from the summit
 var skiff = preload("res://story/skiff.gd").new()        # the keeper's skiff: the second way off
+var machete = preload("res://story/machete.gd").new()    # the keeper's machete: planks from fallen trunks
 
 # Built pieces
 var lamp_light: OmniLight3D
@@ -155,6 +156,7 @@ func plan() -> void:
 	gear.setup(g, self)
 	zipline.setup(g, self)
 	skiff.setup(self)
+	machete.setup(self)
 	plan_cabin()
 	plan_lighthouse()
 	plan_mine()
@@ -1062,6 +1064,9 @@ func action() -> String:
 		return "pry" if item.id == "lens" else "story_pickup"
 	if not near_rope().is_empty():
 		return "rope"
+	var chop: String = machete.action()
+	if chop != "":
+		return chop
 	var boat: String = skiff.action()
 	if boat != "":
 		return boat
@@ -1091,6 +1096,7 @@ func label(key: String) -> String:
 		"lh_reinforce": return "Reinforce the door with a plank (door %d / %d)" % [roundi(door_hp), roundi(DOOR_MAX)]
 		"rest": return "Rest and save (day %d)" % day
 		"jammed": return "Force the door"
+		"chop": return "Chop planks from the fallen trunk" if machete.chopping < 0 else "Chopping..."
 		"skiff_fit", "skiff_start", "skiff_board": return skiff.label(key)
 	var site: String = sites.label(key)+zipline.label(key)
 	return site if site != "" else key
@@ -1098,6 +1104,9 @@ func label(key: String) -> String:
 func interact(key: String) -> void:
 	match key:
 		"story_pickup": take(near_pickup())
+		"chop":
+			if machete.chopping < 0:
+				machete.start_chop()
 		"skiff_fit", "skiff_start", "skiff_board":
 			skiff.interact(key)
 		"jammed":
@@ -1224,7 +1233,8 @@ func apply_take(p: Dictionary, mine: bool, by := 0) -> void:
 			"glowsticks": "six glow sticks (2 to drop one)", "lantern": "the keeper's lantern (%s to light it)" % g.Prefs.key_name("lantern"),
 			"smokepots": "three smoke pots (%s to set one down)" % g.Prefs.key_name("smoke"), "herbs": "two bunches of bitter herbs (%s to rub one on)" % g.Prefs.key_name("herbs"),
 			"pulley": "the pulley. There is an old cable below the weather station",
-			"motor_head": "the skiff's motor head", "petrol": "the can of petrol for the skiff", "oars": "the skiff's oars"}
+			"motor_head": "the skiff's motor head", "petrol": "the can of petrol for the skiff", "oars": "the skiff's oars",
+			"machete": "a machete (E at a fallen trunk for planks)"}
 		match p.item:
 			"flaregun": flares += 3
 			"decoys": g.decoys += 2
@@ -1321,7 +1331,7 @@ func save_crew() -> void:
 		"taken": pickups.filter(func(x: Dictionary) -> bool: return x.taken).map(func(x: Dictionary) -> String: return x.id),
 		"alert": threats.alert, "door_closed": door_closed, "door_broken": door_broken, "door_hp": door_hp, "collapsed": collapsed,
 		"today": weather.today, "tonight": weather.tonight, "storm_start": weather.storm_start, "storm_end": weather.storm_end,
-		"landslide": weather.landslide, "cable": zipline.fitted, "crew": g.coop.crew_inventories(), "skiff": skiff.world()}
+		"landslide": weather.landslide, "cable": zipline.fitted, "crew": g.coop.crew_inventories(), "skiff": skiff.world(), "machete": machete.world()}
 	var file := FileAccess.open(crew_save_path, FileAccess.WRITE)
 	if file != null:
 		file.store_string(JSON.stringify(data))
@@ -1336,6 +1346,7 @@ static func read_crew_save() -> Dictionary:
 func restore_crew(data: Dictionary) -> void:
 	day = int(data.day)
 	skiff.set_world(data.get("skiff", {}))
+	machete.set_world(data.get("machete", {}))
 	g.time = float(data.time)
 	for part in data.installed:
 		installed[part] = true
@@ -1397,7 +1408,7 @@ func save_game() -> void:
 		"wood": g.wood, "decoys": g.decoys, "flares": flares, "bandages": bandages, "glowsticks": glowsticks, "injured": injured,
 		"smokepots": gear.smokepots, "herbs": gear.herbs, "cable": zipline.fitted, "alert": threats.alert, "door_closed": door_closed, "door_broken": door_broken, "door_hp": door_hp, "collapsed": collapsed,
 		"today": weather.today, "tonight": weather.tonight, "storm_start": weather.storm_start, "storm_end": weather.storm_end,
-		"landslide": weather.landslide, "skiff": skiff.world(),
+		"landslide": weather.landslide, "skiff": skiff.world(), "machete": machete.world(),
 	}
 	var file := FileAccess.open(save_path, FileAccess.WRITE)
 	if file != null:
@@ -1431,6 +1442,7 @@ func restore(data: Dictionary) -> void:
 	gear.smokepots = int(data.get("smokepots", 0))   # (not in saves from before 24 December 2026)
 	gear.herbs = int(data.get("herbs", 0))
 	skiff.set_world(data.get("skiff", {}))
+	machete.set_world(data.get("machete", {}))
 	injured = bool(data.injured)
 	threats.alert = float(data.alert)
 	door_hp = float(data.door_hp)
@@ -1558,6 +1570,7 @@ func step(delta: float) -> void:
 		update_breath(delta)
 	update_pry(delta)
 	skiff.step(delta)
+	machete.step(delta)
 	if host():
 		update_sleepers(delta)
 	if g.ended:
@@ -1777,7 +1790,7 @@ func leads() -> Array:
 	return out+skiff.leads()
 
 func gear_names() -> Array:
-	var names := {"mask": "a diving mask", "grapple": "rope and grapple", "binoculars": "binoculars", "lantern": "a lantern", "pulley": "a cable pulley"}
+	var names := {"mask": "a diving mask", "grapple": "rope and grapple", "binoculars": "binoculars", "lantern": "a lantern", "pulley": "a cable pulley", "machete": "a machete"}
 	for part in PARTS:
 		names[part] = "the "+PART_NAMES[part].to_lower()
 	var out: Array = []
