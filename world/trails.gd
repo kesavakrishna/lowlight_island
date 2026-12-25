@@ -173,9 +173,9 @@ func index_floors() -> void:
 # The trails and the trodden ground under the buildings, for the shaders that draw the ground and its plants.
 func texture() -> ImageTexture:
 	var picture: Image = mask.duplicate()
-	for f in floors:
-		for x in range(int(f[0].x+HALF-f[1])-1, int(f[0].x+HALF+f[1])+2):
-			for z in range(int(f[0].z+HALF-f[1])-1, int(f[0].z+HALF+f[1])+2):
+	for f in floors:  # (kept inside the picture: on some islands the lighthouse stands past its edge, 1,026 m out)
+		for x in range(maxi(int(f[0].x+HALF-f[1])-1, 0), mini(int(f[0].x+HALF+f[1])+2, SIZE)):
+			for z in range(maxi(int(f[0].z+HALF-f[1])-1, 0), mini(int(f[0].z+HALF+f[1])+2, SIZE)):
 				var worn := smoothstep(f[1]+1.0, f[1]-0.5, Vector2(x-HALF-f[0].x, z-HALF-f[0].z).length())
 				picture.set_pixel(x, z, Color(maxf(picture.get_pixel(x, z).r, worn), 0, 0))
 	return ImageTexture.create_from_image(picture)
