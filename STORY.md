@@ -76,6 +76,4 @@ Built (CO-OP.md): 2–4 players over ENet with one player as host, from MULTIPLA
 ## Known limits
 
 - The opening three flashes are mostly hidden by forest from the crash (the lighthouse is about 1 km away). The message tells the story.
-- Grass grows on the mine floor.
 - Siege Hollows that wedge on roots push straight on after 3 s, so they can clip through a trunk on the way in.
-- Grass shows through the sinkhole floor.
