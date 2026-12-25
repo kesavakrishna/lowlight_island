@@ -180,12 +180,13 @@ for (const [name, r] of Object.entries(recipe)) {
   if (r.slice) pieces = pieces.slice(0, r.slice.total ?? 99);
   // clear old takes of this entry
   if (pieces.length > 1 || r.slice) {
-    if (fs.existsSync(outBase)) for (const f of fs.readdirSync(outBase)) if (f.endsWith(".wav") || f.endsWith(".import")) fs.rmSync(path.join(outBase, f));
+    if (fs.existsSync(outBase)) for (const f of fs.readdirSync(outBase)) if (/\.(wav|ogg|import)$/.test(f)) fs.rmSync(path.join(outBase, f));
   }
   const report = [];
   pieces.forEach((p, i) => {
     const lv = level(p.ch, r.rms ?? (p.loop ? -26 : -18), p.loop ? 1.0 : 0.3);
     const file = pieces.length > 1 || r.slice ? path.join(outBase, String(i + 1).padStart(2, "0") + ".wav") : outBase + ".wav";
+    fs.rmSync(file.replace(/wav$/, "ogg"), { force: true });   // the game would play the old one
     writeWav(file, p.rate, lv.ch);
     report.push(`${(p.ch[0].length / p.rate).toFixed(2)}s`);
   });

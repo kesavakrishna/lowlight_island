@@ -1,10 +1,10 @@
 extends "res://creatures/animate_creatures.gd"
 # Builds the survivor's movements, player/survivor/Survivor_anims.res, the same way as the creatures' (read the top of
-# creatures/animate_creatures.gd first). player/teammate.gd plays them. Run from the game folder:
+# creatures/animate_creatures.gd first). player/survivor_body.gd plays them. Run from the game folder:
 #   engine/Godot_console.exe --headless --path . --script player/animate_survivor.gd
 #
 # Days without sleep: bent under the pack, limping on the left leg, one arm pressed to the ribs. Each walking clip is
-# made for the speed in SPEEDS (metres per second), and teammate.gd plays it faster or slower to match.
+# made for the speed in SPEEDS (metres per second), and survivor_body.gd plays it faster or slower to match.
 
 const SPEEDS := {"walk": 4.7, "run": 6.9, "creep": 2.25, "crawl": 1.1, "carry": 3.05, "swim": 2.2, "climb": 3.8}
 const CYCLE := {"walk": 0.7, "run": 0.66, "creep": 0.85, "crawl": 0.9, "carry": 0.8}   # seconds for two steps
@@ -147,6 +147,15 @@ func survivor_clips() -> Dictionary:
 		stride(p, x + 0.25, SPEEDS.carry * CYCLE.carry, 0.44, 0.11, 0.45)
 		return grip(p, 30.0)
 
+	# Off the ground: a jump, or a drop. The legs feel for the earth and the arms fly out for balance.
+	var air := func(x: float, _t: float) -> Dictionary:
+		var p := add(tired, {"hips": Vector3(2, 0, 0), "spine": Vector3(4, 0, 0), "chest": Vector3(2, 0, 0), "head": Vector3(-4, 0, 0),
+			"thigh_R": Vector3(38 + 5 * S(x), 0, 5), "shin_R": Vector3(-46 + 6 * C(x), 0, 0), "foot_R": Vector3(-14, 0, 0),
+			"thigh_L": Vector3(6 - 5 * S(x), 0, -4), "shin_L": Vector3(-42 - 6 * C(x), 0, 0), "foot_L": Vector3(-24, 0, 0)})
+		both(p, "uparm", Vector3(-12 + 5 * S(x * 2.0), 0, 36))
+		both(p, "forearm", Vector3(26, 0, 0))
+		return grip(p, 12.0)
+
 	# Caught. Face down in the dirt, one knee drawn up beside them, one hand still reaching for you.
 	var knee_out := (Basis(Vector3.BACK, 0.62)*Basis(Vector3.UP, -1.35)).get_rotation_quaternion()
 	var down := func(x: float, t: float) -> Dictionary:
@@ -161,4 +170,4 @@ func survivor_clips() -> Dictionary:
 			side(p, "finger%d" % f, true, Vector3(0, 0, 20.0 * reach_out - 22.0 * twitch(x, 0.84 + 0.02 * f, 0.1)))
 		return p
 	return {"idle": [5.0, true, idle], "walk": [CYCLE.walk, true, walk], "run": [CYCLE.run, true, run], "crouch": [5.0, true, crouch], "creep": [CYCLE.creep, true, creep], "prone": [5.0, true, prone], "crawl": [CYCLE.crawl, true, crawl],
-		"tread": [1.6, true, tread], "swim": [1.25, true, swim], "climb": [0.55, true, climb], "ride": [3.2, true, ride], "hold": [5.0, true, hold], "carry": [CYCLE.carry, true, carry], "down": [4.5, true, down]}
+		"tread": [1.6, true, tread], "swim": [1.25, true, swim], "climb": [0.55, true, climb], "ride": [3.2, true, ride], "hold": [5.0, true, hold], "carry": [CYCLE.carry, true, carry], "air": [0.8, true, air], "down": [4.5, true, down]}

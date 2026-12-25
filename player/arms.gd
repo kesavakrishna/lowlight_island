@@ -77,6 +77,7 @@ var roll_kick := 0.0
 var lean := 0.0
 var step_count := 0
 var last_stride := 0.0
+var walk_phase := 0.0             # 0 as your right foot lands, 0.5 as the left one does (player/own_body.gd keeps in step)
 var was_on_floor := true
 var fall_speed := 0.0
 
@@ -336,6 +337,7 @@ func step(delta: float, move: Vector3) -> void:
 	if on_floor and not climbing and not swimming and flat > 0.3:
 		var length := clampf(0.9 + flat*0.22, 1.1, 2.6)
 		var u := 1.0 - clampf(stride/length, 0.0, 1.0)
+		walk_phase = 0.5*(u + step_count % 2)
 		var amount := clampf(flat/3.6, 0.0, 1.0)*(0.012 if g.crouched else 0.026) + clampf((flat - 4.0)/3.0, 0.0, 1.0)*0.02
 		bob_target.y = -0.5*amount*cos(TAU*u)
 		bob_target.x = amount*0.55*sin(PI*u)*(1.0 if step_count % 2 == 0 else -1.0)

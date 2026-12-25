@@ -1,7 +1,7 @@
 # World sounds (sound pass, December 2026). Every recording is CC0 from Freesound (audio/CREDITS.md);
 # audio/tools/ fetches and cuts them (recipe.json). One node, set up from island._ready:
 #
-#   buses     Master <- World <- Effects (the player), Ambience, Creatures; UI straight to Master.
+#   buses     Master <- World <- Effects (the player), Ambience, Creatures; UI and Music straight to Master.
 #             World carries the underwater low-pass and the reverb inside the mine, cabin and lighthouse.
 #   player    footsteps by surface and gait, brushing through bushes, wading, swimming, splashes, landing,
 #             climbing, breathing after a sprint, the flashlight click. step() runs from island.step_world.
@@ -12,13 +12,13 @@
 #
 # Sounds load as imported resources (what an exported build carries); a new file that hasn't been imported yet
 # loads straight from disk, so it plays without an import step while working in the project. Each name
-# below is a path under audio/ without extension: .ogg is used when present, else .wav. A set is a folder
-# of numbered takes (01.wav, 02.wav, ...), played in random order without repeats, with small changes in
-# pitch and level.
+# below is a path under audio/ without extension: .ogg is used when present, else .wav (a recording fresh from
+# process.mjs; audio/tools/compress.py turns it into an .ogg). A set is a folder of numbered takes (01, 02, ...),
+# played in random order without repeats, with small changes in pitch and level.
 extends Node
 
 const DIR := "res://audio/"
-const BUSES := ["World", "Effects", "Ambience", "Creatures", "UI"]
+const BUSES := ["World", "Effects", "Ambience", "Creatures", "UI", "Music"]
 
 # Beds: name -> [file, level (dB at full weight)]. Their weights come from ambience_weights().
 const BEDS := {
@@ -47,7 +47,7 @@ const SURFACES := {
 	"gravel": ["steps/gravel", 0.0, 1.3],
 	"pebbles": ["steps/pebbles", 0.0, 1.2],
 	"mud": ["steps/mud", -1.0, 1.0],
-	"sand": ["steps/wetsand", -3.0, 0.9],  # no dry-sand set yet: the wet sand, softer
+	"sand": ["steps/sand", -1.0, 0.8],
 	"wetsand": ["steps/wetsand", -1.0, 0.9],
 	"rock": ["steps/rock", 0.0, 1.1],
 	"wood": ["steps/wood", 0.0, 1.4],
@@ -67,6 +67,7 @@ var breath := AudioStreamPlayer.new()
 var rivers: Array[AudioStreamPlayer3D] = []
 var river_sounds := {}                     # "river" / "stream" -> looping stream
 var falls: Array[AudioStreamPlayer3D] = []
+var shore: AudioStreamPlayer3D             # the sea, heard from where it is
 var spots: Array[AudioStreamPlayer3D] = []
 var next_spot := 0
 var thunder := AudioStreamPlayer.new()
@@ -109,7 +110,7 @@ static func ensure_buses() -> void:
 		AudioServer.add_bus()
 		var i := AudioServer.bus_count-1
 		AudioServer.set_bus_name(i, name)
-		AudioServer.set_bus_send(i, "Master" if name in ["World", "UI"] else "World")
+		AudioServer.set_bus_send(i, "Master" if name in ["World", "UI", "Music"] else "World")
 		if name == "World":
 			var low := AudioEffectLowPassFilter.new()
 			low.cutoff_hz = 20000.0
@@ -159,6 +160,7 @@ func setup(game) -> void:
 		rivers.append(emitter(river_sounds.stream, 12.0, 75.0))
 	for k in range(2):
 		falls.append(emitter(stream("amb/waterfall", true), 22.0, 140.0))
+	shore = emitter(stream("amb/surf", true), 26.0, 230.0)
 	for k in range(4):
 		var spot := emitter(null, 10.0, 90.0)
 		spot.autoplay = false
@@ -214,7 +216,7 @@ func sound_set(path: String, pitch := 1.06, level := 2.0) -> AudioStreamRandomiz
 			break
 		r.add_stream(-1, s)
 	if r.streams_count == 0:
-		var single := stream(path)  # a set of one: audio/<path>.wav
+		var single := stream(path)  # a set of one: audio/<path>.ogg
 		if single != null:
 			r.add_stream(-1, single)
 	sets[path] = r
@@ -411,6 +413,7 @@ func _process(delta: float) -> void:
 		sense_timer = 0.25
 		weights = ambience_weights()
 		update_water()
+		update_shore()
 	var blend := minf(delta*0.8, 1.0)
 	for name in beds:
 		bed_level[name] = lerpf(bed_level[name], float(weights.get(name, 0.0)), blend)
@@ -442,7 +445,7 @@ func ambience_weights() -> Dictionary:
 	var forest: float = maxf(g.regional_cover(p), g.canopy_shade)
 	var open := 1.0-forest
 	var marsh: float = clampf(gen.weight(p, gen.WET)+(1.0-smoothstep(4.0, 45.0, gen.fresh_distance_at(p)))*0.6, 0.0, 1.0)
-	var coast: float = 1.0-smoothstep(15.0, 140.0, maxf(gen.coast_at(p), 0.0))
+	var coast: float = 1.0-smoothstep(12.0, 60.0, maxf(gen.coast_at(p), 0.0))   # further inland: update_shore()
 	var rain: float = g.weather_dim
 	var storm: float = smoothstep(0.3, 1.0, rain)
 	var height := smoothstep(25.0, 120.0, p.y)
@@ -474,6 +477,16 @@ func ambience_weights() -> Dictionary:
 		if name not in ["underwater", "drips"]:
 			w[name] = float(w[name])*out
 	return w
+
+# By the water the surf is all around you (the bed). Inland it comes from the nearest beach, so in the dark you can walk
+# away from it, or toward it.
+func update_shore() -> void:
+	var p: Vector3 = g.player.position
+	var gen = g.gen
+	var far := maxf(gen.coast_at(p), 0.0)
+	var inland := Vector3(gen.coast_at(p+Vector3(10, 0, 0))-gen.coast_at(p-Vector3(10, 0, 0)), 0, gen.coast_at(p+Vector3(0, 0, 10))-gen.coast_at(p-Vector3(0, 0, 10))).normalized()
+	shore.global_position = Vector3(p.x, g.water.SEA_BASE+1.0, p.z)-inland*far
+	set_level(shore, smoothstep(12.0, 60.0, far)*(1.0-indoor*0.85), lerpf(-3.0, 3.0, g.weather_dim))
 
 # Rivers and waterfalls: the three nearest stretches of river and the two nearest falls carry an emitter.
 func update_water() -> void:

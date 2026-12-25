@@ -98,6 +98,7 @@ var lamps := preload("res://world/lamps.gd").new()  # every lamp that can flicke
 var mood := preload("res://world/mood.gd").new()  # how the island shows that something is hunting you
 var hideouts := preload("res://world/hideouts.gd").new()  # the cave and the lookout near the crash
 var doors := preload("res://world/doors.gd").new()  # doors left ajar, which slam and jam during a hunt
+var score := preload("res://world/score.gd").new()  # the music, and the sudden sounds
 var props := preload("res://world/props.gd").new()  # the modelled things: wrecks, furniture, items
 var sun := DirectionalLight3D.new()
 var moon := DirectionalLight3D.new()
@@ -192,8 +193,8 @@ var waters: Array[ShaderMaterial] = []
 var rock_noise := FastNoiseLite.new()
 var supply_caches: Array[Node3D] = []
 var unseen_places: Array = []        # [position, name] of every place you haven't walked up to yet
-const HOWL := preload("res://audio/howl.wav")
-const LOWLIGHT_HOWL := preload("res://audio/lowlight_howl.wav")   # the boss has a throat of his own
+const HOWL := preload("res://audio/howl.ogg")
+const LOWLIGHT_HOWL := preload("res://audio/lowlight_howl.ogg")   # the boss has a throat of his own
 var howl := AudioStreamPlayer3D.new()
 var howl_timer := 7.0
 var warned_climb := false
@@ -253,6 +254,7 @@ var floaters := preload("res://world/floaters.gd").new()  # floating logs and cr
 var sound := preload("res://world/sound.gd").new()
 var voices := preload("res://creatures/voices.gd").new()
 var arms := preload("res://player/arms.gd").new()   # first-person arms and head motion (player/arms.gd)
+var own_body := preload("res://player/own_body.gd").new()   # the rest of you, when you look down, and your shadow
 var eye_height := 1.65        # sound pass: footsteps, ambience, water, weather, and how far your noise carries
 var daylight := 1.0                  # 0 at night, 1 by day (update_light); the ambience follows it
 var critters := preload("res://world/critters.gd").new()  # World v7: moths, fish and frogs (ambient)
@@ -604,10 +606,13 @@ func _ready() -> void:
 	add_child(howl)
 	add_child(sound)
 	sound.setup(self)
+	add_child(score)
+	score.setup(self)
 	add_child(voices)
 	voices.setup(self)
 	camera.add_child(arms)
 	arms.setup(self)
+	own_body.setup(self)
 	setup_build_preview()
 	update_light()
 	setup_hud()
@@ -5316,6 +5321,8 @@ func step_world(delta: float) -> void:
 	arms.step(delta, move)
 	camera.position = Vector3(arms.head_offset.x + lean*0.42, eye_height+arms.head_offset.y, 0.0)  # peeking leans the head out
 	camera.rotation.z = arms.roll - lean*0.12
+	refresh_local()
+	own_body.step(delta)
 	update_nerve(delta, move.length_squared() > 0.0)
 	me.noisy = sprinting or (wading and move.length_squared() > 0.0)
 	if coop != null and not coop.is_host:
@@ -5969,6 +5976,8 @@ func finish(won: bool, reason: String) -> void:
 	ended = true
 	if playtest != null:
 		playtest.finished(won, reason)
+	if won:
+		score.once("dawn")
 	if kill_creature != null:
 		notice.hide()  # shown once the kill has played (see _process)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

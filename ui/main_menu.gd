@@ -109,9 +109,9 @@ func setup(game, with_buttons: bool) -> void:
 	black.set_anchors_preset(Control.PRESET_FULL_RECT)
 	black.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(black)
-	# Music: the first 13.5 s of the track, looping (audio/music/menu.wav).
+	# Music: the first 13.5 s of the track, looping (audio/music/menu.ogg).
 	music.stream = g.sound.stream("music/menu", true)
-	music.bus = "UI"
+	music.bus = "Music"
 	music.volume_db = -40.0
 	add_child(music)
 	music.play()

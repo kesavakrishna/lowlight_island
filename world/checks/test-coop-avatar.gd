@@ -38,6 +38,7 @@ func run() -> void:
 	s.peer = 7
 	s.name = "Mate"
 	s.position = game.player.position
+	s.position.y = game.ground_surface_height(s.position)
 	s.avatar = coop.make_avatar(s)
 	var body = s.avatar
 	body.position = s.position
@@ -61,6 +62,26 @@ func run() -> void:
 		if not s.swimming:
 			check(lowest > -0.02, "%s: hands and feet stay above the ground (lowest %.2f m)" % [row[0], lowest])
 	s.down = false
+	s.speed = 0.0
+	# On a bank: the uphill foot stands higher, and neither hangs in the air.
+	var flat: Vector3 = s.position
+	for i in 4000:
+		var at := Vector3(sin(i*1.7), 0, cos(i*1.7))*(20.0+i*0.1)
+		var rise: float = game.ground_surface_height(at+Vector3.RIGHT*0.3)-game.ground_surface_height(at-Vector3.RIGHT*0.3)
+		if rise > 0.25 and rise < 0.35 and not game.karst.in_rock(at, 2.0) and game.tree_clearance(at, 2.0) and game.water.depth_at(at) <= 0.0:
+			s.position = Vector3(at.x, game.ground_surface_height(at), at.z)
+			break
+	s.yaw = 0.0
+	body.position = s.position
+	settle(body)
+	var over := []
+	for foot in ["foot_R", "foot_L"]:
+		over.append(bone(body, foot).y-game.ground_surface_height(bone(body, foot)))
+	check(s.position != flat and bone(body, "foot_R").y > bone(body, "foot_L").y+0.05 and maxf(absf(over[0]-0.09), absf(over[1]-0.09)) < 0.05,
+		"on a bank both feet find the ground (ankles %.2f and %.2f m above it)" % over)
+	s.position = flat
+	body.position = flat
+	settle(body)
 	s.speed = 4.7
 	var steps := 0
 	for i in range(120):

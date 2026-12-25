@@ -40,9 +40,9 @@ func run() -> void:
 	dirt.albedo_color = Color("2c3230")
 	ground.material_override = dirt
 	root.add_child(ground)
-	var mate = load("res://player/teammate.gd").new()
+	var mate = load("res://player/survivor_body.gd").new()
 	root.add_child(mate)
-	mate.dress(mate, load("res://net/survivor.gd").JACKETS[0])
+	mate.dress(load("res://net/survivor.gd").JACKETS[0])
 	mate.lens.show()
 	var camera := Camera3D.new()
 	root.add_child(camera)
