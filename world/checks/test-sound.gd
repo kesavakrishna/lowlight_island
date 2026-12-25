@@ -68,9 +68,9 @@ func check() -> void:
 		if s.stream(path, true) == null:
 			missing.append(path)
 	report(missing.is_empty(), "every sound loads (missing: %s)" % [missing])
-	var buses: Array = ["World", "Effects", "Ambience", "Creatures", "UI"].filter(func(b: String) -> bool: return AudioServer.get_bus_index(b) >= 0)
-	report(buses.size() == 5, "audio buses: %s" % [buses])
-	report(game.settings.mix.size() == 3 and game.howl.bus == "Creatures", "volume sliders for effects, ambience and creatures; the howl on the creature bus")
+	var buses: Array = ["World", "Effects", "Ambience", "Creatures", "UI", "Music"].filter(func(b: String) -> bool: return AudioServer.get_bus_index(b) >= 0)
+	report(buses.size() == 6, "audio buses: %s" % [buses])
+	report(game.settings.mix.size() == 4 and game.howl.bus == "Creatures", "volume sliders for effects, ambience, creatures and music; the howl on the creature bus")
 
 	# Footsteps and noise on open ground by the crash.
 	game.time = 70.0
@@ -135,6 +135,19 @@ func check() -> void:
 	game.creature.show()
 	w = s.ambience_weights()
 	report(float(w.night)+float(w.night_open) < 0.3, "the insects fall silent when something hunts nearby (night %.2f)" % [float(w.night)+float(w.night_open)])
+
+	# The surf comes from the sea.
+	var wide := 0.0
+	for i in 40:
+		var inland := Vector3(sin(i*2.4), 0, cos(i*2.4))*(150.0+i*8.0)
+		var coast: float = game.gen.coast_at(inland)
+		if coast < 60.0 or coast > 200.0:
+			continue
+		game.player.position = inland+Vector3.UP*game.ground_surface_height(inland)
+		s.update_shore()
+		wide = maxf(wide, absf(game.gen.coast_at(s.shore.global_position)))
+	report(wide > 0.0 and wide < 45.0, "inland the surf is heard from the shore (at most %.0f m off)" % wide)
+	place(game, start)
 
 	# The creatures' voices.
 	var lost: Array[String] = []

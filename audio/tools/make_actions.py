@@ -1,10 +1,10 @@
 """Makes the sounds of what your hands do (audio/actions/): taking things, hammering, doors, paper, bandages, the flare, and
-the alarm clock you throw as a decoy. Also your heartbeat.
+the alarm clock you throw as a decoy. Also your heartbeat, and steps in dry sand.
 
 Wood, cloth and leaves come from the game's own recordings, reshaped with the tools in make_voices.py. Only the metal is
 built from nothing: a bell or a tin is a handful of notes that don't fit together, each dying away at its own speed.
 
-Run it from the game folder:  python audio/tools/make_actions.py     (needs numpy and scipy)
+Run it from the game folder:  python audio/tools/make_actions.py     (needs numpy, scipy and ffmpeg)
 """
 import numpy as np
 
@@ -209,6 +209,18 @@ def clock(dice, take):
         save('clock_ring', take, shape(np.tanh(out * 1.3), [(0, 1), (0.93, 1), (1, 0)]), 0.7)
 
 
+def sand(dice, take):
+    """Dry sand: nothing crunches. The heel sinks in with a sigh, the toe pushes some of it away."""
+    out = silence(0.42)
+    grains = load('amb/rain_open', dice.uniform(1.5, 1.9))
+    for at, seconds, strength in ((0.01, 0.16, 1.0), (dice.uniform(0.13, 0.17), 0.2, dice.uniform(0.45, 0.75))):
+        sigh = shape(band(kit.piece(dice, grains, seconds), 350, 3400), [(0, 0), (0.25, 1), (0.5, 0.5), (1, 0)])
+        lay(out, loud(sigh), at, strength * 0.7)
+    lay(out, loud(load(f'steps/wetsand/{dice.integers(1, 9):02d}', 1.5)[:int(0.3 * RATE)]), 0.01, 0.16)
+    lay(out, thump(int(0.09 * RATE), 95, 55, 900, 1200), 0.02, 0.3)
+    kit.save('../steps/sand', take, band(out, 60, 3800), 0.4)
+
+
 def heart(dice, take):
     """Lub-dub, felt more than heard. Small speakers can't play the bottom of it, so a little of the knock is left in."""
     out = silence(0.55)
@@ -224,4 +236,6 @@ if __name__ == '__main__':
     for work in (taking, building, machinery, tending, lights, clock, heart):
         for take in range(1, 5):
             work(np.random.default_rng(1000 + 100 * take + len(work.__name__)), take)
+    for take in range(1, 11):
+        sand(np.random.default_rng(3000 + take), take)
     print('action sounds written')

@@ -98,6 +98,7 @@ var lamps := preload("res://world/lamps.gd").new()  # every lamp that can flicke
 var mood := preload("res://world/mood.gd").new()  # how the island shows that something is hunting you
 var hideouts := preload("res://world/hideouts.gd").new()  # the cave and the lookout near the crash
 var doors := preload("res://world/doors.gd").new()  # doors left ajar, which slam and jam during a hunt
+var score := preload("res://world/score.gd").new()  # the music, and the sudden sounds
 var props := preload("res://world/props.gd").new()  # the modelled things: wrecks, furniture, items
 var sun := DirectionalLight3D.new()
 var moon := DirectionalLight3D.new()
@@ -190,8 +191,8 @@ var waters: Array[ShaderMaterial] = []
 var rock_noise := FastNoiseLite.new()
 var supply_caches: Array[Node3D] = []
 var unseen_places: Array = []        # [position, name] of every place you haven't walked up to yet
-const HOWL := preload("res://audio/howl.wav")
-const LOWLIGHT_HOWL := preload("res://audio/lowlight_howl.wav")   # the boss has a throat of his own
+const HOWL := preload("res://audio/howl.ogg")
+const LOWLIGHT_HOWL := preload("res://audio/lowlight_howl.ogg")   # the boss has a throat of his own
 var howl := AudioStreamPlayer3D.new()
 var howl_timer := 7.0
 var warned_climb := false
@@ -599,6 +600,8 @@ func _ready() -> void:
 	add_child(howl)
 	add_child(sound)
 	sound.setup(self)
+	add_child(score)
+	score.setup(self)
 	add_child(voices)
 	voices.setup(self)
 	camera.add_child(arms)
@@ -5916,6 +5919,8 @@ func finish(won: bool, reason: String) -> void:
 	ended = true
 	if playtest != null:
 		playtest.finished(won, reason)
+	if won:
+		score.once("dawn")
 	if kill_creature != null:
 		notice.hide()  # shown once the kill has played (see _process)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

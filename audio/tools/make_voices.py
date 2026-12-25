@@ -3,10 +3,10 @@
 Nothing here keeps a beat. Every flutter, catch and drip gets its own time and strength from a seeded dice, because
 machines repeat themselves and throats don't.
 
-Run it from the game folder:  python audio/tools/make_voices.py     (needs numpy and scipy)
+Run it from the game folder:  python audio/tools/make_voices.py     (needs numpy, scipy and ffmpeg)
 """
 import os
-import wave
+import subprocess
 
 import numpy as np
 from scipy.signal import butter, sosfilt
@@ -19,26 +19,29 @@ AUDIO = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 
 def load(name, slow=1.0):
     """A recording in mono. slow=2 plays it at half speed, an octave down."""
-    with wave.open(os.path.join(AUDIO, name + '.wav')) as file:
-        sound = np.frombuffer(file.readframes(file.getnframes()), '<i2').astype(float) / 32768
-        sound = sound.reshape(-1, file.getnchannels()).mean(1)
-        length = int(len(sound) * RATE / file.getframerate() * slow)
-    return np.interp(np.linspace(0, len(sound) - 1, length), np.arange(len(sound)), sound)
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', os.path.join(AUDIO, name + '.ogg'), '-f', 'f32le', '-ac', '1', '-ar', str(RATE), '-'],
+                         capture_output=True, check=True).stdout
+    sound = np.frombuffer(raw, '<f4').astype(float)
+    return np.interp(np.linspace(0, len(sound) - 1, int(len(sound) * slow)), np.arange(len(sound)), sound)
+
+
+def write(name, sound, quality=6):
+    """Writes audio/<name>.ogg. One row of samples is mono, two are stereo."""
+    sound = np.atleast_2d(sound).astype('<f4')
+    file = os.path.join(AUDIO, name + '.ogg')
+    os.makedirs(os.path.dirname(file), exist_ok=True)
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(RATE), '-ac', str(len(sound)), '-i', '-', '-c:a', 'libvorbis', '-q:a', str(quality),
+                    '-map_metadata', '-1', '-fflags', '+bitexact', '-flags:a', '+bitexact', file], input=sound.T.tobytes(), check=True)
+    return file
 
 
 def save(name, take, sound, peak):
-    """Writes audio/creatures/<name>/<take>.wav, with the ends faded so that they never click."""
+    """Writes audio/creatures/<name>/<take>.ogg, with the ends faded so that they never click."""
     sound = loud(band(sound, low=40), peak)
     fade = min(len(sound) // 2, int(0.012 * RATE))
     sound[:fade // 3] *= np.linspace(0, 1, fade // 3)
     sound[-fade:] *= np.linspace(1, 0, fade)
-    folder = os.path.join(AUDIO, 'creatures', name)
-    os.makedirs(folder, exist_ok=True)
-    with wave.open(os.path.join(folder, f'{take:02d}.wav'), 'wb') as file:
-        file.setnchannels(1)
-        file.setsampwidth(2)
-        file.setframerate(RATE)
-        file.writeframes((sound * 32767).astype('<i2').tobytes())
+    write(f'creatures/{name}/{take:02d}', sound)
 
 
 # ---- shaping a sound ----------------------------------------------------------------------------

@@ -31,7 +31,7 @@ var g  # island.gd
 var preset := "Medium"
 var sensitivity := 1.0           # x the base turn rate
 var volume := 0.8                # 0..1
-var mix := {"Effects": 1.0, "Ambience": 0.8, "Creatures": 1.0}  # sound pass: per-bus levels (world/sound.gd buses), 0..1
+var mix := {"Effects": 1.0, "Ambience": 0.8, "Creatures": 1.0, "Music": 0.8}  # sound pass: per-bus levels (world/sound.gd buses), 0..1
 var fullscreen := true
 var show_fps := false
 var head_bob := 1.0               # player/arms.gd: head bob, landing dip and lean (0 turns them off)
