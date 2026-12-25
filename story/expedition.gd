@@ -1415,7 +1415,7 @@ func indoor_at(p: Vector3) -> float:
 		return 0.8 if c == mine_cells.back() else 1.0
 	if inside_lighthouse(p):
 		return 0.7
-	return 0.5 if sheltered(p) or in_station(p) else 0.0
+	return maxf(0.5 if sheltered(p) or in_station(p) else 0.0, g.hideouts.indoor_at(p))
 
 func new_day() -> void:
 	day += 1

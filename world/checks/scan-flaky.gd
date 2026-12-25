@@ -47,7 +47,7 @@ func scan():
 		root.add_child(g)
 		await physics_frame
 		await physics_frame
-		var what: String = blocker(g, g.cave + Vector3(0, 1, -4), g.cave + Vector3(0, 1, 1))
+		var what: String = blocker(g, g.hideouts.cave_pose * Vector3(0, 1, -4), g.hideouts.cave_pose * Vector3(0, 1, 1))
 		if what != "":
 			failures += 1
 			print("FAIL seed %d: cave interior blocked by %s" % [seed_value, what])

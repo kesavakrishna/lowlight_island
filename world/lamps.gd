@@ -16,6 +16,8 @@ class Lamp:
 	var blinks := false
 	var dies := true            # false: it falters, but the dark can't put it out
 	var life := 1.0             # 0 out, 1 burning
+	var moths: MultiMeshInstance3D   # they scatter when it goes out, or when something comes too near
+	var gathered := 1.0
 
 var g                         # island.gd
 var lamps: Array[Lamp] = []
@@ -61,6 +63,9 @@ func _process(delta: float) -> void:
 		lamp.light.light_energy = lamp.bright*level
 		if lamp.glass != null:
 			lamp.glass.emission_energy_multiplier = lamp.glow*level
+		if lamp.moths != null:
+			lamp.gathered = move_toward(lamp.gathered, 1.0 if lamp.life > 0.5 and danger < 0.45 else 0.0, delta*(0.12 if lamp.gathered < 1.0 and danger < 0.45 else 1.1))
+			lamp.moths.set_instance_shader_parameter("gathered", lamp.gathered)
 	# The beam trails a little behind your eyes, as if you held the torch in your hand.
 	var eyes: Basis = g.camera.global_basis.orthonormalized()
 	g.light.global_basis = g.light.global_basis.orthonormalized().slerp(eyes, minf(delta*16.0, 1.0))

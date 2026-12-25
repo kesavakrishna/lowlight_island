@@ -63,7 +63,7 @@ func check_run() -> void:
 		check(game.blocked(rock.position+Vector3.UP*22,rock.position), "rock top blocks collision")
 		var start := Transform3D(Basis.IDENTITY,rock.position+Vector3.UP*20)
 		check(game.player.test_move(start, Vector3.DOWN*21), "player capsule collides with rock")
-		check(not game.blocked(game.cave+Vector3(0,1,-4),game.cave+Vector3(0,1,1)), "cave has usable interior")
+		check(not game.blocked(game.hideouts.cave_pose*Vector3(0,1,-4),game.hideouts.cave_pose*Vector3(0,1,1)), "cave has usable interior")
 		game.player.position = game.supply_spot
 		game.interact()
 		check(game.wood == 4, "collect planks")

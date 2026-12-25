@@ -155,15 +155,18 @@ func free_near(x: float, z: float, room: float) -> Vector2:
 				return at
 	return Vector2(x, z)
 
-# A burning oil lantern. It falters when something is near (world/lamps.gd).
 func lantern(x: float, y: float, z: float, bright: float, reach: float) -> void:
-	var body := put("lantern", x, y, z, 35.0)
-	var flame: MeshInstance3D = g.props.put("flame", body, Vector3.ZERO)
+	burn(put("lantern", x, y, z, 35.0), bright, reach)
+
+# Light a lantern, or a candle, whose flame sits `lower`. It falters when something is near (world/lamps.gd).
+func burn(body: MeshInstance3D, bright: float, reach: float, lower := 0.0) -> void:
+	var flame: MeshInstance3D = g.props.put("flame", body, Vector3.DOWN*lower)
 	var fire: StandardMaterial3D = s.glow_material(Color("ffb45e"), 4.0)
 	flame.material_override = fire
 	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # or its own frame would black out the room
-	g.lamps.add(glow_light(body, 0.17, Color("ffac5c"), bright, reach, true), fire)
+	g.lamps.add(glow_light(body, 0.17-lower, Color("ffac5c"), bright, reach, true), fire)
+	g.lamps.lamps.back().moths = g.critters.moths_at(body, 0.2-lower)
 
 # A lantern on a post, on the way to a door. It lights only its own patch of ground, so that whatever comes out of the door
 # is a shape against the light behind it. Two in a row show you how fast the dark is coming (world/mood.gd).

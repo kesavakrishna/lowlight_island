@@ -2,7 +2,7 @@ extends Node
 # The modelled props. Each kit in props/<kit>/ is one GLB of named meshes that share one painted material, so a room full
 # of them costs little to draw. Place one by its name: put("lantern", parent, position, turn).
 
-const KITS := ["plane", "boat", "house", "items", "coast", "mine", "built"]
+const KITS := ["plane", "boat", "house", "items", "coast", "mine", "built", "life"]
 const SMALL := 0.7  # metres; anything smaller isn't drawn from far away
 const LAMP_BLOCKER := 32  # the render layer of whatever throws a shadow in lamplight: walls, props and creatures
 

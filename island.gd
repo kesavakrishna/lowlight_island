@@ -96,6 +96,7 @@ var light := SpotLight3D.new()
 var spill := OmniLight3D.new()  # the little of its light that falls round your feet
 var lamps := preload("res://world/lamps.gd").new()  # every lamp that can flicker, your flashlight included
 var mood := preload("res://world/mood.gd").new()  # how the island shows that something is hunting you
+var hideouts := preload("res://world/hideouts.gd").new()  # the cave and the lookout near the crash
 var doors := preload("res://world/doors.gd").new()  # doors left ajar, which slam and jam during a hunt
 var props := preload("res://world/props.gd").new()  # the modelled things: wrecks, furniture, items
 var sun := DirectionalLight3D.new()
@@ -248,7 +249,7 @@ var voices := preload("res://creatures/voices.gd").new()
 var arms := preload("res://player/arms.gd").new()   # first-person arms and head motion (player/arms.gd)
 var eye_height := 1.65        # sound pass: footsteps, ambience, water, weather, and how far your noise carries
 var daylight := 1.0                  # 0 at night, 1 by day (update_light); the ambience follows it
-var critters := preload("res://world/critters.gd").new()  # World v7: butterflies, fish and frogs (ambient)
+var critters := preload("res://world/critters.gd").new()  # World v7: moths, fish and frogs (ambient)
 var spawn_rules := preload("res://world/spawn_rules.gd").new()  # World v7: per-model spawn rules
 var reef := preload("res://world/reef.gd").new()          # the showcase lagoon's coral and sea grass
 var indoor := 0.0                    # 0 outside, 1 deep in the mine (eased): dims the ambient light
@@ -316,6 +317,7 @@ func generate_layout() -> void:
 	tree = field + side * 17.0
 	deck_center = tree + side * 2.65 + axis * 1.35
 	cave = field - side * 19.0
+	hideouts.choose_cave()
 	radio = axis * rng.randf_range(96,122) + side * rng.randf_range(-7.0, 7.0)
 	dock = -axis*40.0
 	while coast_depth(dock) > 6.0 and dock.length() < 1500.0: dock -= axis*2.0
@@ -450,7 +452,7 @@ const LOAD_PLAN := {
 	"trails.build": [32040, "Growing the rainforest"], "ecology.reserve_nursewood": [32070, "Growing the rainforest"],
 	"build_rainforest": [32210, "Growing the jungle"], "build_jungle": [32490, "Growing the understory"],
 	"add_understory": [32660, "Growing the forests across the island"], "plant_outer_island": [41020, "Planting the forest floor"],
-	"dress_forest_floor": [41370, "Planting the forest floor"], "batch_forest": [41370, "Building the treehouse"],
+	"dress_forest_floor": [41370, "Planting the forest floor"], "batch_forest": [41370, "Building the lookout"],
 	"build_treehouse": [41400, "Hanging the leaves"], "add_leaves": [41480, "Growing the grass"],
 	"add_grass": [46110, "Dressing the riverbanks"], "karst.dress_water": [46220, "Weathering the cliffs"],
 	"karst.skin_steep": [50490, "Carpeting the forest floor"], "floor_cover": [52280, "Scattering logs and stones"],
@@ -525,6 +527,8 @@ func _ready() -> void:
 	add_child(mood)
 	doors.g = self  # before the buildings go up: they hang their doors here
 	add_child(doors)
+	hideouts.g = self
+	add_child(hideouts)
 	if story_enabled:
 		story = preload("res://story/expedition.gd").new()
 		story.g = self
@@ -1059,7 +1063,6 @@ func build_world() -> void:
 	water.build()  # water map, the sea, the underwater view, ripples, glow
 	rock_noise.seed = rng.randi()
 	rock_noise.frequency = 2.1
-	var rock := rock_mesh()
 	karst.setup(self)
 	keep_alive()
 	karst.place_karst()
@@ -1100,6 +1103,7 @@ func build_world() -> void:
 			add_tree(spot,[15.0,19.0,8.0,9.0][variant]*rng.randf_range(.82,1.14),false,3+variant)
 		else:
 			add_tree(spot,height,false,1 if size > 0.44 and height < 20.0 else 0)
+	hideouts.choose_lookout()
 	add_tree(tree,29.0,true)
 	add_understory(grove)
 	await stage("add_understory")
@@ -1120,16 +1124,9 @@ func build_world() -> void:
 	await stage("dress_forest_floor")
 	batch_forest()
 	await stage("batch_forest")
-	build_treehouse()
+	critters.setup(self)  # before the first lamp, which has moths round it
+	hideouts.build_lookout()
 	await stage("build_treehouse")
-	for x in [-3.55,3.55]:
-		solid_rock(rock,cave+Vector3(x,1.4,-1.15),Vector3(3.2,5.2,4.6))
-		solid_rock(rock,cave+Vector3(x,1.5,1.55),Vector3(3.15,4.9,4.8))
-		var frame := box(cave+Vector3(signf(x)*2.1,1.1,-2.65),Vector3(0.31,2.25,0.42),Color("5c4b38"))
-		surface(frame.get_child(0),Color("5c4b38"),Vector3(13,0.75,13),0.38)
-	solid_rock(rock,cave+Vector3(0,3.65,0),Vector3(9.5,3.4,8))
-	solid_rock(rock,cave+Vector3(0,1.2,3.45),Vector3(8,4.1,3.4))
-	timber(self,cave+Vector3(0,2.1,-2.65),Vector3(4.3,0.24,0.28),Color("69503a"))
 	for i in range(43):
 		var angle := rng.randf_range(0,TAU)
 		var spot := Vector3(cos(angle),0,sin(angle))*rng.randf_range(14,81)
@@ -1142,18 +1139,13 @@ func build_world() -> void:
 		var size := rng.randf_range(0.8,2.15)
 		spot.y = elevation(spot)
 		solid_rock(flora[OUTCROPS[i%5] if i%3==0 else STONES[i%5]],spot-Vector3.UP*.12,Vector3(size*1.4,size*.78,size))
-	door = box(cave + Vector3(0,1.0,-2.65), Vector3(4,2,0.23), Color("755437"))
-	door.get_child(0).hide()
-	for i in range(10):
-		timber(door,Vector3(-1.8+i*0.4,0,0),Vector3(0.395,1.98,0.19),Color("755638").lightened((i%3)*0.035))
-	for level in [-0.52,0.55]:
-		timber(door,Vector3(0,level,-0.13),Vector3(4.05,0.15,0.1),Color("513822"))
-	set_door_closed(false)
+	hideouts.build_cave()
 	# The radio mast and dock pier belonged to the removed six-minute rescue; the positions stay as
 	# generator anchors until the water update replaces the island layout.
-	story.dressing.crash_site()
+	if story != null:
+		story.dressing.crash_site()
 	supply_spot = -axis * 3.1 + side * 1.4
-	for location in [supply_spot, field-axis*8.0, cave+Vector3.FORWARD*4.2, radio-axis*7.0]:
+	for location in [supply_spot, field-axis*8.0, hideouts.cave_pose*Vector3(1.9,0,-4.3), radio-axis*7.0]:
 		var cache := Node3D.new()
 		add_child(cache)
 		cache.position = location
@@ -1163,7 +1155,7 @@ func build_world() -> void:
 		glint(cache,0.5)
 		supply_caches.append(cache)
 	rng.randf_range(-6,6)  # the old battery's draw: keeps every island identical until the water update
-	name_place(tree,"Treehouse")
+	name_place(tree,"Lookout")
 	name_place(cave,"Cave")
 	for basin in range(swamps.size()):
 		var marsh:=swamps[basin]
@@ -1174,7 +1166,7 @@ func build_world() -> void:
 			cover.append(marsh + Vector3(cos(angle)*basin_sizes[basin].x*.9,0,sin(angle)*basin_sizes[basin].y*.9)*amount)
 	for i in range(28):
 		var spot := axis * rng.randf_range(-66,63) + side * rng.randf_range(-36,36)
-		if spot.distance_to(cave) > 6 and spot.distance_to(tree) > 5 and spot.length() < 73:
+		if Vector2(spot.x-cave.x,spot.z-cave.z).length() > 6 and spot.distance_to(tree) > 5 and spot.length() < 73:
 			cover.append(spot)
 	for i in range(cover.size()):
 		cover[i].y = elevation(cover[i])
@@ -1238,7 +1230,6 @@ func build_world() -> void:
 	floaters.setup(self,water)
 	add_child(floaters)
 	floaters.build()
-	critters.setup(self)
 	critters.build()
 	await stage("critters.build")
 	await stage("floaters.build")
@@ -2858,34 +2849,6 @@ func solid_rock(shape: Mesh, pos: Vector3, size: Vector3) -> void:
 	obj.material_override = karst.model_material if shape.resource_path.begins_with("res://flora/") else karst.material
 	obj.create_convex_collision(true,false)
 
-func build_treehouse() -> void:
-	var platform := box(deck_center + Vector3.UP * 4, Vector3(5,0.35,5), Color("664932"))
-	platform.set_meta("climbable",true)
-	platform.rotation.y = atan2(-axis.z, axis.x)
-	platform.get_child(0).hide()
-	for i in range(13):
-		timber(platform,Vector3(-2.31+i*0.385,0.05,0),Vector3(0.378,0.25,5),Color("735639").lightened((i%4)*0.04))
-	for x in [-1.9,1.9]:
-		var brace := timber(platform,Vector3(x,-0.9,-0.65),Vector3(0.17,2.1,0.17),Color("60452d"))
-		brace.rotation.x = -0.64
-		for z in [-2.31,2.31]:
-			timber(platform,Vector3(x,0.59,z),Vector3(0.15,1.12,0.15),Color("76583b"))
-		timber(platform,Vector3(x,0.92,0.9),Vector3(0.12,0.12,2.95),Color("866344"))
-	landmark_perch.platform = platform
-	var ladder := Node3D.new()
-	add_child(ladder)
-	ladder.position = landmark_perch.base
-	ladder.rotation.y = platform.rotation.y + PI*0.5
-	for x in [-0.49,0.49]:
-		timber(ladder,Vector3(x,2.05,0),Vector3(0.125,4.19,0.12),Color("806346"))
-	for i in range(12):
-		timber(ladder,Vector3(0,0.24+i*0.34,0),Vector3(1.02,0.088,0.12),Color("a07b54"))
-	var rope_mesh := CylinderMesh.new()
-	rope_mesh.height = 4.04
-	rope_mesh.top_radius = 0.035
-	rope_mesh.bottom_radius = 0.035
-	mesh(platform,rope_mesh,Vector3(1.45,-1.9,2.53),Color("a48b5e"))
-
 # Speed pass: tree_sites is append-only, so a 16 m grid indexes each site (into every cell its radius plus
 # the largest clearance asked for reaches) as it is first needed; a query reads only its own cell.
 const SITE_CELL := 16.0
@@ -3649,8 +3612,8 @@ func add_tree_perches(pos: Vector3, height: float, width: float, heading: Vector
 	spot.reach = reach*pose.basis.x.length()+1.0
 	spot.heading = heading
 	if landmark:
-		spot.base = deck_center + side*2.05 + axis*1.10
-		spot.seat = deck_center + Vector3.UP*4.18
+		spot.base = hideouts.ladder_foot()
+		spot.seat = deck_center + Vector3.UP*hideouts.DECK_UP
 		spot.climb_anchor = Vector3(spot.base.x,spot.seat.y+0.10,spot.base.z)
 		spot.approach = heading
 		spot.step_off = spot.climb_anchor
@@ -4169,9 +4132,9 @@ func update_phantom(delta: float) -> void:
 	sound.spot("creatures/house/whisper", camera.global_position+camera.global_basis.z*1.5, -10.0)
 
 func break_door() -> void:
-	set_door_closed(false)
 	door_broken = true
-	show_message("The cave door broke!")
+	sound.spot("creatures/house/bang", door.position, 3.0)
+	set_door_closed(false)
 	if coop != null:
 		coop.world_event("door", [door_built, door_broken, false])
 
@@ -4781,6 +4744,7 @@ func set_door_closed(closed: bool) -> void:
 		sound.spot("actions/door_shut" if closed else "actions/door_open", door.position, 0.0)
 	door.visible = closed
 	door.collision_layer = 1 if closed else 0
+	hideouts.show_door()
 
 func interact() -> void:
 	var key := action()
@@ -4811,9 +4775,10 @@ func interact() -> void:
 				climb_path.append_array(trunk_arc(perch,perch.climb_anchor.y,perch.approach,perch.heading))
 			climb_path.append(perch.seat)
 		"descend":
-			var landing := deck_center + side*2.65 + axis*1.45 + Vector3.UP*0.05
-			if perch == landmark_perch and player.position.distance_to(landing+Vector3.UP*4.15) < 2.3:
-				climb_path = PackedVector3Array([landing+Vector3.UP*4.15,landing])
+			var foot := landmark_perch.base + Vector3.UP*0.05
+			var ladder_top := Vector3(foot.x,landmark_perch.seat.y,foot.z)
+			if perch == landmark_perch and player.position.distance_to(ladder_top) < 2.3:
+				climb_path = PackedVector3Array([ladder_top,foot])
 			elif perch != landmark_perch and perch != landmark_perch.higher:
 				# Round the trunk at the current height to the climbing side, then down to the ground.
 				var root := lower_of(perch)
@@ -4842,7 +4807,7 @@ func interact() -> void:
 			set_door_closed(false)
 			share_door()
 		"close_door":
-			if absf(player.position.z - door.position.z) > 0.55:
+			if hideouts.door_clear(player.position):
 				set_door_closed(true)
 		_:
 			if key != "" and not floaters.interact(key) and story != null:
@@ -5030,31 +4995,25 @@ func build_branch_platform() -> void:
 	hint("platform", "Look at the edge of the platform and press %s to stand a screen on it." % Prefs.key_name("screen"), true)
 
 func make_platform(spot: Transform3D, perch_index: int) -> void:
-	var platform := box(spot.origin,Vector3(2.56,0.22,2.3),Color("6c5032"))
+	var platform := box(spot.origin,Vector3(2.56,0.22,2.3),Color.BLACK)
 	platform.set_meta("climbable",true)
 	platform.basis = spot.basis
 	branch_platforms.append(platform)
 	platform.get_child(0).hide()
-	for i in range(7):
-		timber(platform,Vector3(-1.09+i*0.364,0,0),Vector3(0.358,0.22,2.3),Color("735639").lightened((i%3)*0.035))
-	for x in [-0.87,0.87]:
-		var support := timber(platform,Vector3(x,-0.53,-0.42),Vector3(0.11,1.3,0.11),Color("64472e"))
-		support.rotation.x = -0.72
+	props.put("platform",platform,Vector3.ZERO)
 	if perch_index >= 0 and perch_index < perches.size():
 		perches[perch_index].platform = platform
 
 func make_screen(pos: Vector3, angle: float) -> void:
-	var panel := box(pos,Vector3(1.46,1.13,0.14),Color("77573b"))
+	var panel := box(pos,Vector3(1.46,1.13,0.14),Color.BLACK)
 	panel.rotation.y = angle
 	panel.collision_layer = 4
 	panel.get_child(0).hide()
-	for i in range(5):
-		timber(panel,Vector3(0,-0.45+i*0.225,0),Vector3(1.46,0.225,0.14),Color("705234").lightened((i%3)*0.04))
+	# Which of the two it looks like depends on where it stands, so that a whole crew sees the same one.
+	props.put("screen_a" if posmod(roundi(pos.x+pos.z),2) == 0 else "screen_b",panel,Vector3.ZERO)
 
 func setup_build_preview() -> void:
-	var panel := BoxMesh.new()
-	panel.size = Vector3(1.46,1.13,0.14)
-	preview = mesh(self,panel,Vector3.ZERO,Color.WHITE)
+	preview = mesh(self,props.meshes.screen_a,Vector3.ZERO,Color.WHITE)
 	preview_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	preview_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	preview.material_override = preview_material
@@ -5702,7 +5661,7 @@ func update_creature(delta: float, sprinting: bool) -> void:
 	var f_perch := perch_of(f)
 	var offset: Vector3 = f.position - creature.position
 	var distance := offset.length()
-	var inside_cave: bool = f.position.distance_to(cave) < 2.3
+	var inside_cave: bool = hideouts.inside(f.position)
 	var hidden: bool = door.visible and inside_cave
 	if f.leafy and distance > 5.5 and not f.climbing:
 		hidden = true
@@ -5766,8 +5725,7 @@ func update_creature(delta: float, sprinting: bool) -> void:
 			pursuing_perch = null
 			creature_up = false
 	if door.visible and inside_cave and chase and distance < 5.0:
-		goal = door.position + Vector3.FORWARD * 0.85
-		goal.y = 0.0
+		goal = hideouts.doorstep()
 		door_pressure += delta
 		if door_pressure >= 2.5:
 			break_door()
@@ -5900,6 +5858,8 @@ func alert_boost() -> float:
 func foliage_hidden(reach := 1.0) -> bool:
 	if story != null and story.sheltered(player.position):
 		return true  # inside the keeper's cabin
+	if door.visible and hideouts.inside(player.position):
+		return true  # in the cave, with the door shut
 	for bush in bushes:
 		if player.position.distance_squared_to(bush) < 1.05*1.05*reach*reach:
 			return true
