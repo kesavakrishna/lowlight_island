@@ -43,6 +43,8 @@ const PAGES := [
 	["Village notice", "Nailed to a post by the well, the paint nearly gone. Someone has scratched underneath",
 		[["printer", "BY ORDER OF THE KEEPER: NO FIRES AFTER DARK. NO RUNNING. NO LIGHTS ON THE RIDGE IN A STORM. THE TOWER IS FOR WATCHING, NOT FOR SIGNALLING."],
 		["shaky", "the tower lets you see where they sleep"]]],
+	["The keeper's note in the skiff", "Tucked under the seat of a skiff pulled up on a far beach",
+		[["keeper", "I've taken the motor apart. If I can't trust myself with a boat at night, nobody else gets one.\n\nTHE MOTOR HEAD - in the old wreck.\nTHE PETROL - a can in the plane in the marsh.\nTHE OARS - with the nets in the fisherman's hut.\n\nIt only floats on the night tide. The motor is slow to warm and as loud as a gun, and they will all come to it. Have everyone at the water before you pull the cord."]]],
 ]
 const SAVE_PATH := "user://expedition_save.json"
 const LORE_PATH := "user://expedition_lore.json"
@@ -118,6 +120,8 @@ var sites = preload("res://story/sites.gd").new()
 var dressing = preload("res://story/dressing.gd").new()  # the furniture and traces in every place
 var gear = preload("res://story/gear.gd").new()          # the lantern, smoke pots and bitter herbs
 var zipline = preload("res://story/zipline.gd").new()    # the old cable down from the summit
+var skiff = preload("res://story/skiff.gd").new()        # the keeper's skiff: the second way off
+var machete = preload("res://story/machete.gd").new()    # the keeper's machete: planks from fallen trunks
 
 # Built pieces
 var lamp_light: OmniLight3D
@@ -151,6 +155,8 @@ func plan() -> void:
 	dressing.setup(g, self)
 	gear.setup(g, self)
 	zipline.setup(g, self)
+	skiff.setup(self)
+	machete.setup(self)
 	plan_cabin()
 	plan_lighthouse()
 	plan_mine()
@@ -160,6 +166,7 @@ func plan() -> void:
 	plan_ropes()
 	sites.plan()
 	zipline.plan()
+	skiff.plan()
 	dressing.clear_ground()
 
 func reserve(p: Vector3, radius: float) -> void:
@@ -474,9 +481,14 @@ func build() -> void:
 	sites.build()
 	gear.build()
 	zipline.build()
+	skiff.build()
 	threats.build()
 	weather.build()
 	setup_ui()
+
+# A plain board or bar, for small things that have no model of their own (story/skiff.gd).
+func wood(parent: Node3D, pos: Vector3, size: Vector3, tint := Color("6f5235")) -> MeshInstance3D:
+	return g.timber(parent, pos, size, tint)
 
 # A solid board whose top surface runs from a to b (ramps, walkways, jetty).
 func slab(a: Vector3, b: Vector3, width: float, thick: float, color: Color) -> StaticBody3D:
@@ -1037,6 +1049,12 @@ func action() -> String:
 		return "pry" if item.id == "lens" else "story_pickup"
 	if not near_rope().is_empty():
 		return "rope"
+	var chop: String = machete.action()
+	if chop != "":
+		return chop
+	var boat: String = skiff.action()
+	if boat != "":
+		return boat
 	var site: String = sites.action()
 	if site == "":
 		site = zipline.action()
@@ -1063,12 +1081,19 @@ func label(key: String) -> String:
 		"lh_reinforce": return "Reinforce the door with a plank (door %d / %d)" % [roundi(door_hp), roundi(DOOR_MAX)]
 		"rest": return "Rest and save (day %d)" % day
 		"jammed": return "Force the door"
+		"chop": return "Chop planks from the fallen trunk" if machete.chopping < 0 else "Chopping..."
+		"skiff_fit", "skiff_start", "skiff_board": return skiff.label(key)
 	var site: String = sites.label(key)+zipline.label(key)
 	return site if site != "" else key
 
 func interact(key: String) -> void:
 	match key:
 		"story_pickup": take(near_pickup())
+		"chop":
+			if machete.chopping < 0:
+				machete.start_chop()
+		"skiff_fit", "skiff_start", "skiff_board":
+			skiff.interact(key)
 		"jammed":
 			g.sound.spot("creatures/house/bang", g.doors.jammed_near(g.player.position).middle+Vector3.UP, -10.0)
 			g.show_message("It won't open!", 1.5)
@@ -1192,7 +1217,9 @@ func apply_take(p: Dictionary, mine: bool, by := 0) -> void:
 			"decoys": "two decoys", "bandages2": "two bandages (H)", "bandage": "a bandage (H)", "planks": "six planks",
 			"glowsticks": "six glow sticks (2 to drop one)", "lantern": "the keeper's lantern (%s to light it)" % g.Prefs.key_name("lantern"),
 			"smokepots": "three smoke pots (%s to set one down)" % g.Prefs.key_name("smoke"), "herbs": "two bunches of bitter herbs (%s to rub one on)" % g.Prefs.key_name("herbs"),
-			"pulley": "the pulley. There is an old cable below the weather station"}
+			"pulley": "the pulley. There is an old cable below the weather station",
+			"motor_head": "the skiff's motor head", "petrol": "the can of petrol for the skiff", "oars": "the skiff's oars",
+			"machete": "a machete (E at a fallen trunk for planks)"}
 		match p.item:
 			"flaregun": flares += 3
 			"decoys": g.decoys += 2
@@ -1204,7 +1231,8 @@ func apply_take(p: Dictionary, mine: bool, by := 0) -> void:
 			"herbs": gear.herbs += 2
 		items[p.item] = true
 		update_load()
-		g.sound.act({"planks": "planks", "core": "metal", "fuel": "metal"}.get(p.item, "take"), -6.0, 4.0 if p.item in ["planks", "core", "fuel"] else 0.0)
+		g.sound.act({"planks": "planks", "core": "metal", "fuel": "metal", "motor_head": "metal", "petrol": "metal"}.get(p.item, "take"), -6.0,
+			4.0 if p.item in ["planks", "core", "fuel", "motor_head", "petrol"] else 0.0)
 		g.show_message("You take %s." % named[p.item], 3.5)
 		if p.item == "core":
 			for s in sleepers:   # lifting it off the crate makes a noise
@@ -1288,7 +1316,7 @@ func save_crew() -> void:
 		"taken": pickups.filter(func(x: Dictionary) -> bool: return x.taken).map(func(x: Dictionary) -> String: return x.id),
 		"alert": threats.alert, "door_closed": door_closed, "door_broken": door_broken, "door_hp": door_hp, "collapsed": collapsed,
 		"today": weather.today, "tonight": weather.tonight, "storm_start": weather.storm_start, "storm_end": weather.storm_end,
-		"landslide": weather.landslide, "cable": zipline.fitted, "crew": g.coop.crew_inventories()}
+		"landslide": weather.landslide, "cable": zipline.fitted, "crew": g.coop.crew_inventories(), "skiff": skiff.world(), "machete": machete.world()}
 	var file := FileAccess.open(crew_save_path, FileAccess.WRITE)
 	if file != null:
 		file.store_string(JSON.stringify(data))
@@ -1302,6 +1330,8 @@ static func read_crew_save() -> Dictionary:
 # Co-op: every game restores the shared story, then its own player's gear (by name).
 func restore_crew(data: Dictionary) -> void:
 	day = int(data.day)
+	skiff.set_world(data.get("skiff", {}))
+	machete.set_world(data.get("machete", {}))
 	g.time = float(data.time)
 	for part in data.installed:
 		installed[part] = true
@@ -1363,7 +1393,7 @@ func save_game() -> void:
 		"wood": g.wood, "decoys": g.decoys, "flares": flares, "bandages": bandages, "glowsticks": glowsticks, "injured": injured,
 		"smokepots": gear.smokepots, "herbs": gear.herbs, "cable": zipline.fitted, "alert": threats.alert, "door_closed": door_closed, "door_broken": door_broken, "door_hp": door_hp, "collapsed": collapsed,
 		"today": weather.today, "tonight": weather.tonight, "storm_start": weather.storm_start, "storm_end": weather.storm_end,
-		"landslide": weather.landslide,
+		"landslide": weather.landslide, "skiff": skiff.world(), "machete": machete.world(),
 	}
 	var file := FileAccess.open(save_path, FileAccess.WRITE)
 	if file != null:
@@ -1396,6 +1426,8 @@ func restore(data: Dictionary) -> void:
 	glowsticks = int(data.glowsticks)
 	gear.smokepots = int(data.get("smokepots", 0))   # (not in saves from before 24 December 2026)
 	gear.herbs = int(data.get("herbs", 0))
+	skiff.set_world(data.get("skiff", {}))
+	machete.set_world(data.get("machete", {}))
 	injured = bool(data.injured)
 	threats.alert = float(data.alert)
 	door_hp = float(data.door_hp)
@@ -1430,7 +1462,7 @@ func restore(data: Dictionary) -> void:
 # The fuel can is a heavy load (island.carrying: slower, a hop instead of a jump, no sprinting or tree
 # climbing). An injury also stops sprinting.
 func update_load() -> void:
-	g.carrying = items.has("fuel") and not installed.has("fuel")
+	g.carrying = (items.has("fuel") and not installed.has("fuel")) or items.has("petrol")   # a full can is heavy
 
 func heavy() -> bool:  # no sprinting: injured (the heavy load is island.carrying)
 	return injured
@@ -1522,6 +1554,8 @@ func step(delta: float) -> void:
 	if hurtable:
 		update_breath(delta)
 	update_pry(delta)
+	skiff.step(delta)
+	machete.step(delta)
 	if host():
 		update_sleepers(delta)
 	if g.ended:
@@ -1705,6 +1739,8 @@ func hunt(s: Dictionary, goal: Vector3, speed: float, delta: float) -> float:
 
 # What to do next, in a sentence.
 func goal() -> String:
+	if skiff.goal() != "":
+		return skiff.goal()
 	if not pages.has(1):
 		return "Find the keeper's cabin in the forest" if pages.has(0) else "Search the wreck"
 	if ship_ready:
@@ -1718,9 +1754,9 @@ func leads() -> Array:
 	if not pages.has(1):
 		return [["The cabin", "", cabin]] if pages.has(0) else []
 	if ship_ready:
-		return [["The jetty", "", jetty_end]]
+		return [["The jetty", "", jetty_end]]+skiff.leads()
 	if lit or installed.size() == PARTS.size():
-		return [["The lighthouse", "", lighthouse_door]]
+		return [["The lighthouse", "", lighthouse_door]]+skiff.leads()
 	var out: Array = []
 	var where := {"core": ["the old mine", cell_center(mine_cells.back())], "lens": ["the flooded lab in the lake", lab], "fuel": ["the weather station on the summit", station]}
 	for part in PARTS:
@@ -1736,22 +1772,22 @@ func leads() -> Array:
 		out.append(["A diving mask", "the fisherman's hut", hut])
 	if not items.has("grapple"):
 		out.append(["Rope and grapple", "the gorge camp", camp])
-	return out
+	return out+skiff.leads()
 
 func gear_names() -> Array:
-	var names := {"mask": "a diving mask", "grapple": "rope and grapple", "binoculars": "binoculars", "lantern": "a lantern", "pulley": "a cable pulley"}
+	var names := {"mask": "a diving mask", "grapple": "rope and grapple", "binoculars": "binoculars", "lantern": "a lantern", "pulley": "a cable pulley", "machete": "a machete"}
 	for part in PARTS:
 		names[part] = "the "+PART_NAMES[part].to_lower()
 	var out: Array = []
 	for item in names:
 		if items.has(item) and not installed.has(item):
 			out.append(names[item])
-	return out
+	return out+skiff.gear_names()
 
 # What is about to go wrong. No numbers: how much the island has noticed you, and how near anything is, is for you to
 # feel (world/mood.gd).
 func warnings() -> Array:
-	var out: Array = threats.warnings()+weather.warnings()
+	var out: Array = threats.warnings()+weather.warnings()+skiff.warnings()
 	if stir > 0.05:
 		out.append("Something stirs in the dark" if stir < 0.6 else "It's waking up")
 	if lit and g.night_active() and not door_closed and g.player.position.distance_to(lighthouse) < 20.0:

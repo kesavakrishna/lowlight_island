@@ -59,6 +59,7 @@ func plant(game) -> void:
 				var view: MeshInstance3D = g.place_flora(log_kind, log_pose, 160.0)
 				view.create_convex_collision(true, false)
 				g.tree_sites.append(Vector3(q.x, 4.0, q.z))
+				g.fallen_trunks.append([log_pose*Vector3(-12.0, 0.0, 0.0), log_pose*Vector3(10.5, 0.0, 0.0), 2.3*log_pose.basis.z.length()+1.2])
 				counts.logs += 1
 	print("giants: ", counts)
 

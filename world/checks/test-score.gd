@@ -87,6 +87,7 @@ func check() -> void:
 	report(score.last_scare == first, "a creature behind you makes no sound")
 	game.creature.global_position = game.player.position+ahead*6.0
 	await physics_frame
+	game.daylight = 1.0   # that frame let the island redo its light from the clock, which says night
 	listen(0.5)
 	report(score.last_scare > first, "turn round, and there it is")
 	game.creature.hide()

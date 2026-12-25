@@ -132,6 +132,8 @@ var tree_sites: Array[Vector3] = []
 var jungles: Array[Vector4] = []        # dense jungle patches: centre x, outline phase, centre z, radius
 var jungle_trails: Array[Array] = []    # winding gaps: [centre, along, across, amplitude, frequency, phase]
 var jungle_bridges: Array[Array] = []   # [start seat, end seat] of walkable crossings in the jungle
+var crossing_logs := {}                 # a crossing's end seat -> its log's collider, which may touch that seat
+var grove_bridge := false               # the crossing from the first tree to the lookout tree was laid (dress_grove)
 var canopy_shade := 0.0                 # 0 in the open, 1 deep under a joined jungle canopy (eased)
 var branch_platforms: Array[StaticBody3D] = []   # player-built plank platforms up in trees
 var jump_requested := false             # Space pressed; applied on the next physics step if standing
@@ -219,6 +221,7 @@ var carrying := false
 var crouched := false
 var wood := 0
 var decoys := 2
+var fallen_trunks: Array = []   # [one end, the other end, reach] of every fallen trunk, on the ground (story/machete.gd)
 var stamina := 100.0
 var chase := false
 var detection := 0.0
@@ -869,6 +872,20 @@ func surface(obj: MeshInstance3D, color: Color, grain: Vector3, variation: float
 		shader_material.set_shader_parameter("bark",bark)
 		surfaces[key] = shader_material
 	obj.material_override = surfaces[key]
+
+func timber(parent: Node3D, pos: Vector3, size: Vector3, tint: Color) -> MeshInstance3D:
+	var plank := BoxMesh.new()
+	plank.size = size
+	var obj := mesh(parent, plank, pos, tint)
+	var grain := Vector3(6,6,11)
+	if size.y > size.x and size.y > size.z:
+		grain = Vector3(13,0.75,13)
+	elif size.x > size.z:
+		grain.x = 0.75
+	else:
+		grain.z = 0.75
+	surface(obj,tint,grain,0.38)
+	return obj
 
 func branch(parent: Node3D, start: Vector3, end: Vector3, base_radius: float, tip_radius: float) -> MeshInstance3D:
 	var wood_mesh := CylinderMesh.new()
@@ -2263,7 +2280,11 @@ func open_air(pos: Vector3) -> bool:
 	return canopy_cover(pos) < 0.5 and regional_cover(pos) < 0.6
 
 func dress_grove() -> void:
-	add_crossing(perches[0].higher.seat,landmark_perch.higher.seat)
+	# As in the jungle, a branch across the way leaves the bridge out (on most islands). But these ends are fixed, so wood
+	# low enough to step over (the test body starts 0.95 m up, not 0.72) doesn't count against it.
+	grove_bridge = crossing_clear(perches[0].higher.seat,landmark_perch.higher.seat,0.95)
+	if grove_bridge:
+		add_crossing(perches[0].higher.seat,landmark_perch.higher.seat)
 	for i in range(13):
 		var basin:=i%swamps.size()
 		var pos:=swamps[basin]+Vector3(cos(i*2.4)*basin_sizes[basin].x,0,sin(i*2.4)*basin_sizes[basin].y)
@@ -2288,6 +2309,8 @@ func add_crossing(start: Vector3, end: Vector3) -> void:
 	collision.shape = solid
 	crossing.add_child(collision)
 	add_child(crossing)
+	crossing_logs[start] = crossing.get_rid()
+	crossing_logs[end] = crossing.get_rid()
 	for i in range(7):
 		var t := i/7.0
 		var next := (i+1)/7.0
@@ -3206,7 +3229,7 @@ func grow_jungle(patch: Vector4, plants: Dictionary) -> void:
 
 # Sweep a player-sized capsule along the planned crossing; any branch in the way rejects it.
 # Follows the trunk's own sway (see bridge_point in the crossing model) between the two seats.
-func crossing_clear(start: Vector3, end: Vector3) -> bool:
+func crossing_clear(start: Vector3, end: Vector3, lift := 0.72) -> bool:
 	var space := get_world_3d().direct_space_state
 	var body_shape := CapsuleShape3D.new()
 	body_shape.radius = 0.36
@@ -3219,7 +3242,7 @@ func crossing_clear(start: Vector3, end: Vector3) -> bool:
 	var samples := maxi(13,ceili(start.distance_to(end)*0.76/0.3))
 	for k in range(samples+1):
 		var t := lerpf(0.12,0.88,float(k)/samples)
-		var path := start.lerp(end,t)+across*0.55*sin(t*TAU)+Vector3.UP*(0.85*sin(t*TAU)+0.72)
+		var path := start.lerp(end,t)+across*0.55*sin(t*TAU)+Vector3.UP*(0.85*sin(t*TAU)+lift)
 		query.transform = Transform3D(Basis.IDENTITY,path)
 		if not space.intersect_shape(query,1).is_empty():
 			return false
@@ -3321,6 +3344,8 @@ func add_jungle_plant(plants: Dictionary, kind: String, pose: Transform3D) -> vo
 	if not plants.has(key):
 		plants[key] = []
 	plants[key].append(pose)
+	if kind == "Fallen Trunk Crossing":
+		fallen_trunks.append([pose*Vector3(-7.6, 0.0, 0.0), pose*Vector3(6.0, 0.0, 0.0), 1.2*pose.basis.z.length()+1.2])
 
 # v9 pop-in fix: batch cell size. A species with a distant version swaps near/far per batch, so it batches
 # in 24 m cells (a whole 56 m cell used to swap at once, trees beside the player included).
@@ -4890,6 +4915,8 @@ func refit_blocked_forks() -> void:
 	var seat_free := func(site: TreePerch) -> bool:
 		query.transform = Transform3D(Basis.IDENTITY,site.seat+Vector3.UP*0.6)
 		query.exclude = site.wood
+		if crossing_logs.has(site.seat):
+			query.exclude = site.wood+[crossing_logs[site.seat]]  # a crossing lands on its seat: that log isn't in the way
 		return space.intersect_shape(query,1).is_empty()
 	for root in perches:
 		if root.higher == null:
@@ -5366,7 +5393,7 @@ func chaos_step(delta: float) -> void:
 		chaos_move = Vector3(randf_range(-1, 1), 0, randf_range(-1, 1))
 	player.rotate_y(randf_range(-0.8, 0.8))
 	camera.rotation.x = clampf(camera.rotation.x + randf_range(-0.3, 0.3), -1.2, 1.2)
-	match randi() % 18:
+	match randi() % 19:
 		0: crouched = not crouched
 		1: light.visible = not light.visible
 		2: jump_requested = true
@@ -5400,6 +5427,17 @@ func chaos_step(delta: float) -> void:
 		16:
 			if coop != null and coop.downed_near() != null:
 				coop.start_revive(coop.downed_near())
+		17:
+			if story != null and story.skiff.exists() and not story.skiff.gone and climb_path.is_empty() and not story.zipline.riding:   # the keeper's skiff: its parts, fitting, starting, boarding
+				if story.skiff.afloat() and coop != null and coop.is_host:
+					return   # the host's bot stays ashore: the run goes on after the others leave
+				for pick in story.pickups:
+					if not pick.taken and pick.item in story.skiff.PARTS:
+						story.take(pick)
+				player.position = story.skiff.boat.global_position + Vector3.UP * 1.2
+				player.velocity = Vector3.ZERO
+				perch = null
+				interact()
 		_:
 			pass
 
@@ -5456,7 +5494,9 @@ func unstick(delta: float, move: Vector3) -> bool:
 	var blocked_sides := 0
 	for k in range(8):
 		var dir := Vector3(cos(k*TAU/8.0), 0, sin(k*TAU/8.0))
-		if player.test_move(player.global_transform, dir*0.3+Vector3.UP*0.32):  # lifting, so a slope alone never counts
+		# A wall stops you both lifted (so a slope alone never counts) and level (so a low ceiling, such as the slanting
+		# leg of an arch root you have walked under, doesn't either: you can still walk back out).
+		if player.test_move(player.global_transform, dir*0.3+Vector3.UP*0.32) and player.test_move(player.global_transform, dir*0.3):
 			blocked_sides += 1
 	if blocked_sides < 6:
 		return false
