@@ -70,6 +70,7 @@ func setup(game) -> void:
 		everyone.append(s)
 	g.survivors = everyone
 	g.arms.wear(g.me.jacket())
+	g.own_body.wear(g.me.jacket())
 	Net.peer_left.connect(_on_peer_left)
 	Net.peer_rejoined.connect(_on_peer_rejoined)
 	Net.peer_built.connect(_built)

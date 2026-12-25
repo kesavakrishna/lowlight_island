@@ -139,6 +139,7 @@ Kesav wants the island to feel like a horror game. This goes against some of the
 * **Moths circle the lamps at night and scatter when something comes near.** Frogs and fish are models; a frog's eyes shine back at your flashlight.
 * **You and your friends are the same person:** worn, bandaged, hood up, a rag over the mouth. A friend is a hooded shape until your light finds the eyes. That moment of doubt is on purpose.
 * An icon of its own.
+* **You have a body** (`player/own_body.gd`): look down and there are your legs. Your shadow falls on the wall between you and every lamp, and at first you won't know it is yours. That is on purpose too.
 * Seeds: the cave's levelled ground can shift a few trees (seed 7 has 27 fewer of 4,132). Every story site stays where it was.
 
 ## Order (pictures and tests after each step)

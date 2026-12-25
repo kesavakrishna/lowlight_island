@@ -247,6 +247,7 @@ var floaters := preload("res://world/floaters.gd").new()  # floating logs and cr
 var sound := preload("res://world/sound.gd").new()
 var voices := preload("res://creatures/voices.gd").new()
 var arms := preload("res://player/arms.gd").new()   # first-person arms and head motion (player/arms.gd)
+var own_body := preload("res://player/own_body.gd").new()   # the rest of you, when you look down, and your shadow
 var eye_height := 1.65        # sound pass: footsteps, ambience, water, weather, and how far your noise carries
 var daylight := 1.0                  # 0 at night, 1 by day (update_light); the ambience follows it
 var critters := preload("res://world/critters.gd").new()  # World v7: moths, fish and frogs (ambient)
@@ -602,6 +603,7 @@ func _ready() -> void:
 	voices.setup(self)
 	camera.add_child(arms)
 	arms.setup(self)
+	own_body.setup(self)
 	setup_build_preview()
 	update_light()
 	setup_hud()
@@ -5270,6 +5272,8 @@ func step_world(delta: float) -> void:
 	arms.step(delta, move)
 	camera.position = Vector3(arms.head_offset.x + lean*0.42, eye_height+arms.head_offset.y, 0.0)  # peeking leans the head out
 	camera.rotation.z = arms.roll - lean*0.12
+	refresh_local()
+	own_body.step(delta)
 	update_nerve(delta, move.length_squared() > 0.0)
 	me.noisy = sprinting or (wading and move.length_squared() > 0.0)
 	if coop != null and not coop.is_host:

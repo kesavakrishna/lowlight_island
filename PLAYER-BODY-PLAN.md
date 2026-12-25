@@ -1,6 +1,6 @@
 # Player body and arms: plan (December 2026)
 
-> **24 December 2026 (Kesav): the arms and the co-op body are done, with a new model.** He chose "something more worn and scary" than the passenger below: the survivor in `player/survivor/`, used by `player/arms.gd` and `player/teammate.gd` (see CLAUDE.md). What this plan decided still holds: one person, one skin and one outfit for your hands and the body your friends see. **Still open from it:** your own body and legs when you look down, and your own shadow (stage 4). Both can use `Survivor.glb` as it is. The passenger (`build_passenger.gd`, `player/passenger/`) is not used by the game.
+> **24 December 2026 (Kesav): the arms and the co-op body are done, with a new model.** He chose "something more worn and scary" than the passenger below: the survivor in `player/survivor/`, used by `player/arms.gd` and `player/teammate.gd` (see CLAUDE.md). What this plan decided still holds: one person, one skin and one outfit for your hands and the body your friends see. Your own body when you look down, and your own shadow (stage 4), use the same model: `player/own_body.gd`. The passenger (`build_passenger.gd`, `player/passenger/`) is not used by the game.
 
 ## The owner's decisions (5 December 2026)
 
