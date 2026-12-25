@@ -9,6 +9,7 @@ const SQUEAL_CARRIES := 60.0    # metres: how far creatures hear the pulley
 const HANG := 2.05              # metres from the cable down to your feet
 const HIGH_POST := 4.6          # the cable's height on its posts
 const LOW_POST := 2.9
+const CABLE_POINTS := 40        # the ride's path after the climb up the post: 39 along the cable, then the ground
 
 var s                           # story/expedition.gd
 var g                           # island.gd
@@ -93,16 +94,16 @@ func build() -> void:
 		var back: Vector3 = s.ground(foot+end[2]*1.1)   # a brace behind the post takes the cable's pull
 		beam(g.timber(g, Vector3.ZERO, Vector3(0.14, back.distance_to(foot+Vector3.UP*(tall-0.4)), 0.14), wood), back, foot+Vector3.UP*(tall-0.4))
 	var steel := StandardMaterial3D.new()
-	steel.albedo_color = Color("3a3833")
-	steel.metallic = 0.8
-	steel.roughness = 0.5
+	steel.albedo_color = Color("77736a")   # weathered, pale enough to see against the fog
+	steel.metallic = 0.5
+	steel.roughness = 0.55
 	const PIECES := 16
 	for k in PIECES:
 		var a := cable_at(top, bottom, float(k)/PIECES)
 		var b := cable_at(top, bottom, float(k+1)/PIECES)
 		var wire := CylinderMesh.new()
-		wire.top_radius = 0.014
-		wire.bottom_radius = 0.014
+		wire.top_radius = 0.03
+		wire.bottom_radius = 0.03
 		wire.height = a.distance_to(b)
 		wire.radial_segments = 6
 		wire.rings = 1
@@ -127,8 +128,8 @@ func build() -> void:
 	pulley.basis = Basis.looking_at(along, Vector3.UP)
 	handle = Node3D.new()
 	pulley.add_child(handle)
-	g.props.put("rope", handle, Vector3.DOWN*1.15).scale.y = 1.15
-	g.timber(handle, Vector3.DOWN*1.2, Vector3(0.5, 0.05, 0.05), wood)   # the bar you hang from
+	g.props.put("rope", handle, Vector3.DOWN*0.3).scale.y = 0.3
+	g.timber(handle, Vector3.DOWN*0.32, Vector3(0.5, 0.05, 0.05), wood)   # the bar you hang from, just over your head
 	handle.visible = fixed
 	g.name_place(top, "Old Cable")
 
@@ -177,14 +178,17 @@ func mend(by: int) -> void:
 		g.show_message("You knot the camp's rope through the pulley. It will take you down, one way.", 3.0)
 		g.hint("zipline", "The cable is fast, but the pulley screams the whole way down. Everything near it will come to look.", true)
 
+# Up the post hand over hand to the bar, at the usual climbing speed, then down the cable.
 func ride() -> void:
 	var path := PackedVector3Array()
+	var on := cable_at(top, bottom, 2/40.0)+Vector3.DOWN*HANG
+	path.append(Vector3(g.player.position.x, on.y, g.player.position.z))
 	for k in range(2, 41):
 		path.append(cable_at(top, bottom, k/40.0)+Vector3.DOWN*HANG)
 	var foot: Vector3 = s.ground(bottom+(bottom-top).normalized()*-1.5)
 	path.append(foot+Vector3.UP*0.1)
 	g.climb_path = path
-	g.climb_speed = RIDE_SPEED
+	g.climb_speed = g.CLIMB_SPEED
 	g.perch = null
 	riding = true
 	squeal_clock = 0.0
@@ -196,6 +200,9 @@ func step(delta: float) -> void:
 		riding = false
 		g.climb_speed = g.CLIMB_SPEED
 		return
+	if g.climb_path.size() > CABLE_POINTS:
+		return   # still climbing up to it
+	g.climb_speed = RIDE_SPEED
 	squeal_clock -= delta
 	if squeal_clock <= 0.0:
 		squeal_clock = 0.4
