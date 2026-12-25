@@ -86,9 +86,12 @@ func cell_pos(x: int, z: int) -> Vector2:
 
 # Load time: body(row) for every row. Each row reads shared data and writes only its own cells, through a local
 # (writing a member or a list's element from many threads at once is a race), so the rows can run on worker
-# threads: that cut a release build's load from about 64 to 53 s. For now they run on this thread, because about
-# one threaded build in a hundred crashed in a worker thread (24 December 2026, cause not found). The threaded
-# version is in commit 2d6abc8 (in a debug build, loops calling the engine got at most 4 threads there).
+# threads: that cut a release build's load from about 64 to 53 s. They run on this thread because of a Godot bug
+# (godotengine/godot#124010, in every release up to 4.8): the first time an untyped operator runs, a second thread
+# can find its cache half written and call a null pointer. A `match` on named constants is such an operator:
+# build_topology's crashed about one threaded build in a hundred (24 December 2026). The threaded version is in
+# commit 2d6abc8 (in a debug build, loops calling the engine got at most 4 threads there): turn it back on once a
+# Godot release fixes the bug.
 func each_row(count: int, body: Callable, _calls_engine: bool) -> void:
 	for row in count:
 		body.call(row)
