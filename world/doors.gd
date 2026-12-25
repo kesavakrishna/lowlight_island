@@ -19,6 +19,7 @@ class Door:
 	var rest := 0.0
 	var rhythm := 0.0
 	var creaked := 0.0        # its angle at the last creak
+	var hangs := INF          # the angle it was last moved to
 
 var g                         # island.gd
 var doors: Array[Door] = []
@@ -46,7 +47,11 @@ func _process(delta: float) -> void:
 		var angle := (door.open+sway)*smoothstep(0.0, 1.0, door.swing)
 		if door.jammed > JAMS-0.5 and door.swing == 0.0:
 			angle += 0.03*sin(clock*70.0)*(door.jammed-JAMS+0.5)  # it still shakes from the blow
-		door.hinge.rotation.y = door.shut+angle
+		# Speed: a swaying door moves in half-degree steps (8 mm at its edge), because every move redraws the shadow of each
+		# lamp near it: moving every frame kept the station's mast light redrawing (1 ms a frame).
+		if door.swing < 1.0 or absf(angle-door.hangs) > deg_to_rad(0.5):
+			door.hangs = angle
+			door.hinge.rotation.y = door.shut+angle
 		if absf(angle-door.creaked) > deg_to_rad(7.0):
 			door.creaked = angle
 			if g.started and door.jammed <= 0.0 and door.middle.distance_to(g.player.position) < 14.0:

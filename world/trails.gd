@@ -146,14 +146,36 @@ func on(p: Vector3, margin := 0.0) -> bool:
 
 # Where no grass grows: on a trail, or under somebody's floor.
 func bare(p: Vector3) -> bool:
-	return on(p) or floors.any(func(f: Array) -> bool: return Vector2(p.x-f[0].x, p.z-f[0].z).length() < f[1])
+	if on(p):
+		return true
+	if floor_cells_count != floors.size():  # floors are only ever added
+		index_floors()
+	for f in floor_cells.get(Vector2i(floori(p.x/16.0), floori(p.z/16.0)), []):
+		if Vector2(p.x-f[0].x, p.z-f[0].z).length() < f[1]:
+			return true
+	return false
+
+# Load time: the floors by 16 m cell, so bare() (asked 180,000 times a build) tests the few floors nearby,
+# not all of them.
+var floor_cells := {}
+var floor_cells_count := -1
+
+func index_floors() -> void:
+	floor_cells.clear()
+	for f in floors:
+		for x in range(floori((f[0].x-f[1])/16.0), floori((f[0].x+f[1])/16.0)+1):
+			for z in range(floori((f[0].z-f[1])/16.0), floori((f[0].z+f[1])/16.0)+1):
+				if not floor_cells.has(Vector2i(x, z)):
+					floor_cells[Vector2i(x, z)] = []
+				floor_cells[Vector2i(x, z)].append(f)
+	floor_cells_count = floors.size()
 
 # The trails and the trodden ground under the buildings, for the shaders that draw the ground and its plants.
 func texture() -> ImageTexture:
 	var picture: Image = mask.duplicate()
-	for f in floors:
-		for x in range(int(f[0].x+HALF-f[1])-1, int(f[0].x+HALF+f[1])+2):
-			for z in range(int(f[0].z+HALF-f[1])-1, int(f[0].z+HALF+f[1])+2):
+	for f in floors:  # (kept inside the picture: on some islands the lighthouse stands past its edge, 1,026 m out)
+		for x in range(maxi(int(f[0].x+HALF-f[1])-1, 0), mini(int(f[0].x+HALF+f[1])+2, SIZE)):
+			for z in range(maxi(int(f[0].z+HALF-f[1])-1, 0), mini(int(f[0].z+HALF+f[1])+2, SIZE)):
 				var worn := smoothstep(f[1]+1.0, f[1]-0.5, Vector2(x-HALF-f[0].x, z-HALF-f[0].z).length())
 				picture.set_pixel(x, z, Color(maxf(picture.get_pixel(x, z).r, worn), 0, 0))
 	return ImageTexture.create_from_image(picture)

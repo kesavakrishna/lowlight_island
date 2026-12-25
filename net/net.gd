@@ -168,9 +168,19 @@ func _on_peer_disconnected(id: int) -> void:
 		roster[id]["away"] = true
 	else:
 		roster.erase(id)
-	_sync_roster.rpc(roster)
+	for peer in multiplayer.get_peers():
+		if reachable(peer):
+			_sync_roster.rpc_id(peer, roster)
 	roster_changed.emit()
 	peer_left.emit(id)
+
+# False for a player whose connection is already closing: when two leave in the same instant, the second is still
+# listed while the first one's leaving is handled, and sending to it is an engine error.
+func reachable(peer: int) -> bool:
+	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if enet == null or not multiplayer.is_server():
+		return true  # (a client reaches the others through the host)
+	return enet.get_peer(peer).get_state() == ENetPacketPeer.STATE_CONNECTED
 
 @rpc("any_peer", "reliable")
 func _register(pname: String, version: int, token: String = "") -> void:

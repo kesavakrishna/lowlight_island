@@ -153,7 +153,7 @@ func remote_built() -> Array:
 	var out: Array = []
 	var connected := multiplayer.get_peers()
 	for peer in built:
-		if peer != g.me.peer and connected.has(peer):
+		if peer != g.me.peer and connected.has(peer) and Net.reachable(peer):
 			out.append(peer)
 	return out
 

@@ -1,5 +1,6 @@
 extends SceneTree
-# Speed pass: the faster lookups give exactly the answers of the full scans they replaced.
+# Speed pass: the faster lookups give exactly the answers of the full scans they replaced, the generator, whose
+# loops are ready for worker threads, builds the same ground every time, and the merged distant plants are the same plants.
 #   engine/Godot_console.exe --headless --fixed-fps 60 --path . --script world/checks/test-speed.gd
 var g
 var failures := 0
@@ -92,6 +93,71 @@ func run() -> void:
 	var all_at := func(preset: String, d: float) -> bool: return reach_of[preset].all(func(r: float) -> bool: return is_equal_approx(r, d))
 	check(not g.caster_views.is_empty() and all_at.call("Low", 130.0) and all_at.call("Medium", 160.0) and all_at.call("High", 230.0) and all_at.call("Ultra", 230.0),
 		"the shadow-only trees reach 60 m past each preset's shadows, at most the 230 m they had (%d batches)" % g.caster_views.size())
+	# Load time: bare() tests only the floors near you; the old one tested every floor.
+	var floors: Array = g.trails.floors
+	var bare_same := 0
+	var under_floors := 0
+	for k in 20000:
+		var p := Vector3(rng.randf_range(-800, 800), 0, rng.randf_range(-800, 800))
+		if k % 2 == 1 and not floors.is_empty():  # half of them by a floor's edge
+			var f: Array = floors[(k/2) % floors.size()]
+			p = f[0]+Vector3(rng.randf_range(-1.3, 1.3), 0, rng.randf_range(-1.3, 1.3))*f[1]
+		var old: bool = g.trails.on(p) or floors.any(func(f: Array) -> bool: return Vector2(p.x-f[0].x, p.z-f[0].z).length() < f[1])
+		if g.trails.bare(p) == old:
+			bare_same += 1
+		if old and not g.trails.on(p):
+			under_floors += 1
+	check(bare_same == 20000 and under_floors > 0, "bare ground is the same as the full scan's: %d/20000 (%d under floors)" % [bare_same, under_floors])
+	# Drawing: the distant plant models are batched over 3 x 3 cells. Per species they must be the near plants that swap
+	# to them: as many, at the same places (the sum of their positions) and with the same tints. A headless run's
+	# renderer keeps no plant positions or tints, so there only the counts are compared (run it in a window for all).
+	var windowed := DisplayServer.get_name() != "headless"
+	var species_of := {}
+	for k in g.flora:
+		if g.flora[k] is Mesh:
+			species_of[g.flora[k]] = String(k).trim_suffix(" distant")
+	var tally := func(nodes: Array) -> Dictionary:
+		var t := {}
+		for n in nodes:
+			var s: String = species_of[n.multimesh.mesh]
+			if not t.has(s):
+				t[s] = [0, Vector3.ZERO, Color(0, 0, 0, 0)]
+			for i in n.multimesh.instance_count:
+				t[s][0] += 1
+				t[s][1] += (n.transform*n.multimesh.get_instance_transform(i)).origin
+				t[s][2] += n.multimesh.get_instance_color(i)
+		return t
+	var near_t: Dictionary = tally.call(g.plant_chunks.filter(func(c: Node) -> bool: return c.has_meta("swap")))
+	var far_nodes: Array = g.get_children().filter(func(c: Node) -> bool: return c is MultiMeshInstance3D and is_equal_approx(g.nature.fade_of(c).z, 19.99))
+	var far_t: Dictionary = tally.call(far_nodes)
+	var same_species := 0
+	var near_count := 0
+	for sp in near_t:
+		var n: Array = near_t[sp]
+		var f: Array = far_t.get(sp, [0, Vector3.INF, Color()])
+		near_count += n[0]
+		var tint_gap := Vector4(f[2].r-n[2].r, f[2].g-n[2].g, f[2].b-n[2].b, f[2].a-n[2].a).length()
+		if f[0] == n[0] and (not windowed or f[1].distance_to(n[1]) < 0.001*n[0] and tint_gap < 0.001*n[0]):
+			same_species += 1
+	check(same_species == near_t.size() and near_t.size() == far_t.size() and near_count > 0,
+		"the distant plant models are the near plants that swap to them: %d/%d species, %d plants in %d batches (were %d)%s" % [same_species, near_t.size(), near_count, far_nodes.size(),
+		g.plant_chunks.filter(func(c: Node) -> bool: return c.has_meta("swap")).size(), "" if windowed else " (counts only: headless)"])
+	# Load time: a race between the generator's threads (when each_row runs them) would make two builds of one seed differ.
+	var a = load("res://world/generator/worldgen.gd").new()
+	var b = load("res://world/generator/worldgen.gd").new()
+	a.build(1057)
+	b.build(1057)
+	var differ := []
+	var compared := 0
+	for prop in a.get_property_list():
+		var v = a.get(prop.name)
+		if prop.usage & PROPERTY_USAGE_SCRIPT_VARIABLE == 0 or typeof(v) == TYPE_OBJECT or prop.name == "noise":  # (the noise makers)
+			continue
+		compared += 1
+		if v != b.get(prop.name):
+			differ.append(prop.name)
+	check(differ.is_empty() and compared > 10 and a.rng.state == b.rng.state,
+		"two builds of one island's ground agree to the last bit (%d grids and lists; differing: %s)" % [compared, differ])
 	var t := Time.get_ticks_usec()
 	for i in 500:
 		g.nearby_tree()

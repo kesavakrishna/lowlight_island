@@ -27,7 +27,7 @@ foreach ($mode in @("expedition")) {
 		$log = Join-Path $v "world\soak_$mode`_client$n.log"
 		$logs += $log
 		$procs += Start-Process -FilePath $engine -PassThru -NoNewWindow -RedirectStandardOutput $log -RedirectStandardError "$log.err" `
-			-ArgumentList ($common + @("--join=127.0.0.1", "--name=Chaos$n", "--quit-after=$($Seconds - 6)"))
+			-ArgumentList ($common + @("--join=127.0.0.1", "--name=Chaos$n", "--quit-after=$($Seconds - 6 - 10*(3-$n))"))  # 10 s apart: two players never leave in the same instant (then the engine itself sends to the second)
 		Start-Sleep -Seconds 1
 	}
 	Wait-Process -Id ($procs | ForEach-Object { $_.Id }) -Timeout ($Seconds + 360) -ErrorAction SilentlyContinue
