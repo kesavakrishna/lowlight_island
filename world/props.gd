@@ -2,7 +2,7 @@ extends Node
 # The modelled props. Each kit in props/<kit>/ is one GLB of named meshes that share one painted material, so a room full
 # of them costs little to draw. Place one by its name: put("lantern", parent, position, turn).
 
-const KITS := ["plane", "boat", "house", "items", "coast", "mine", "built", "life", "gear"]
+const KITS := ["plane", "boat", "house", "items", "coast", "mine", "built", "life", "gear", "rooms", "lab", "sea"]
 const FAR := 80.0  # how many times its own size away a prop is still drawn: a chair to 100 m, a wall to 300 m
 const LAMP_BLOCKER := 32  # the render layer of whatever throws a shadow in lamplight: walls, props and creatures
 
@@ -17,6 +17,7 @@ func _init() -> void:
 		paint.normal_enabled = true
 		paint.normal_texture = load(folder + "_normal.jpg")
 		paint.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		paint.vertex_color_use_as_albedo = true  # the buildings are darker in their corners
 		var model: Node = load(folder + ".glb").instantiate()
 		for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 			part.mesh.surface_set_material(0, paint)

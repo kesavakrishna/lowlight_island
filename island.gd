@@ -254,7 +254,7 @@ var eye_height := 1.65        # sound pass: footsteps, ambience, water, weather,
 var daylight := 1.0                  # 0 at night, 1 by day (update_light); the ambience follows it
 var critters := preload("res://world/critters.gd").new()  # World v7: moths, fish and frogs (ambient)
 var spawn_rules := preload("res://world/spawn_rules.gd").new()  # World v7: per-model spawn rules
-var reef := preload("res://world/reef.gd").new()          # the showcase lagoon's coral and sea grass
+var reef := preload("res://world/reef.gd").new()          # everything on the seabed: dead coral, kelp, wrecks
 var indoor := 0.0                    # 0 outside, 1 deep in the mine (eased): dims the ambient light
 static var resume := false           # C on the title screen: rebuild the saved expedition's island and restore it
 # Expedition weather (story/weather.gd) feeds these into update_light; all are neutral in the rescue.
@@ -867,20 +867,6 @@ func surface(obj: MeshInstance3D, color: Color, grain: Vector3, variation: float
 		shader_material.set_shader_parameter("bark",bark)
 		surfaces[key] = shader_material
 	obj.material_override = surfaces[key]
-
-func timber(parent: Node3D, pos: Vector3, size: Vector3, tint: Color) -> MeshInstance3D:
-	var plank := BoxMesh.new()
-	plank.size = size
-	var obj := mesh(parent, plank, pos, tint)
-	var grain := Vector3(6,6,11)
-	if size.y > size.x and size.y > size.z:
-		grain = Vector3(13,0.75,13)
-	elif size.x > size.z:
-		grain.x = 0.75
-	else:
-		grain.z = 0.75
-	surface(obj,tint,grain,0.38)
-	return obj
 
 func branch(parent: Node3D, start: Vector3, end: Vector3, base_radius: float, tip_radius: float) -> MeshInstance3D:
 	var wood_mesh := CylinderMesh.new()
@@ -5559,7 +5545,7 @@ func update_light(clock := -1.0) -> void:
 	var forest_night := Color("7381d4").lerp(Color("6a7f82"),GLOOM)  # v9: violet-blue under the canopy at night
 	atmosphere.adjustment_saturation = lerpf(1.3,1.0,GLOOM)*(1.0-0.3*GLOOM*darkness)  # colour drains out of the night
 	atmosphere.ambient_light_color = Color("cfdde6").lerp(moonlit,darkness).lerp(Color("b4d4a8").lerp(forest_night,darkness),shade*0.5)
-	atmosphere.ambient_light_energy = lerpf(0.5-0.06*warm,1.0-GLOOM,darkness)*(1.0-lerpf(-0.22,-0.65*(1.0-GLOOM),darkness)*shade)*(1.0-0.88*indoor)*(1.0-0.45*weather_dim)*(1.0-0.65*fury*darkness)+flash*1.6*(1.0-indoor)
+	atmosphere.ambient_light_energy = lerpf(0.5-0.06*warm,1.0-GLOOM,darkness)*(1.0-lerpf(-0.22,-0.65*(1.0-GLOOM),darkness)*shade)*(1.0-0.88*indoor)*(1.0-0.45*weather_dim)*(1.0-0.65*fury*darkness)*water.light_left+flash*1.6*(1.0-indoor)
 	# v9: most of the fill comes from the sky (blue above, green bounce below); the tint colour above takes
 	# over under the canopy and at night.
 	atmosphere.ambient_light_sky_contribution = lerpf(0.85,0.3,darkness)*(1.0-0.45*shade)
@@ -5626,11 +5612,11 @@ func update_light(clock := -1.0) -> void:
 	sun.look_at(-sun_dir)
 	var pale_sun := Color("e6e3d2").lerp(Color("b98d76"),warm)
 	sun.light_color = Color("ffeccc").lerp(Color("ff9e58"),warm).lerp(pale_sun,gloom)  # v9: warmer sun against the cool sky fill
-	sun.light_energy = sunlight*(2.4-warm*0.5)*(1.0-0.24*shade)*(1.0-0.7*weather_dim)*(1.0-0.5*gloom)  # v9: was 1.2: shade was 60% of sunlight
+	sun.light_energy = sunlight*(2.4-warm*0.5)*(1.0-0.24*shade)*(1.0-0.7*weather_dim)*(1.0-0.5*gloom)*water.light_left  # v9: was 1.2: shade was 60% of sunlight
 	sun.visible = sunlight > 0.012
 	moon.look_at(-moon_dir)
 	moon.light_color = moon_tint
-	moon.light_energy = darkness*(1.0-0.3*GLOOM)*(0.42+0.62*maxf(moon_dir.y,0.0))*(1.0-0.4*shade)*(1.0-0.6*weather_dim)*(1.0-0.6*fury)
+	moon.light_energy = darkness*(1.0-0.3*GLOOM)*(0.42+0.62*maxf(moon_dir.y,0.0))*(1.0-0.4*shade)*(1.0-0.6*weather_dim)*(1.0-0.6*fury)*water.light_left
 	moon.light_volumetric_fog_energy = lerpf(1.0,lerpf(0.5,1.3,trees),GLOOM)
 	moon.visible = darkness > 0.02
 	var reach: float = sun.directional_shadow_max_distance if sun.visible else moon.directional_shadow_max_distance

@@ -6,6 +6,7 @@ render_mode unshaded, cull_disabled, depth_test_disabled, depth_draw_never, shad
 
 #include "res://water_common.gdshaderinc"
 
+global uniform float gloom;  // island.gd GLOOM
 uniform float clarity = 30.0;
 uniform vec4 fog_color : source_color = vec4(0.03, 0.2, 0.34, 1.0);
 uniform float surface_y = 0.0;      // the water surface above the camera
@@ -24,14 +25,14 @@ void fragment() {
 	vec4 view_pos = INV_PROJECTION_MATRIX * vec4(uv * 2.0 - 1.0, raw, 1.0);
 	view_pos.xyz /= view_pos.w;
 	float dist = min(length(view_pos.xyz), 400.0);
-	vec3 absorb = vec3(0.45, 0.065, 0.045) * (30.0 / clarity);
+	vec3 absorb = mix(vec3(0.45, 0.065, 0.045), vec3(0.3, 0.065, 0.075), gloom) * (30.0 / clarity);  // mud takes the blue as well
 	vec3 transmit = exp(-absorb * dist * 0.55);  // about 30 m to fade out in the clear sea
-	float daylight = mix(1.0, 0.22, night_amount);
+	vec3 cam = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	float daylight = mix(1.0, 0.22, night_amount) * exp(-max(surface_y - cam.y, 0.0) * 0.13 * gloom);  // darker the deeper you go
 	vec3 fog = fog_color.rgb * daylight;
 	vec3 col = texture(scene_color, uv).rgb * transmit + fog * (vec3(1.0) - transmit);
 	// Light shafts: march a few steps along the view ray and gather light falling through the waves.
 	if (shafts > 0.0 && sun_light.r + sun_light.g > 0.05) {
-		vec3 cam = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 		vec3 dir = normalize((INV_VIEW_MATRIX * vec4(view_pos.xyz, 0.0)).xyz);
 		float reach = min(dist, 28.0);
 		float gathered = 0.0;
@@ -43,7 +44,7 @@ void fragment() {
 			float beam = caustic_pattern(at * 0.35, water_time * 0.5);
 			gathered += beam * exp(-s / clarity) * exp(-below / 14.0);
 		}
-		col += sun_light.rgb * vec3(0.55, 0.85, 1.0) * gathered / 10.0 * 0.55 * shafts;
+		col += sun_light.rgb * vec3(0.55, 0.85, 1.0) * gathered / 10.0 * mix(0.55, 0.2, gloom) * shafts;
 	}
 	ALBEDO = col;
 }

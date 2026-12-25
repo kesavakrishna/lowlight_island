@@ -376,9 +376,22 @@ func hollow_clips() -> Dictionary:
 		var shake := smoothstep(0.5, 0.6, x)
 		p = add(p, {"head": Vector3(3 * S(t * 7.0), 6 * S(t * 3.3), 9 * S(t * 4.1)) * shake, "jaw": Vector3(6 * S(t * 6.0), 0, 0) * shake})
 		return grip(stand(p), lerpf(-6.0, 34.0, smoothstep(0.14, 0.24, x)), 0.0, 8.0)
+	var drowned := func(x: float, _t: float) -> Dictionary:
+		# Under water, held down by one ankle (world/reef.gd). It weighs nothing: the arms float up, the rest follows the swell.
+		var p := {}
+		both(p, "uparm", Vector3(76 + 9 * S(x - 0.12), 0, 24 + 6 * C(x)))
+		both(p, "forearm", Vector3(24 + 10 * S(x - 0.24), 0, 0))
+		both(p, "hand", Vector3(-34 + 14 * S(x - 0.36), 0, 0))
+		both(p, "thigh", Vector3(-6 + 3 * S(x - 0.1), 0, 3))
+		both(p, "shin", Vector3(-14 - 5 * S(x - 0.2), 0, 0))
+		both(p, "foot", Vector3(-46, 0, 0))
+		p = add(p, {"@pos": Vector3(0.06 * S(x), 0.36 + 0.04 * S(x * 2.0), 0.05 * C(x)), "hips": Vector3(9 + 3 * S(x), 5 * S(x - 0.1), 3 * C(x)), "spine": Vector3(-5 + 3 * S(x - 0.1), 0, 2 * S(x)), "chest": Vector3(-7, 4 * S(x - 0.2), 0),
+			"neck": Vector3(10, 0, 8), "head": Vector3(8 + 5 * S(x - 0.25), 6 * C(x), 16 + 4 * S(x)), "jaw": Vector3(-20 - 5 * S(x), 0, 0), "uparm_L": Vector3(-14 + 8 * C(x), 0, 0), "thigh_L": Vector3(-9, 0, 0), "shin_L": Vector3(-20, 0, 0)})
+		return grip(p, 22.0, 8.0 * S(x - 0.4), 7.0)
 	return {"idle": [6.0, true, idle], "walk": [0.9, true, walk], "run": [0.6, true, run], "scan": [5.0, true, scan],
 		"listen": [3.0, true, listen], "pounce": [1.1, false, pounce], "howl": [2.2, false, howl], "climb": [1.2, true, climb],
-		"sleep": [6.0, true, sleep], "wake": [1.4, false, wake], "recoil": [0.9, false, recoil], "break_door": [1.2, true, break_door], "kill": [1.8, false, kill]}
+		"sleep": [6.0, true, sleep], "wake": [1.4, false, wake], "recoil": [0.9, false, recoil], "break_door": [1.2, true, break_door], "kill": [1.8, false, kill],
+		"drowned": [9.0, true, drowned]}
 
 # One hand or foot of a gallop: planted for a quarter of the cycle, then thrown forward again. `travel` is how far the
 # creature gets in one cycle: at first the Hollow's 7.2 m/s in 0.6 s.

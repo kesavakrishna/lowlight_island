@@ -379,6 +379,8 @@ func plan_lab() -> void:
 			if found:
 				break
 	reserve(hut, 4.5)
+	for k in range(25):  # its floor clears the ground everywhere
+		hut.y = maxf(hut.y, g.ground_surface_height(hut+Vector3(k%5-2, 0, floori(k/5.0)-2)*0.9)+0.05)
 	reserve(shore, 3.0)
 
 # The weather station: the highest level ground on the island.
@@ -476,9 +478,6 @@ func build() -> void:
 	weather.build()
 	setup_ui()
 
-func wood(parent: Node3D, pos: Vector3, size: Vector3, tint := Color("6f5235")) -> MeshInstance3D:
-	return g.timber(parent, pos, size, tint)
-
 # A solid board whose top surface runs from a to b (ramps, walkways, jetty).
 func slab(a: Vector3, b: Vector3, width: float, thick: float, color: Color) -> StaticBody3D:
 	var f := b-a
@@ -492,14 +491,11 @@ func slab(a: Vector3, b: Vector3, width: float, thick: float, color: Color) -> S
 	dressing.deck(a, b, width)
 	return body
 
-func wall(pos: Vector3, size: Vector3, yaw: float, color: Color, stone := false) -> StaticBody3D:
-	var body: StaticBody3D = g.box(pos, size, color)
+# A wall, floor or roof to bump into and hide behind. You see the building that dressing.gd stands over it.
+func wall(pos: Vector3, size: Vector3, yaw: float) -> StaticBody3D:
+	var body: StaticBody3D = g.box(pos, size, Color.BLACK)
 	body.rotation.y = yaw
-	body.get_child(0).layers |= g.props.LAMP_BLOCKER
-	if stone:
-		g.surface(body.get_child(0), color, Vector3(13, 17, 13), 0.62, true)
-	else:
-		g.surface(body.get_child(0), color, Vector3(13, 0.75, 13), 0.38)
+	body.get_child(0).hide()
 	return body
 
 func yaw_of(d: Vector3) -> float:
@@ -541,24 +537,17 @@ func build_cabin() -> void:
 		high = maxf(high, g.ground_surface_height(q))
 	var floor_y := high+0.3
 	var base := Vector3(cabin.x, floor_y, cabin.z)
-	var plank := Color("4e4133")
-	wall(base-Vector3.UP*0.2, Vector3(5.4, 0.4, 4.6), yaw, plank)                                # floor
+	wall(base-Vector3.UP*0.2, Vector3(5.4, 0.4, 4.6), yaw)                                       # floor
 	for side_sign in [-1.0, 1.0]:
-		wall(base+right*side_sign*2.6+Vector3.UP*1.2, Vector3(0.2, 2.4, 4.6), yaw, plank)          # side walls
-	wall(base-cabin_dir*2.2+Vector3.UP*1.2, Vector3(5.4, 2.4, 0.2), yaw, plank)                   # back wall
+		wall(base+right*side_sign*2.6+Vector3.UP*1.2, Vector3(0.2, 2.4, 4.6), yaw)                 # side walls
+	wall(base-cabin_dir*2.2+Vector3.UP*1.2, Vector3(5.4, 2.4, 0.2), yaw)                          # back wall
 	for side_sign in [-1.0, 1.0]:                                                                 # front, door gap 1.3 m
-		wall(base+cabin_dir*2.2+right*side_sign*1.68+Vector3.UP*1.2, Vector3(2.05, 2.4, 0.2), yaw, plank)
-	wall(base+cabin_dir*2.2+Vector3.UP*2.25, Vector3(1.3, 0.3, 0.2), yaw, plank)
+		wall(base+cabin_dir*2.2+right*side_sign*1.68+Vector3.UP*1.2, Vector3(2.05, 2.4, 0.2), yaw)
+	wall(base+cabin_dir*2.2+Vector3.UP*2.25, Vector3(1.3, 0.3, 0.2), yaw)
 	for side_sign in [-1.0, 1.0]:                                                                 # pitched roof
-		var roof := wall(base+right*side_sign*1.4+Vector3.UP*2.85, Vector3(3.2, 0.16, 5.4), yaw, Color("4f3d2b"))
+		var roof := wall(base+right*side_sign*1.4+Vector3.UP*2.85, Vector3(3.2, 0.16, 5.4), yaw)
 		roof.rotate_object_local(Vector3.BACK, side_sign*0.42)
-	for end in [-1.0, 1.0]:                                                                        # gable ends under the roof
-		var gable := PrismMesh.new()
-		gable.size = Vector3(5.3, 1.15, 0.2)
-		var tri: MeshInstance3D = g.mesh(g, gable, base+cabin_dir*end*2.2+Vector3.UP*2.97, plank)
-		tri.rotation.y = yaw
-		g.surface(tri, plank, Vector3(13, 0.75, 13), 0.38)
-	slab(ground(cabin+cabin_dir*4.0)+Vector3.UP*0.02, base+cabin_dir*2.3, 1.3, 0.2, plank)        # ramp to the door
+	slab(ground(cabin+cabin_dir*4.0)+Vector3.UP*0.02, base+cabin_dir*2.3, 1.3, 0.2, Color("4e4133"))  # ramp to the door
 	cabin_floor = base
 	dressing.cabin(base, cabin_dir)
 	var table := base-cabin_dir*1.3+right*1.4
@@ -674,14 +663,13 @@ func build_lighthouse() -> void:
 func build_lighthouse_room() -> void:
 	var door_dir := -sea_dir
 	var door_angle := atan2(door_dir.z, door_dir.x)
-	var white := Color("bdb7a9")
 	for k in range(20):
 		var a := door_angle+(k+0.5)*TAU/20.0
 		var dir := Vector3(cos(a), 0, sin(a))
 		var gap := absf(angle_difference(a, door_angle)) < deg_to_rad(20.0)
 		var bottom := 2.3 if gap else -0.6
 		var height := 4.4-bottom
-		wall(lighthouse+dir*2.45+Vector3.UP*(bottom+height*0.5), Vector3(0.82, height, 0.35), yaw_of(dir), white, true).get_child(0).hide()  # only to bump into
+		wall(lighthouse+dir*2.45+Vector3.UP*(bottom+height*0.5), Vector3(0.82, height, 0.35), yaw_of(dir))
 	var ceiling := StaticBody3D.new()
 	g.add_child(ceiling)
 	ceiling.position = lighthouse+Vector3.UP*3.25
@@ -792,7 +780,6 @@ func place_glowstick(at: Vector3) -> void:
 	light.omni_range = 3.5
 
 func build_mine() -> void:
-	var rock := Color("77746c")
 	var cells := {}
 	for c in mine_cells:
 		cells[c] = true
@@ -801,13 +788,13 @@ func build_mine() -> void:
 	var rock_shape: ArrayMesh = g.rock_mesh()
 	for c in mine_cells:
 		var centre := cell_center(c)
-		wall(centre+Vector3.UP*3.25, Vector3(CELL+0.5, 0.5, CELL+0.5), yaw_of(mine_dir), rock, true).get_child(0).hide()  # only to bump into: you see dressing.gd's rock
+		wall(centre+Vector3.UP*3.25, Vector3(CELL+0.5, 0.5, CELL+0.5), yaw_of(mine_dir))
 		g.solid_rock(rock_shape, centre+Vector3.UP*4.3, Vector3(4.2, 2.4, 4.2))
 		for n in [Vector2i(1,0), Vector2i(-1,0), Vector2i(0,1), Vector2i(0,-1)]:
 			if cells.has(c+n) or (c == entrance and n == Vector2i(1,0)):
 				continue
 			var normal: Vector3 = mine_dir*n.x+across*n.y
-			wall(centre+normal*CELL*0.5+Vector3.UP*0.9, Vector3(CELL+0.5, 4.2, 0.5), yaw_of(normal), rock, true).get_child(0).hide()
+			wall(centre+normal*CELL*0.5+Vector3.UP*0.9, Vector3(CELL+0.5, 4.2, 0.5), yaw_of(normal))
 			dressing.rock_wall(centre+normal*CELL*0.5, normal)
 			var t := Vector2i(n.y, n.x)
 			if not cells.has(c+n+t) and not cells.has(c+n-t):  # keep the lump out of a neighbouring run
@@ -850,22 +837,17 @@ func build_mine() -> void:
 func build_lab() -> void:
 	var across := lab_dir.cross(Vector3.UP)
 	var yaw := yaw_of(lab_dir)
-	var concrete := Color("6c7470")
 	var top := 0.9
 	var low := lab_floor-0.6
 	var mid := (top+low)*0.5
 	var h := top-low
 	var floor_centre := Vector3(lab.x, lab_floor, lab.z)
-	wall(floor_centre-Vector3.UP*0.1, Vector3(5.2, 0.2, 7.2), yaw, concrete, true)                  # floor
+	wall(floor_centre-Vector3.UP*0.1, Vector3(5.2, 0.2, 7.2), yaw)                                 # floor
 	for s in [-1.0, 1.0]:
-		wall(Vector3(lab.x, mid, lab.z)+across*s*2.6, Vector3(0.25, h, 7.2), yaw, concrete, true)
-	wall(Vector3(lab.x, mid, lab.z)-lab_dir*3.6, Vector3(5.2, h, 0.25), yaw, concrete, true)
+		wall(Vector3(lab.x, mid, lab.z)+across*s*2.6, Vector3(0.25, h, 7.2), yaw)
+	wall(Vector3(lab.x, mid, lab.z)-lab_dir*3.6, Vector3(5.2, h, 0.25), yaw)
 	for s in [-1.0, 1.0]:  # front wall with a 1.4 m doorway
-		wall(Vector3(lab.x, mid, lab.z)+lab_dir*3.6+across*s*1.65, Vector3(1.9, h, 0.25), yaw, concrete, true)
-	for i in range(3):  # what is left of the roof
-		var beam_piece := wood(g, Vector3(lab.x, top+0.1, lab.z)+lab_dir*(-2.4+i*2.0), Vector3(5.4, 0.18, 0.22), Color("3c3a35"))
-		beam_piece.rotation.y = yaw
-		beam_piece.rotation.z = 0.08*(i-1)
+		wall(Vector3(lab.x, mid, lab.z)+lab_dir*3.6+across*s*1.65, Vector3(1.9, h, 0.25), yaw)
 	# Ramp down from the walkway inside the door to the floor.
 	var door := Vector3(lab.x, 0.3, lab.z)+lab_dir*3.6
 	slab(door, Vector3(lab.x, lab_floor, lab.z)+lab_dir*0.2, 1.3, 0.2, Color("5b544a"))
@@ -883,7 +865,7 @@ func build_lab() -> void:
 			dressing.post(Vector3(p.x, bed-0.3, p.z), 0.6-bed)
 	# Locker at the back, under the water; its door swings open when the lens comes free.
 	var locker := Vector3(lab.x, lab_floor, lab.z)-lab_dir*3.1
-	wall(locker+Vector3.UP*0.5, Vector3(1.0, 1.0, 0.5), yaw, Color("4c5a5c")).get_child(0).hide()
+	wall(locker+Vector3.UP*0.5, Vector3(1.0, 1.0, 0.5), yaw)
 	item_node("safe", locker, lab_dir)
 	locker_door = item_node("safe_door", locker+lab_dir*0.27+across*0.48+Vector3.UP*0.03, lab_dir)
 	var lens_glint := item_node("lens", locker+lab_dir*0.36+Vector3.UP*0.5, lab_dir)
@@ -891,8 +873,7 @@ func build_lab() -> void:
 	dressing.glow_light(lens_glint, 0.0, Color("bfe6ff"), 1.2, 3.0)  # its glint shows you the way down to it
 	dressing.lab(floor_centre, lab_dir, top)
 	add_pickup("lens", locker+lab_dir*0.6, "Pry the locker open", "lens", -1, lens_glint)
-	var shelf := Vector3(lab.x, 0.55, lab.z)+lab_dir*3.0+across*2.2
-	wood(g, shelf, Vector3(0.6, 0.06, 0.5), Color("5a4a3a"))
+	var shelf := Vector3(lab.x, 0.55, lab.z)+lab_dir*3.0+across*2.2  # part of the walls (dressing.lab)
 	add_pickup("page_lab", shelf+Vector3.UP*0.03, "Read the research log", "", 3, page_node(shelf+Vector3.UP*0.03))
 	g.name_place(Vector3(lab.x, 0.9, lab.z), "Flooded Lab")
 	build_hut()
@@ -901,13 +882,13 @@ func build_hut() -> void:
 	var face := Vector3(shore.x-hut.x, 0, shore.z-hut.z).normalized()
 	var right := face.cross(Vector3.UP)
 	var yaw := yaw_of(face)
-	var plank := Color("4f4436")
 	for s in [-1.0, 1.0]:
-		wall(hut+right*s*1.5+Vector3.UP*1.1, Vector3(0.15, 2.2, 3.0), yaw, plank)
-	wall(hut-face*1.5+Vector3.UP*1.1, Vector3(3.0, 2.2, 0.15), yaw, plank)
-	wall(hut-Vector3.UP*0.15, Vector3(2.9, 0.3, 3.1), yaw, plank)  # floor
-	var roof := wall(hut+Vector3.UP*2.35, Vector3(3.4, 0.14, 3.6), yaw, Color("4d4030"))
+		wall(hut+right*s*1.5+Vector3.UP*1.1, Vector3(0.15, 2.2, 3.0), yaw)
+	wall(hut-face*1.5+Vector3.UP*1.1, Vector3(3.0, 2.2, 0.15), yaw)
+	wall(hut-Vector3.UP*0.15, Vector3(2.9, 0.3, 3.1), yaw)  # floor
+	var roof := wall(hut+Vector3.UP*2.35, Vector3(3.4, 0.14, 3.6), yaw)
 	roof.rotate_object_local(Vector3.RIGHT, 0.12)
+	slab(ground(hut+face*3.4)+Vector3.UP*0.02, hut+face*1.5, 1.3, 0.2, Color("4f4436"))         # planks up to it
 	var hook := hut-face*1.3+Vector3.UP*1.3
 	var mask := item_node("diving_mask", hook, face)
 	dressing.hut(hut, face)
@@ -924,14 +905,13 @@ func build_station() -> void:
 	for k in range(8):
 		high = maxf(high, g.ground_surface_height(station+Vector3(cos(k*TAU/8.0), 0, sin(k*TAU/8.0))*2.4))
 	var base := Vector3(station.x, high+0.15, station.z)
-	var board := Color("5a5b52")
-	wall(base-Vector3.UP*0.25, Vector3(4.4, 0.5, 4.4), yaw, board)
+	wall(base-Vector3.UP*0.25, Vector3(4.4, 0.5, 4.4), yaw)
 	for s in [-1.0, 1.0]:
-		wall(base+right*s*2.1+Vector3.UP*1.15, Vector3(0.18, 2.3, 4.4), yaw, board)
-		wall(base+face*2.1+right*s*1.45+Vector3.UP*1.15, Vector3(1.5, 2.3, 0.18), yaw, board)
-	wall(base-face*2.1+Vector3.UP*1.15, Vector3(4.4, 2.3, 0.18), yaw, board)
-	wall(base+Vector3.UP*2.4, Vector3(4.8, 0.2, 4.8), yaw, Color("54564f"))
-	slab(ground(station+face*3.8)+Vector3.UP*0.02, base+face*2.2, 1.2, 0.2, board)
+		wall(base+right*s*2.1+Vector3.UP*1.15, Vector3(0.18, 2.3, 4.4), yaw)
+		wall(base+face*2.1+right*s*1.45+Vector3.UP*1.15, Vector3(1.5, 2.3, 0.18), yaw)
+	wall(base-face*2.1+Vector3.UP*1.15, Vector3(4.4, 2.3, 0.18), yaw)
+	wall(base+Vector3.UP*2.4, Vector3(4.8, 0.2, 4.8), yaw)
+	slab(ground(station+face*3.8)+Vector3.UP*0.02, base+face*2.2, 1.2, 0.2, Color("5a5b52"))
 	# The old mast beside the hut.
 	var mast := station+right*4.0
 	mast.y = g.ground_surface_height(mast)

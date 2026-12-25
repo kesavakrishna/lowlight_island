@@ -144,6 +144,12 @@ Kesav wants the island to feel like a horror game. This goes against some of the
 * **You have a body** (`player/own_body.gd`): look down and there are your legs. Your shadow falls on the wall between you and every lamp, and at first you won't know it is yours. That is on purpose too.
 * Seeds: the cave's levelled ground can shift a few trees (seed 7 has 27 fewer of 4,132). Every story site stays where it was.
 
+**Fifth pass (25 December 2026): buildings, sea, faces, small animals.** Kesav picked all four.
+
+* **Buildings:** the cabin, the weather station, the hut and the flooded lab were plain boxes. They are built board by board now (`props/rooms/`, `props/lab/`): peeling weatherboards, torn wallpaper, checkered lino, rusted iron, poured concrete. Boards are missing and windows are broken for real, so lamplight leaks out at night and you can look in. What you walk into is still the old boxes, so nothing changed in play. The wind gauge on the station's roof spins up when something hunts you.
+* **The sea** is grey silt under dark water: a third as clear as before, and darker the deeper you dive. Dead coral and stands of kelp all round the island, a wooden wreck off the boat's beach, a whale, an anchor by the lighthouse, lost nets. **The drowned** stand tied to stones round the wreck and off the jetty; they turn to you when you look away and do nothing else, ever.
+* **The sea used to show inside lakes** whose bed is lower than the sea: the white foam on the lab's floor was the sea. `water.gdshader` now draws it only where the water map says sea.
+
 ## Order (pictures and tests after each step)
 
 1. **Terrain**: smooth the faceted 4 m shapes (no pyramid peaks or tent ridges), erosion-like detail, soft normals; the waterfall and river banks.

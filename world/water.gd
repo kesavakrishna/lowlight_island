@@ -34,7 +34,8 @@ const REEF_AT := 108.0              # about how far offshore the reef crest is, 
 const CLARITY := {SEA: 30.0, LAKE: 15.0, MARSH: 3.5, RIVER: 5.0, POOL: 9.0}  # v9 swamp: murky green water over a muddy bed
 const SCATTER := {SEA: Color(0.02, 0.13, 0.27), LAKE: Color(0.03, 0.17, 0.14), MARSH: Color(0.10, 0.17, 0.09),
 	RIVER: Color(0.07, 0.13, 0.09), POOL: Color(0.04, 0.16, 0.15)}
-# The haze you swim through (lighter than the colour the deep water shows from above).
+# The haze you swim through (lighter than the colour the deep water shows from above). GLOOM (island.gd) muddies all of
+# these: see clearness() and murk().
 const UNDER_FOG := {SEA: Color(0.07, 0.34, 0.52), LAKE: Color(0.08, 0.3, 0.25), MARSH: Color(0.13, 0.16, 0.08),
 	RIVER: Color(0.12, 0.17, 0.1), POOL: Color(0.08, 0.28, 0.27)}
 
@@ -62,9 +63,11 @@ var grid_subdivisions := 170
 # Underwater view
 var under_quad := MeshInstance3D.new()
 var under_mat := ShaderMaterial.new()
+var specks := GPUParticles3D.new()   # what floats in the water round you, and shows up in your flashlight
 var underwater := false
 var camera_body := NONE
 var shafts := 1.0
+var light_left := 1.0             # how much daylight or moonlight reaches your eyes: less the deeper you dive
 # Ripples
 var ripple_res := 256
 var ripple_size := 32.0
@@ -84,6 +87,14 @@ var splash_pending := 0.0
 
 func setup(game) -> void:
 	g = game
+
+# How far you can see through it, in metres: at full gloom a third of what the clear tropical water allowed.
+func clearness(body: int) -> float:
+	return maxf(CLARITY[body]*lerpf(1.0, 0.34, g.GLOOM), 2.5)
+
+func murk(clear: Color) -> Color:
+	var grey := clear.get_luminance()*0.55
+	return clear.lerp(Color(grey*0.78, grey, grey*0.86), g.GLOOM)
 
 # ---- queries -------------------------------------------------------------------------------------
 
@@ -443,8 +454,8 @@ func make_material(body: int) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://water.gdshader")
 	mat.set_shader_parameter("body", body)
-	mat.set_shader_parameter("clarity", CLARITY[body])
-	mat.set_shader_parameter("scatter_color", SCATTER[body])
+	mat.set_shader_parameter("clarity", clearness(body)*lerpf(1.0, 0.5, g.GLOOM))  # from above it looks deeper than it is
+	mat.set_shader_parameter("scatter_color", murk(SCATTER[body]))
 	mat.set_shader_parameter("detail_map", preload("res://weather_noise.res"))
 	mat.set_shader_parameter("ssr_steps", ssr_steps)
 	materials.append(mat)
@@ -522,6 +533,35 @@ func build_underwater() -> void:
 	g.camera.add_child(under_quad)
 	under_quad.position = Vector3(0, 0, -0.2)
 	under_quad.hide()
+	var drift := ParticleProcessMaterial.new()
+	drift.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	drift.emission_box_extents = Vector3(5.0, 3.5, 5.0)
+	drift.gravity = Vector3(0, -0.012, 0)
+	drift.spread = 180.0
+	drift.initial_velocity_max = 0.09
+	drift.scale_min = 0.35
+	var dot := GradientTexture2D.new()
+	dot.width = 16
+	dot.height = 16
+	dot.fill = GradientTexture2D.FILL_RADIAL
+	dot.fill_from = Vector2(0.5, 0.5)
+	dot.gradient = Gradient.new()
+	dot.gradient.colors = PackedColorArray([Color.WHITE, Color(1, 1, 1, 0)])
+	var look := StandardMaterial3D.new()  # cut out, not see-through: the underwater view only knows solid things
+	look.albedo_color = Color("8d8c7a")
+	look.albedo_texture = dot
+	look.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	look.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	specks.process_material = drift
+	specks.draw_pass_1 = QuadMesh.new()
+	(specks.draw_pass_1 as QuadMesh).size = Vector2.ONE*0.014
+	specks.material_override = look
+	specks.amount = 420
+	specks.lifetime = 9.0
+	specks.preprocess = 9.0
+	specks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	specks.emitting = false
+	g.camera.add_child(specks)
 
 func build_ripples() -> void:
 	for i in range(2):
@@ -579,10 +619,13 @@ func _process(delta: float) -> void:
 	var body := body_at(cam)
 	underwater = body.type != NONE and cam.y < body.surface-0.03
 	camera_body = body.type if underwater else NONE
+	light_left = exp(-(body.surface-cam.y)*0.16*g.GLOOM) if underwater else 1.0
 	under_quad.visible = underwater
+	specks.emitting = underwater
+	specks.visible = underwater
 	if underwater:
-		under_mat.set_shader_parameter("clarity", CLARITY[body.type])
-		under_mat.set_shader_parameter("fog_color", UNDER_FOG[body.type])
+		under_mat.set_shader_parameter("clarity", clearness(body.type))
+		under_mat.set_shader_parameter("fog_color", murk(UNDER_FOG[body.type]))
 		under_mat.set_shader_parameter("surface_y", body.surface)
 		under_mat.set_shader_parameter("shafts", shafts)
 	update_ripples(delta)
@@ -723,7 +766,7 @@ func apply_quality(p: Dictionary) -> void:
 	if not ripple_viewports.is_empty():
 		set_ripple_resolution(p.get("ripple_res", 256), 32.0)
 	shafts = 1.0 if p.get("shafts", true) else 0.0
-	RenderingServer.global_shader_parameter_set("caustics_strength", 1.0 if p.get("caustics", true) else 0.0)
+	RenderingServer.global_shader_parameter_set("caustics_strength", lerpf(1.0, 0.35, g.GLOOM) if p.get("caustics", true) else 0.0)
 
 # The first solid thing below p (a built floor, a jetty, the terrain), within 4 m; else the terrain.
 func floor_below(p: Vector3) -> float:

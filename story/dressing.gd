@@ -18,6 +18,7 @@ var hull: Node3D                     # the rescue ship, rocking
 var searchlight: SpotLight3D
 var hewn := 0                        # how many sides of rock the mine has so far
 var hush := 20.0                     # seconds until you hear something in the house with you
+var cups: Node3D                     # the wind gauge on the weather station: it spins up before you see why
 
 func setup(game, story) -> void:
 	g = game
@@ -31,8 +32,15 @@ func _process(delta: float) -> void:
 	# While you look away, the coat and the doll turn to you.
 	for w in watchers:
 		var way: Vector3 = g.camera.global_position-w[0].global_position
-		if way.length() < 14.0 and not g.camera.is_position_in_frustum(w[0].global_position+Vector3.UP*0.3):
+		if way.length() < 14.0 and not [0.3, 1.1, 1.9].any(func(up: float) -> bool: return g.camera.is_position_in_frustum(w[0].global_position+Vector3.UP*up)):
 			w[0].rotation.y = w[1]+clampf(angle_difference(w[1], s.yaw_of(-way)), -w[2], w[2])
+	# Under water near the drowned (world/reef.gd) you hear them breathe.
+	if g.started and not g.ended and g.water.underwater:
+		hush -= delta
+		for w in watchers:
+			if hush <= 0.0 and w[0].scene_file_path != "" and w[0].global_position.distance_to(g.camera.global_position) < 9.0:
+				hush = randf_range(9.0, 22.0)
+				g.sound.spot("creatures/house/whisper", w[0].global_position+Vector3.UP*2.0, -4.0)
 	# Indoors at night: now and then a knock inside the wall, or a whisper just behind you. There is nothing there.
 	if g.started and not g.ended and g.night_active() and s.indoor_at(g.player.position) > 0.0:
 		hush -= delta
@@ -43,6 +51,7 @@ func _process(delta: float) -> void:
 				g.sound.spot("creatures/house/knock", behind+g.camera.global_basis.z, -5.0)
 			else:
 				g.sound.spot("creatures/house/whisper", behind, -11.0)
+	cups.rotation.y -= delta*2.6*(1.0+maxf(1.6*g.weather_dim, 1.9*g.mood.fury))**2
 	if s.door_hp < door_seen-0.2 and great_door != null and not s.door_broken:
 		great_door.rotation.y = great_door_yaw+0.07*sin(clock*70.0)  # something is at it
 		door_seen = move_toward(door_seen, s.door_hp, delta*8.0)
@@ -116,6 +125,12 @@ func spot(x: float, y: float, z: float) -> Vector3:
 # The turn, in degrees, that points a prop's back along `way`.
 func turned(way: Vector3) -> Vector3:
 	return Vector3(0, rad_to_deg(s.yaw_of(way)), 0)
+
+# The walls, floor and roof of a building, and a far plainer copy that throws their shadows: every lamp draws those six
+# times over.
+func building(kind: String, y := 0.0) -> void:
+	put(kind+"_shell", 0, y, 0).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	put(kind+"_shadow", 0, y, 0).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 
 # A prop `x` metres to the right, `y` up and `z` toward the door. At turn 0 its front looks out of the door.
 func put(prop: String, x: float, y: float, z: float, turn := 0.0, solid := false, pitch := 0.0, roll := 0.0) -> MeshInstance3D:
@@ -270,6 +285,7 @@ func smoke(at: Vector3) -> void:
 # The keeper's home: 5.0 x 4.2 m. He counted the nights by his bed, until he stopped.
 func cabin(floor_middle: Vector3, facing: Vector3) -> void:
 	enter(floor_middle, facing)
+	building("cabin")
 	put("table", 1.4, 0, -1.3, 0, true)
 	put("mug", 1.85, 0.75, -1.15, 40)
 	put("plate", 1.0, 0.75, -1.45, 10)
@@ -298,8 +314,8 @@ func cabin(floor_middle: Vector3, facing: Vector3) -> void:
 	lamp_post(1.9, 7.5)
 	lamp_post(-1.9, 13.0)
 	ajar(-0.64, 2.32, 1.27, 106.0)
-	put("window", 2.76, 1.05, -0.7, -90)
-	put("window", -2.76, 1.05, 0.2, 90)
+	put("window_broken", 2.64, 1.05, -0.7, -90)
+	put("window_broken", -2.64, 1.05, 0.2, 90)
 	lay("barrel", -3.3, 1.2, 0, true)
 	lay("crate_open", 3.3, 0.9, 40, true)
 	lay("bucket", 3.1, 2.2, 20)
@@ -421,6 +437,8 @@ func mine() -> void:
 func lab(floor_middle: Vector3, facing: Vector3, ceiling: float) -> void:
 	enter(floor_middle, facing)
 	var high := ceiling-floor_middle.y
+	building("lab", high)  # hangs from the top of its walls, because the lake is deeper on some islands
+	put("lab_floor", 0, 0, 0)
 	put("desk", -1.5, 0, -1.3, -90, true)
 	put("chair", -0.6, 0.12, -1.0, 40, false, 0, 80)
 	put("locker", 1.75, 0, -3.2, 0, true)
@@ -440,6 +458,7 @@ func lab(floor_middle: Vector3, facing: Vector3, ceiling: float) -> void:
 # The fisherman's hut, open toward the water: 2.8 x 3.0 m.
 func hut(floor_middle: Vector3, facing: Vector3) -> void:
 	enter(floor_middle, facing)
+	building("hut")
 	put("net", -1.38, 0.35, 0, -90)
 	put("oars", 1.32, 0, -1.2, 90, false, 0, 4)
 	put("lobster_pot", 1.0, 0, 0.7, 80, true)
@@ -458,6 +477,9 @@ func hut(floor_middle: Vector3, facing: Vector3) -> void:
 # The weather station: 4.0 x 4.0 m. They worked out what lives here, and it didn't help.
 func station(floor_middle: Vector3, facing: Vector3, mast_top: Vector3) -> void:
 	enter(floor_middle, facing)
+	building("station")
+	cups = put("wind_cups", 1.5, 3.71, 1.4)
+	put("window_broken", -2.1, 1.15, 0.3, 90)
 	put("clue_board", -0.7, 1.05, -1.95)
 	for x in [-0.55, 0.55]:  # two tables pushed together: the fuel and the binoculars are on them
 		put("table", x, 0, -1.4, 90.0-90.0*signf(x), true).scale = Vector3(0.88, 1.12, 0.9)

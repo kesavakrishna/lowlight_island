@@ -177,6 +177,9 @@ void fragment() {
 		vec2 turned=mat2(vec2(0.8,0.6),vec2(-0.6,0.8))*p;  // rotated so the meadows never line up with the world grid
 		float meadow=noise2(turned*0.07+21.0)*0.65+noise2(turned*0.19+3.0)*0.35;
 		sand=mix(sand,vec3(0.24,0.33,0.2),smoothstep(0.6,0.78,meadow)*0.6);
+		// Gloom: grey silt with black weed over most of it, and less of it seen the deeper it lies.
+		vec3 silt=mix(vec3(0.27,0.27,0.22),vec3(0.34,0.33,0.27),grain)*mix(1.0,0.45,smoothstep(0.36,0.62,meadow+0.2*(broad-0.5)));
+		sand=mix(sand,silt*exp(-under*0.07),gloom*smoothstep(0.1,1.2,under));
 		land=mix(land,sand,smoothstep(0.0,0.5,under));
 	}
 	// v9: wet sand: the band the swash runs over is darker, with a ragged upper edge (the last wave's reach).

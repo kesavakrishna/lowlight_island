@@ -84,6 +84,11 @@ void fragment() {
 		}
 	}
 	vec2 p = world_pos.xz;
+	// The sea's grid runs under the whole island. Some lake beds are lower than the sea, and there it showed through the
+	// lake, white with foam where it washed over the floor of the flooded lab.
+	if (body == 0 && water_info(p).g < 0.01) {
+		discard;
+	}
 	float speed = body == 3 ? (0.1 + 0.3 * COLOR.r) : 1.0;  // v9 (owner: big rivers too wild): slower again  // v8 (owner: too fast): a slow drift, 0.15-0.6 m/s (was 0.6 + 2.2 r)
 	// World v7: rivers carry their own flow direction in the vertex colour (b, a), one mesh for the whole network.
 	vec2 flow = (body == 3 && COLOR.a < 0.999) ? (vec2(COLOR.b, COLOR.a)*2.0-1.0)*speed : current * speed;
@@ -162,7 +167,7 @@ void fragment() {
 		// Turquoise lift over bright shallow sand (the lagoon look), strongest in the sea.
 		if (body == 0) {
 			float shallow = exp(-thickness * 0.35) * (1.0 - night_amount * 0.7);
-			body_color += vec3(0.0, 0.09, 0.08) * shallow * (1.0 - exposure * 0.5);
+			body_color += vec3(0.0, 0.09, 0.08) * shallow * (1.0 - exposure * 0.5) * (1.0 - gloom);
 		}
 		// Gloom: murky water instead of a turquoise lagoon.
 		body_color = mix(body_color, dot(body_color, vec3(0.3, 0.5, 0.2)) * vec3(0.9, 1.0, 0.9), 0.7 * gloom);
@@ -236,12 +241,12 @@ void fragment() {
 			foam = max(foam, COLOR.g * smoothstep(0.2, 0.75, churn + COLOR.g * 0.2) * 0.9);
 		}
 		foam = max(foam, smoothstep(0.05, 0.25, abs(ripple)) * 0.6);
-		vec3 foam_color = vec3(0.9, 0.95, 0.96) * mix(1.0, 0.16, night_amount);
+		vec3 foam_color = mix(vec3(0.9, 0.95, 0.96), vec3(0.42, 0.43, 0.38), gloom) * mix(1.0, 0.16, night_amount);
 		col = mix(col, foam_color, clamp(foam, 0.0, 1.0) * 0.85);
 		// Plankton: moving water glows blue-green at night, bright enough to bloom.
 		// Moving water glows most: ripples, wakes and breaking crests; the still shore line only a little.
 		float stir = clamp(foam * 0.4 + abs(ripple) * 4.0, 0.0, 1.5);
-		col += vec3(0.18, 0.95, 0.88) * stir * plankton_glow * night_amount * 2.4 * (body == 0 ? 1.0 : 0.04);  // world update: plankton is a sea thing; fresh water barely glows
+		col += vec3(0.18, 0.95, 0.88) * stir * plankton_glow * mix(1.0, 0.3, gloom) * night_amount * 2.4 * (body == 0 ? 1.0 : 0.04);  // world update: plankton is a sea thing; fresh water barely glows
 		// v9: fresh water thins to nothing at its edge (the bed and damp bank show through), so the shore has
 		// no hard line where the sheet meets the ground.
 		if (body != 0) {
