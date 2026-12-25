@@ -1,5 +1,7 @@
 extends SceneTree
 
+const RETIRED := ["Pleated Ground Fan","Pleated Ground Fan - spreading","Jointed Brookwort - spreading"]  # no longer planted (see test-ecosystem.gd)
+
 func _initialize() -> void:
 	call_deferred("run")
 
@@ -27,7 +29,7 @@ func run() -> void:
 	var missing: Array=[]
 	for base in g.HABITAT_TREES+g.SHRUBS+g.HERBS:
 		for suffix in [""," - spreading"]:
-			if not seen.has(base+suffix): missing.append(base+suffix)
+			if not seen.has(base+suffix) and base+suffix not in RETIRED: missing.append(base+suffix)
 	var forks := {}
 	for site in g.perches:
 		if site.kind in g.habitat_trees and site.higher!=null: forks[site.kind]=true
