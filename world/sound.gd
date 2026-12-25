@@ -83,6 +83,8 @@ var under_time := 0.0
 var light_was := false
 var surface_now := "grass"
 var breath_level := 0.0
+var fear := 0.0            # 0 calm, 1 heart in your throat (eased mood.scare())
+var heart_timer := 0.0
 
 # ambience state
 var weights := {}
@@ -244,6 +246,13 @@ func play(path: String, db := 0.0, pitch := 1.0) -> void:
 	if played.size() > 64:
 		played.remove_at(0)
 
+# Something you do with your hands (audio/actions/). `carries` is how far away it is heard, in metres.
+func act(what: String, db := 0.0, carries := 0.0) -> void:
+	if g.quiet:
+		return  # a co-op run being replayed after a reconnect
+	play("actions/"+what, db)
+	noise = maxf(noise, carries)
+
 # ---- the player ---------------------------------------------------------------------------------
 # From island.step_world after the move.
 func step(delta: float, sprinting: bool) -> void:
@@ -318,6 +327,13 @@ func step(delta: float, sprinting: bool) -> void:
 	if g.light.visible != light_was:
 		light_was = g.light.visible
 		play("move/click", -6.0)
+	# Your heart: the more something has noticed you, the harder and faster it beats. Nothing on the screen tells you.
+	var scare: float = g.mood.scare()
+	fear = move_toward(fear, scare, delta*(1.2 if scare > fear else 0.15))
+	heart_timer -= delta
+	if fear > 0.1 and heart_timer <= 0.0:
+		heart_timer = lerpf(1.05, 0.4, fear)
+		play("actions/heart", lerpf(-24.0, -4.0, fear))
 
 func footstep(db: float, running: bool, pitch := 1.0) -> void:
 	var s: Array = SURFACES.get(surface_now, SURFACES.grass)
@@ -517,7 +533,7 @@ func update_spots(delta: float) -> void:
 
 func spot(path: String, at: Vector3, db: float) -> void:
 	var s := sound_set(path, 1.08, 3.0)
-	if s.streams_count == 0:
+	if s.streams_count == 0 or g.quiet:
 		return
 	var e := spots[next_spot]
 	next_spot = (next_spot+1) % spots.size()

@@ -104,6 +104,8 @@ func check() -> void:
 
 	report(game.lamps.lamps.all(func(lamp) -> bool: return not lamp.dies or lamp.light not in [s.lamp_light, s.beam, game.light]), "the lighthouse lamp and your flashlight are never put out for good")
 	s.threats.alert = 0.8
-	report("alert" not in s.hud_lines().to_lower() and "%" not in s.hud_lines(), "no alert number on the screen")
+	game.detection = 0.5
+	game.update_hud(0.1)
+	report(not game.hud.troubles.any(func(t: Array) -> bool: return "alert" in t[0].to_lower() or "aware" in t[0].to_lower() or "%" in t[0]), "how much you've been noticed is never on the screen")
 	print("%d failures" % failures)
 	quit(1 if failures > 0 else 0)

@@ -62,8 +62,8 @@ func step_world(delta: float) -> void:
 func update_creature(_delta: float, _sprinting: bool) -> void:
 	creature.hide()
 
-func update_hud() -> void:
-	super()
-	hud.text="Forest walk    1  Interior    2  River    3  Night grove    N  Day / night"
+func update_hud(delta: float) -> void:
+	super(delta)
+	hud.line="Forest walk    1  Interior    2  River    3  Night grove    N  Day / night"
 
 

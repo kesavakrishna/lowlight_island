@@ -22,19 +22,10 @@ func _ready() -> void:
 	panel.offset_right = 390
 	panel.offset_top = -320
 	panel.offset_bottom = 320
-	var solid := StyleBoxFlat.new()
-	solid.bg_color = Color(0.06, 0.09, 0.09, 0.98)
-	solid.border_color = Color("c9a86a")
-	solid.border_width_top = 2
-	panel.add_theme_stylebox_override("panel", solid)
 	add_child(panel)
-	var margin := MarginContainer.new()
-	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 20)
-	panel.add_child(margin)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	margin.add_child(scroll)
+	panel.add_child(scroll)
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 8)
 	scroll.add_child(body)
@@ -61,7 +52,8 @@ func close() -> void:
 func heading(text: String) -> void:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", 24)
+	l.add_theme_font_override("font", preload("res://ui/fonts/Aileron-Light.ttf"))
+	l.add_theme_font_size_override("font_size", 28)
 	body.add_child(l)
 
 func para(text: String, size := 16) -> void:
@@ -73,17 +65,29 @@ func para(text: String, size := 16) -> void:
 	body.add_child(l)
 
 func build_help() -> void:
-	heading("HOW TO PLAY")
-	para("You crashed on an island that comes alive at night. Creatures hunt by sight, light and sound. Hiding is how you survive: crouch (%s) in bushes, tall grass or thick leaves up a tree, keep the flashlight (%s) off when they're near, and don't run past them." % [Prefs.key_name("crouch"), Prefs.key_name("light")])
-	para("THE RESCUE (six minutes): find the battery in the clearing, carry it to the radio mast (no running or climbing while you carry it), power the radio, then board the boat at the dock after the second dawn.")
-	para("THE EXPEDITION: search the wreck and the keeper's cabin, recover the Power Core, the Lens and the Fuel, fit them at the lighthouse and light the lamp. Hold the lighthouse through the night it draws, and board the ship at dawn. Days repeat; there's no deadline. %s opens the journal." % Prefs.key_name("journal"))
-	para("WITH FRIENDS (M on the title): a creature that catches you knocks you down instead of ending the run. A teammate holds %s beside you to help you up. Press %s to ping a spot or a creature for the crew, and right-click to shove a creature back off someone (costs stamina)." % [Prefs.key_name("use"), Prefs.key_name("ping")])
-	heading("CONTROLS")
-	var lines: Array = []
-	for a in Prefs.ACTIONS:
-		lines.append("%s  %s" % [Prefs.key_name(a[0]), a[1]])
-	lines.append_array(["Mouse  Look", "Right mouse  Shove", "Esc  Free the mouse (solo: pause)", "F11  Full screen", "O  Options"])
-	para("     ".join(PackedStringArray(lines)), 15)
+	var k := func(id: String) -> String: return Prefs.key_name(id)
+	heading("How to play")
+	para("You crashed on an island that hunts at night. The creatures go by sight, light and sound, and you can't fight them: you hide. Crouch (%s) in bushes, tall grass or thick leaves up a tree, keep your flashlight (%s) off when they're near, and don't run past them." % [k.call("crouch"), k.call("light")])
+	para("Watch the place itself. Lamps falter when something is close. When it hunts you, they go out one by one, the mist closes in and doors slam. When they burn again, it has lost you.")
+	para("Search the wreck, then the keeper's cabin. Find the Power Core, the Lens and the Fuel, fit them at the lighthouse and light the lamp. Hold the lighthouse through the night it draws, and board the ship at dawn. Days repeat; there's no deadline.")
+	para("Hold %s to see where to go, what you carry and every key. %s opens the map, %s the pages you have found." % [k.call("status"), k.call("map"), k.call("journal")])
+	para("With friends, a creature that catches you knocks you down instead of ending the run. A teammate holds %s beside you to help you up. %s marks a spot or a creature for the crew, and the right mouse button shoves a creature off someone." % [k.call("use"), k.call("ping")])
+	heading("Keys")
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 16)
+	body.add_child(grid)
+	var rows: Array = Prefs.ACTIONS.map(func(a: Array) -> Array: return [Prefs.key_name(a[0]), a[1]])
+	rows.append_array([["Right mouse", "Shove"], ["Esc", "Free the mouse (alone: pause)"], ["F11", "Full screen"], ["O", "Options"]])
+	for row in rows:
+		for i in 2:
+			var l := Label.new()
+			l.text = row[i]
+			l.custom_minimum_size.x = 250 if i == 1 else 96
+			l.add_theme_font_size_override("font_size", 15)
+			l.modulate.a = 1.0 if i == 0 else 0.75
+			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if i == 0 else HORIZONTAL_ALIGNMENT_LEFT
+			grid.add_child(l)
 	var close_button := Button.new()
 	close_button.text = "Close (Esc)"
 	close_button.pressed.connect(close)
@@ -124,7 +128,7 @@ func toggle(label: String, value: bool, apply: Callable) -> void:
 
 func build_options() -> void:
 	Prefs.ensure()
-	heading("CONTROLS")
+	heading("Controls")
 	para("Mouse sensitivity, graphics, volume and head bob are in the pause menu (Esc).", 15)
 	toggle("Invert mouse up/down", Prefs.invert_y, func(on: bool) -> void: Prefs.invert_y = on)
 	slider("Field of view", 60.0, 100.0, 1.0, Prefs.fov, func(v: float) -> void: Prefs.fov = v)
@@ -137,7 +141,7 @@ func build_options() -> void:
 		Prefs.hints_seen = {}
 		Prefs.save())
 	body.add_child(reset_hints)
-	heading("KEYS (click, then press the new key)")
+	heading("Keys (click one, then press the new key)")
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 14)

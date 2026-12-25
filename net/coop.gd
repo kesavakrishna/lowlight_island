@@ -44,7 +44,7 @@ var history: Array = []            # host: every shared event so far, replayed t
 var replaying := false             # applying a replay: no messages or journal pop-ups
 var away_time := {}                # host: peer -> seconds since they dropped
 var rejoining := {}                # host: peers who reconnected and are rebuilding the island (the run waits)
-const QUIET := ["msg", "flare", "ping", "slam", "end"]   # events not worth replaying
+const QUIET := ["msg", "flare", "ping", "slam", "end", "decoy"]   # events not worth replaying
 var test_down_at := -1.0           # --test-down=T (host): knock the first teammate down at time T
 var test_start_time := 0.0        # --start-time=T (host): start the clock at T (e.g. 40 for daylight)
 var test_skip_night := false       # --test-skip-night (host): once the lamp is lit, run the clock on to the ship
@@ -590,12 +590,9 @@ func handle_request(peer: int, kind: String, args: Array) -> void:
 					and not g.blocked(g.creature.position + Vector3.UP * 1.91, s.eye, 5):
 				g.pursue_tree(g.perches[i])
 		"decoy":
-			var landing: Vector3 = args[0]
-			if g.population.decoy(landing) > 0:
-				tell(s, "Something out there didn't fall for the decoy this time.", 3.0)
-			if not g.chase:
-				g.target = Vector3(landing.x, 0, landing.z)
-				g.investigate = 7.0
+			world_event("decoy", args)
+			if g.lure(args[1]) > 0:
+				tell(s, "Something out there didn't fall for it this time.", 3.0)
 		"revive":
 			var t = by_peer.get(int(args[0]))
 			if t != null and t.down and not s.down and s.position.distance_to(t.position) < 3.5:
@@ -672,7 +669,7 @@ func apply_event(kind: String, args: Array) -> void:
 			g.supply_caches[int(args[0])].hide()
 			if int(args[1]) == local:
 				g.wood += 4
-				g.show_message("Picked up four planks")
+				g.sound.act("planks", -4.0, 5.0)
 		"door":
 			g.door_built = args[0]
 			g.door_broken = args[1]
@@ -720,9 +717,11 @@ func apply_event(kind: String, args: Array) -> void:
 		"screen":
 			if int(args[2]) != local or replaying:
 				g.make_screen(args[0], args[1])
+				g.sound.spot("actions/hammer", args[0], 0.0)
 		"platform":
 			if int(args[2]) != local or replaying:
 				g.make_platform(args[0], int(args[1]))
+				g.sound.spot("actions/hammer", args[0].origin, 0.0)
 		"msg":
 			g.show_message(str(args[0]), float(args[1]))
 		"take":
@@ -751,6 +750,8 @@ func apply_event(kind: String, args: Array) -> void:
 			g.story.apply_day(args)
 		"slam":
 			g.doors.slam(int(args[0]))
+		"decoy":
+			g.fly_decoy(args[0], args[1])
 		"rope":
 			if not is_host:
 				g.story.collapse_rope(int(args[0]))

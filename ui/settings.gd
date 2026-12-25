@@ -174,20 +174,14 @@ func build_ui() -> void:
 	panel.custom_minimum_size = Vector2(520, 0)
 	panel.offset_left = -260
 	panel.offset_right = 260
-	panel.offset_top = -190
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.07, 0.09, 0.1, 0.93)
-	style.border_color = Color("6f8a8c")
-	style.set_border_width_all(2)
-	style.set_content_margin_all(24)
-	panel.add_theme_stylebox_override("panel", style)
+	panel.offset_top = -300
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 14)
 	panel.add_child(column)
 	var title := Label.new()
-	title.text = "PAUSED"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 26)
+	title.text = "Paused"
+	title.add_theme_font_override("font", preload("res://ui/fonts/Aileron-Light.ttf"))
+	title.add_theme_font_size_override("font_size", 32)
 	column.add_child(title)
 	var quality := row(column, "Quality")
 	var group := ButtonGroup.new()

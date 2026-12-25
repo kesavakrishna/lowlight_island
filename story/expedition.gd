@@ -19,17 +19,30 @@ const PRY_TIME := 6.0          # seconds crouched at the locker to free the lens
 const PARTS := ["core", "lens", "fuel"]
 const PART_NAMES := {"core": "Power Core", "lens": "Lens", "fuel": "Fuel"}
 
+# Each page: its name, where it was, and what is written on it: [whose hand (ui/journal.gd), the words].
 const PAGES := [
-	["A page by the wreck", "Pinned under a stone beside your wreck, as if left for whoever came next:\n\n\"The light on the far headland still works, but not without its parts. Don't follow it in the dark. Find my cabin first: inland, in the trees, where the canopy closes. Everything you need is in my journal there. Stay low after sunset. They follow light.\"  - K."],
-	["The keeper's journal", "\"The lamp has been dark since the last storm. Three parts are missing, and I hid each where I thought nothing would follow:\n\nTHE POWER CORE - down the old mine beneath the stone tower. The Hollows sleep in there now. No light, no running.\n\nTHE LENS - the research team's, lost when their lab flooded in the lake. You will have to go under. The fisherman's hut on the shore has a mask.\n\nTHE FUEL - the last can is at the weather station on the summit. Thornbacks walk those slopes. The gorge camp below the waterfall has rope and a grapple for the cliffs.\n\nBring all three to the lighthouse and light it. A ship still watches for that light. But it is not the only thing that will see it.\""],
-	["Mine foreman's note, 1951", "\"We broke into a hollow behind the seam and something was asleep in it. We sealed it and walked away.\"\n\nUnderneath, in the keeper's hand: \"I opened it again to hide the core where nothing would dare go. Turn your light off. They wake to light and to running feet.\""],
-	["Research log, 1984", "\"The Veilcaps feel footsteps through the ground. Wood and water carry nothing; walk the boards.\n\nThe lab is lost. The lens is in the locker at the back. The locker sticks, you have to stay down with it, and the water is colder than you think.\""],
-	["Weather station, final entry", "\"Storm on the ridge. The mast lights drew them up the slope. Thornbacks don't climb, but they wait.\n\nWe are going down the rope by the cliff tonight. If anyone finds this, the fuel is on the bench. Leave the lights off.\""],
-	["Climber's tag", "Tied to the crate at the gorge camp:\n\n\"Rope and grapple. Iron stakes are set at the top of the waterfall cliff and on a cliff below the summit. Hook on, climb, and save yourself the long way round.\""],
-	["Fisherman's slate", "\"Mask is on the hook. Don't stay under longer than you can count.\""],
-	["The keeper's last entry", "Wrapped in oilcloth in the wreck's cabin, in the keeper's hand:\n\n\"I lit the lamp once, alone, the night the supply boat came. It saw the light. So did they. I closed the door and listened to them at it until dawn, and when the boat came in I could not make myself open it.\n\nI am taking this boat out past the islets instead. If the light ever shines again, it was not me who lit it. Close the door. Keep planks by you. Do not open it until the sky is grey.\""],
-	["Flight manifest, 1962", "A soaked manifest from the plane in the marsh: eleven names, a cargo of medical supplies, and a note in pencil on the back:\n\n\"Four of us made the village. The others went for the light. We heard them all night. Don't go for the light unless you can hold it.\""],
-	["Village notice", "Nailed to a post by the well, the paint nearly gone:\n\n\"BY ORDER OF THE KEEPER: NO FIRES AFTER DARK. NO RUNNING. NO LIGHTS ON THE RIDGE IN A STORM. THE TOWER IS FOR WATCHING, NOT FOR SIGNALLING.\"\n\nSomeone has scratched underneath: \"the tower lets you see where they sleep\"."],
+	["A page by the wreck", "Pinned under a stone beside your wreck, as if left for whoever came next",
+		[["keeper", "The light on the far headland still works, but not without its parts. Don't follow it in the dark. Find my cabin first: inland, in the trees, where the canopy closes. Everything you need is in my journal there. Stay low after sunset. They follow light.\n\n- K."]]],
+	["The keeper's journal", "On the table in his cabin",
+		[["keeper", "The lamp has been dark since the last storm. Three parts are missing, and I hid each where I thought nothing would follow:\n\nTHE POWER CORE - down the old mine beneath the stone tower. The Hollows sleep in there now. No light, no running.\n\nTHE LENS - the research team's, lost when their lab flooded in the lake. You will have to go under. The fisherman's hut on the shore has a mask.\n\nTHE FUEL - the last can is at the weather station on the summit. Thornbacks walk those slopes. The gorge camp below the waterfall has rope and a grapple for the cliffs.\n\nBring all three to the lighthouse and light it. A ship still watches for that light. But it is not the only thing that will see it."]]],
+	["Mine foreman's note, 1951", "Down the old mine",
+		[["printer", "We broke into a hollow behind the seam and something was asleep in it. We sealed it and walked away."],
+		["keeper", "I opened it again to hide the core where nothing would dare go. Turn your light off. They wake to light and to running feet."]]],
+	["Research log, 1984", "In the flooded lab",
+		[["careful", "The Veilcaps feel footsteps through the ground. Wood and water carry nothing; walk the boards.\n\nThe lab is lost. The lens is in the locker at the back. The locker sticks, you have to stay down with it, and the water is colder than you think."]]],
+	["Weather station, final entry", "On the summit",
+		[["careful", "Storm on the ridge. The mast lights drew them up the slope. Thornbacks don't climb, but they wait.\n\nWe are going down the rope by the cliff tonight. If anyone finds this, the fuel is on the bench. Leave the lights off."]]],
+	["Climber's tag", "Tied to the crate at the gorge camp",
+		[["printer", "Rope and grapple. Iron stakes are set at the top of the waterfall cliff and on a cliff below the summit. Hook on, climb, and save yourself the long way round."]]],
+	["Fisherman's slate", "In the hut on the shore",
+		[["shaky", "Mask is on the hook. Don't stay under longer than you can count."]]],
+	["The keeper's last entry", "Wrapped in oilcloth in the wreck's cabin",
+		[["keeper", "I lit the lamp once, alone, the night the supply boat came. It saw the light. So did they. I closed the door and listened to them at it until dawn, and when the boat came in I could not make myself open it.\n\nI am taking this boat out past the islets instead. If the light ever shines again, it was not me who lit it. Close the door. Keep planks by you. Do not open it until the sky is grey."]]],
+	["Flight manifest, 1962", "Soaked, in the plane in the marsh: eleven names, a cargo of medical supplies, and this in pencil on the back",
+		[["careful", "Four of us made the village. The others went for the light. We heard them all night. Don't go for the light unless you can hold it."]]],
+	["Village notice", "Nailed to a post by the well, the paint nearly gone. Someone has scratched underneath",
+		[["printer", "BY ORDER OF THE KEEPER: NO FIRES AFTER DARK. NO RUNNING. NO LIGHTS ON THE RIDGE IN A STORM. THE TOWER IS FOR WATCHING, NOT FOR SIGNALLING."],
+		["shaky", "the tower lets you see where they sleep"]]],
 ]
 const SAVE_PATH := "user://expedition_save.json"
 const LORE_PATH := "user://expedition_lore.json"
@@ -111,8 +124,7 @@ var lamp_head: Node3D
 var ship: Node3D
 var locker_door: MeshInstance3D
 var water_veil := ColorRect.new()
-var journal := PanelContainer.new()
-var journal_text := Label.new()
+var journal := preload("res://ui/journal.gd").new()
 
 # ---- planning (before the forest grows) ---------------------------------------------------------
 
@@ -481,10 +493,9 @@ func glow_material(color: Color, energy := 1.6) -> StandardMaterial3D:
 	mat.emission_energy_multiplier = energy
 	return mat
 
-func add_pickup(id: String, pos: Vector3, label: String, item: String, page: int, node: Node3D, tag := "") -> void:
+func add_pickup(id: String, pos: Vector3, label: String, item: String, page: int, node: Node3D) -> void:
 	pickups.append({"id": id, "pos": pos, "node": node, "label": label, "item": item, "page": page, "taken": false})
-	if tag != "":
-		g.marker(node, tag.capitalize(), 0.7)
+	g.glint(node, 0.3)
 
 func page_node(pos: Vector3) -> Node3D:
 	var n := Node3D.new()
@@ -499,7 +510,7 @@ func item_node(prop: String, pos: Vector3, facing := Vector3.BACK) -> MeshInstan
 
 func build_wreck_page() -> void:
 	var p := ground(-g.axis*5.6-g.side*1.2)  # by the wreck, clear of the plank cache at the crash
-	add_pickup("page_wreck", p, "Read the page", "", 0, page_node(p), "LOG PAGE")
+	add_pickup("page_wreck", p, "Read the page", "", 0, page_node(p))
 
 func build_cabin() -> void:
 	var yaw := yaw_of(cabin_dir)
@@ -531,7 +542,7 @@ func build_cabin() -> void:
 	dressing.cabin(base, cabin_dir)
 	var table := base-cabin_dir*1.3+right*1.4
 	var book := item_node("journal", table+Vector3.UP*0.755, cabin_dir.rotated(Vector3.UP, 0.4))
-	add_pickup("journal", book.position, "Read the keeper's journal", "", 1, book, "JOURNAL")
+	add_pickup("journal", book.position, "Read the keeper's journal", "", 1, book)
 	g.name_place(base, "Keeper's Cabin")
 
 func build_lighthouse() -> void:
@@ -662,6 +673,8 @@ func inside_lighthouse(p: Vector3) -> bool:
 	return Vector2(p.x-lighthouse.x, p.z-lighthouse.z).length() < 2.25 and absf(p.y-lighthouse.y) < 3.0
 
 func set_door(closed: bool) -> void:
+	if closed != door_closed and g.started:
+		g.sound.spot("actions/door_shut" if closed else "actions/door_open", lighthouse_door+Vector3.UP, 2.0)
 	door_closed = closed
 	door_body.collision_layer = 1 if closed else 0
 	dressing.swing_great_door(closed)
@@ -716,6 +729,7 @@ func use_bandage() -> void:
 	else:
 		bandages -= 1
 		injured = false
+		g.sound.act("bandage", -4.0, 2.0)
 		g.show_message("You bind the wound. You can run again.", 2.5)
 
 func drop_glowstick() -> void:
@@ -723,6 +737,7 @@ func drop_glowstick() -> void:
 		g.show_message("No glow sticks.", 1.5)
 		return
 	glowsticks -= 1
+	g.sound.act("glow_stick", -5.0, 1.0)
 	if coop():
 		g.coop.request("glowstick", [g.player.position])
 		g.coop.send_inventory()
@@ -763,7 +778,7 @@ func build_mine() -> void:
 	var mouth := cell_center(entrance)+mine_dir*CELL*0.5
 	g.name_place(mouth, "Old Mine")
 	var note_at := cell_center(entrance)+across*0.9
-	add_pickup("page_mine", note_at, "Read the note", "", 2, page_node(note_at), "LOG PAGE")
+	add_pickup("page_mine", note_at, "Read the note", "", 2, page_node(note_at))
 	# The core on a crate deep in the chamber, glowing faintly.
 	var core_at := cell_center(Vector2i(0,0))
 	g.props.put("crate", g, core_at, Vector3(0, 20, 0)).scale = Vector3.ONE*1.25
@@ -777,7 +792,7 @@ func build_mine() -> void:
 	glow.omni_range = 6.0
 	g.lamps.add(glow, null, false, false)
 	dressing.mine()
-	add_pickup("core", core.position, "Take the Power Core", "core", -1, core, "POWER CORE")
+	add_pickup("core", core.position, "Take the Power Core", "core", -1, core)
 	# The Hollow nest: three sleepers around the core.
 	for c in [Vector2i(0,-1), Vector2i(1,1), Vector2i(0,1)]:
 		var at := cell_center(c)+Vector3(rng.randf_range(-0.6,0.6), 0, rng.randf_range(-0.6,0.6))
@@ -838,11 +853,10 @@ func build_lab() -> void:
 	lens_glint.rotate_object_local(Vector3.RIGHT, PI*0.5)
 	dressing.glow_light(lens_glint, 0.0, Color("bfe6ff"), 1.2, 3.0)  # its glint shows you the way down to it
 	dressing.lab(floor_centre, lab_dir, top)
-	add_pickup("lens", locker+lab_dir*0.6, "Pry the locker open", "lens", -1, lens_glint, "")
-	g.marker(locker_door, "Locker", 1.0)
+	add_pickup("lens", locker+lab_dir*0.6, "Pry the locker open", "lens", -1, lens_glint)
 	var shelf := Vector3(lab.x, 0.55, lab.z)+lab_dir*3.0+across*2.2
 	wood(g, shelf, Vector3(0.6, 0.06, 0.5), Color("5a4a3a"))
-	add_pickup("page_lab", shelf+Vector3.UP*0.03, "Read the research log", "", 3, page_node(shelf+Vector3.UP*0.03), "LOG PAGE")
+	add_pickup("page_lab", shelf+Vector3.UP*0.03, "Read the research log", "", 3, page_node(shelf+Vector3.UP*0.03))
 	g.name_place(Vector3(lab.x, 0.9, lab.z), "Flooded Lab")
 	build_hut()
 
@@ -860,9 +874,9 @@ func build_hut() -> void:
 	var hook := hut-face*1.3+Vector3.UP*1.3
 	var mask := item_node("diving_mask", hook, face)
 	dressing.hut(hut, face)
-	add_pickup("mask", hut-face*0.7, "Take the diving mask", "mask", -1, mask, "DIVING MASK")
+	add_pickup("mask", hut-face*0.7, "Take the diving mask", "mask", -1, mask)
 	var slate_at := hut+right*0.9-face*0.6
-	add_pickup("page_hut", slate_at, "Read the slate", "", 6, page_node(slate_at), "")
+	add_pickup("page_hut", slate_at, "Read the slate", "", 6, page_node(slate_at))
 	g.name_place(hut, "Fisherman's Hut")
 
 func build_station() -> void:
@@ -887,11 +901,11 @@ func build_station() -> void:
 	dressing.station(base, face, mast+Vector3.UP*12.1)
 	var bench := base-face*1.4
 	var fuel := item_node("fuel_can", bench+Vector3.UP*0.84-right*0.5, face)
-	add_pickup("fuel", fuel.position, "Take the fuel can", "fuel", -1, fuel, "FUEL")
+	add_pickup("fuel", fuel.position, "Take the fuel can", "fuel", -1, fuel)
 	var glasses := item_node("binoculars", bench+Vector3.UP*0.84+right*0.4, face)
-	add_pickup("binoculars", glasses.position, "Take the binoculars", "binoculars", -1, glasses, "BINOCULARS")
+	add_pickup("binoculars", glasses.position, "Take the binoculars", "binoculars", -1, glasses)
 	var log_at := bench+Vector3.UP*0.85+right*0.95
-	add_pickup("page_station", log_at, "Read the station log", "", 4, page_node(log_at), "")
+	add_pickup("page_station", log_at, "Read the station log", "", 4, page_node(log_at))
 	g.box(mast+Vector3.UP*6.0, Vector3(0.6, 12.0, 0.6), Color("4c463d"), true).get_child(0).hide()
 	g.props.put("radio_mast", g, mast, Vector3(0, rad_to_deg(yaw), 0))
 	g.name_place(base, "Weather Station")
@@ -903,8 +917,8 @@ func build_camp() -> void:
 	var crate_at := ground(camp+right*1.6)
 	item_node("crate", crate_at, face)
 	var rope := item_node("rope_coil", crate_at+Vector3.UP*0.49, face)
-	add_pickup("rope", rope.position, "Take the rope and grapple", "grapple", -1, rope, "ROPE & GRAPPLE")
-	add_pickup("page_camp", ground(camp+right*0.4+face*0.3), "Read the climber's tag", "", 5, page_node(ground(camp+right*0.4+face*0.3)), "")
+	add_pickup("rope", rope.position, "Take the rope and grapple", "grapple", -1, rope)
+	add_pickup("page_camp", ground(camp+right*0.4+face*0.3), "Read the climber's tag", "", 5, page_node(ground(camp+right*0.4+face*0.3)))
 	g.name_place(camp, "Gorge Camp")
 
 func build_ropes() -> void:
@@ -917,7 +931,7 @@ func build_ropes() -> void:
 		var tag := Node3D.new()
 		g.add_child(tag)
 		tag.position = r[0]
-		g.marker(tag, "Rope", 1.6)
+		g.glint(tag, 1.4)
 		r.append([stake_node, line_node, tag])
 
 func setup_ui() -> void:
@@ -929,23 +943,6 @@ func setup_ui() -> void:
 	water_veil.color = Color(0.08, 0.3, 0.32, 0.0)
 	layer.add_child(water_veil)
 	layer.add_child(journal)
-	journal.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	journal.custom_minimum_size = Vector2(640, 0)
-	journal.offset_left = -320
-	journal.offset_right = 320
-	journal.offset_top = -250
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.09, 0.08, 0.06, 0.9)
-	style.set_content_margin_all(22)
-	style.border_color = Color("8a7550")
-	style.set_border_width_all(2)
-	journal.add_theme_stylebox_override("panel", style)
-	journal.add_child(journal_text)
-	journal_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	journal_text.custom_minimum_size = Vector2(596, 0)
-	journal_text.add_theme_color_override("font_color", Color("efe2c4"))
-	journal_text.add_theme_font_size_override("font_size", 17)
-	journal.hide()
 
 # ---- population ---------------------------------------------------------------------------------
 
@@ -1097,6 +1094,7 @@ func interact(key: String) -> void:
 			set_door(true)
 		"lh_reinforce":
 			g.wood -= 1
+			g.sound.act("hammer", -3.0)
 			if coop():
 				g.coop.request("lh_reinforce")
 				return
@@ -1127,6 +1125,7 @@ func apply_install(parts: Array, by: int) -> void:
 		items[part] = true
 		held_by.erase(part)
 	update_load()
+	g.sound.spot("actions/metal", lighthouse_door+Vector3.UP, 0.0)
 	var who: String = "" if by == g.me.peer or not coop() else g.coop.survivor_name(by) + " fitted a part. "
 	g.show_message(who + "Fitted. " + ("The lamp is ready to light." if installed.size() == 3 else "%d of 3 parts in place." % installed.size()), 4.0)
 
@@ -1138,6 +1137,7 @@ func apply_light() -> void:
 	lamp_light.show()
 	beam.show()
 	flare.show()
+	g.sound.spot("actions/great_lamp", lighthouse+Vector3.UP*8.0, 8.0)
 	if host():
 		g.creature_howl(lighthouse+sea_dir*-40.0)
 	g.show_message("The lamp blazes out over the sea.\nEverything on the island saw that. Get inside, close the door, hold on until dawn.", 6.0)
@@ -1177,6 +1177,7 @@ func apply_take(p: Dictionary, mine: bool, by := 0) -> void:
 			"glowsticks": glowsticks += 6
 		items[p.item] = true
 		update_load()
+		g.sound.act({"planks": "planks", "core": "metal", "fuel": "metal"}.get(p.item, "take"), -6.0, 4.0 if p.item in ["planks", "core", "fuel"] else 0.0)
 		g.show_message("You take %s." % named[p.item], 3.5)
 		if p.item == "core":
 			for s in sleepers:   # lifting it off the crate makes a noise
@@ -1193,14 +1194,9 @@ func show_journal(page := -1) -> void:
 	var remembered := remembered_pages().filter(func(i: int) -> bool: return not pages.has(i))
 	var note := ""
 	if not remembered.is_empty():
-		note = "\nRemembered from earlier expeditions: " + ", ".join(PackedStringArray(remembered.map(func(i: int) -> String: return PAGES[i][0])))
-	if pages.is_empty():
-		journal_text.text = "JOURNAL\n\nNo pages yet." + note + "\n(J to close)"
-	else:
-		var shown: int = page if page >= 0 else pages.back()
-		var list := ", ".join(PackedStringArray(pages.map(func(i: int) -> String: return PAGES[i][0])))
-		journal_text.text = "%s\n\n%s\n\nPages found (%d of %d): %s%s\n(J to close)" % [PAGES[shown][0].to_upper(), PAGES[shown][1], pages.size(), PAGES.size(), list, note]
-	journal.show()
+		note = "Remembered from earlier expeditions: " + ", ".join(PackedStringArray(remembered.map(func(i: int) -> String: return PAGES[i][0])))
+	g.sound.play("actions/paper", -5.0)
+	journal.open(pages.map(func(i: int) -> Array: return PAGES[i]), pages.find(page) if page >= 0 else pages.size()-1, note)
 
 func toggle_journal() -> void:
 	if journal.visible:
@@ -1535,6 +1531,8 @@ func update_pry(delta: float) -> void:
 		pry_progress = 0.0
 		g.show_message("You let go of the locker.", 2.0)
 		return
+	if fmod(pry_progress, 0.9) < delta:
+		g.sound.act("pry", -3.0, 4.0)
 	pry_progress += delta
 	if pry_progress >= PRY_TIME:
 		prying = false
@@ -1665,69 +1663,57 @@ func hunt(s: Dictionary, goal: Vector3, speed: float, delta: float) -> float:
 
 # ---- HUD ----------------------------------------------------------------------------------------
 
-func bearing(to: Vector3) -> String:
-	var forward: Vector3 = -g.player.global_transform.basis.z
-	forward.y = 0.0
-	var dir: Vector3 = to-g.player.position
-	dir.y = 0.0
-	if dir.length() < 1.0:
-		return "here"
-	var angle := rad_to_deg(forward.signed_angle_to(dir, Vector3.UP))
-	var names := ["ahead", "ahead-left", "left", "behind-left", "behind", "behind-right", "right", "ahead-right"]
-	return names[posmod(roundi(angle/45.0), 8)]
-
-func guide(name: String, at: Vector3) -> String:
-	return "\n  > %s  %d m %s" % [name, roundi(Vector2(at.x-g.player.position.x, at.z-g.player.position.z).length()), bearing(at)]
-
-func objective() -> String:
-	if not pages.has(0) and not pages.has(1):
-		return "Search the wreck."
+# What to do next, in a sentence.
+func goal() -> String:
 	if not pages.has(1):
-		return "Find the keeper's cabin in the forest." + guide("Keeper's cabin", cabin)
+		return "Find the keeper's cabin in the forest" if pages.has(0) else "Search the wreck"
 	if ship_ready:
-		return "The ship is here. Board it at the lighthouse jetty!" + guide("Jetty", jetty_end)
-	if lit and g.night_active():
-		var door_state := "broken" if door_broken else ("closed, %d / %d" % [roundi(door_hp), roundi(DOOR_MAX)] if door_closed else "OPEN")
-		return "Hold the lighthouse until dawn. Close the door and reinforce it with planks (door %s)." % door_state + guide("Lighthouse", lighthouse)
+		return "The ship is here. Board it at the lighthouse jetty"
 	if lit:
-		return "Survive until dawn. The ship will come to the lighthouse jetty." + guide("Lighthouse", lighthouse)
-	if installed.size() == 3:
-		return "Light the lighthouse lamp." + guide("Lighthouse", lighthouse_door)
-	var text := "Lighthouse parts:"
-	for part in PARTS:
-		text += "  [%s] %s" % ["x" if installed.has(part) else ("+" if has_part(part) else " "), PART_NAMES[part]]
-	if not has_part("core"):
-		text += guide("Old mine (Power Core)", cell_center(mine_cells.back()))
-	if not has_part("lens"):
-		text += guide("Flooded lab in the lake (Lens)", Vector3(lab.x, 0, lab.z))
-	if not has_part("fuel"):
-		text += guide("Weather station on the summit (Fuel)", station)
-	if not held_parts().is_empty():
-		text += guide("Lighthouse (fit parts)", lighthouse_door)
-	if not items.has("mask") and not has_part("lens"):
-		text += guide("optional: Fisherman's hut (diving mask)", hut)
-	if not items.has("grapple"):
-		text += guide("optional: Gorge camp (rope & grapple)", camp)
-	return text
+		return "Hold the lighthouse until dawn" if g.night_active() else "Stay alive until dawn. The ship will come to the lighthouse"
+	return "Light the lighthouse lamp" if installed.size() == PARTS.size() else "Find the three parts of the lighthouse lamp"
 
-func hud_lines() -> String:
-	var text := ""
-	var gear: Array = []
-	for item in ["mask", "grapple", "binoculars"]:
-		if items.has(item):
-			gear.append({"mask": "Mask", "grapple": "Rope", "binoculars": "Binoculars (Z)"}[item])
-	var supplies := "Flares %d   Bandages %d   Glow sticks %d" % [flares, bandages, glowsticks]
-	gear.append(supplies)
-	text += "\nGear: " + ", ".join(PackedStringArray(gear))
-	if injured:
-		text += "\nINJURED: slow, no sprinting. H to bandage"
-	text += threats.hud_lines()+weather.hud_lines()
-	if heavy():
-		text += "\nThe fuel can is heavy: no sprinting"
-	if submerged or breath < 1.0:
-		text += "\nBREATH %d%%" % roundi(breath*100.0)
-	if prying:
-		text += "\nPrying the locker... %d / %d s" % [floori(pry_progress), roundi(PRY_TIME)]
+# Where to go for it: [what, where, the spot], or a spot of INF when there is nowhere left to go for that one.
+func leads() -> Array:
+	if not pages.has(1):
+		return [["The cabin", "", cabin]] if pages.has(0) else []
+	if ship_ready:
+		return [["The jetty", "", jetty_end]]
+	if lit or installed.size() == PARTS.size():
+		return [["The lighthouse", "", lighthouse_door]]
+	var out: Array = []
+	var where := {"core": ["the old mine", cell_center(mine_cells.back())], "lens": ["the flooded lab in the lake", lab], "fuel": ["the weather station on the summit", station]}
+	for part in PARTS:
+		if installed.has(part):
+			out.append([PART_NAMES[part], "fitted", Vector3.INF])
+		elif has_part(part):
+			out.append([PART_NAMES[part], "you have it" if items.has(part) else g.coop.survivor_name(held_by[part])+" has it", Vector3.INF])
+		else:
+			out.append([PART_NAMES[part], where[part][0], where[part][1]])
+	if not held_parts().is_empty():
+		out.append(["The lighthouse", "fit what you have", lighthouse_door])
+	if not items.has("mask") and not has_part("lens"):
+		out.append(["A diving mask", "the fisherman's hut", hut])
+	if not items.has("grapple"):
+		out.append(["Rope and grapple", "the gorge camp", camp])
+	return out
+
+func gear_names() -> Array:
+	var names := {"mask": "a diving mask", "grapple": "rope and grapple", "binoculars": "binoculars"}
+	for part in PARTS:
+		names[part] = "the "+PART_NAMES[part].to_lower()
+	var out: Array = []
+	for item in names:
+		if items.has(item) and not installed.has(item):
+			out.append(names[item])
+	return out
+
+# What is about to go wrong. No numbers: how much the island has noticed you, and how near anything is, is for you to
+# feel (world/mood.gd).
+func warnings() -> Array:
+	var out: Array = threats.warnings()+weather.warnings()
 	if stir > 0.05:
-		text += "\nSomething stirs in the dark... %d%%" % roundi(stir*100.0)
-	return text
+		out.append("Something stirs in the dark" if stir < 0.6 else "It's waking up")
+	if lit and g.night_active() and not door_closed and g.player.position.distance_to(lighthouse) < 20.0:
+		out.append("The lighthouse door is broken" if door_broken else "The lighthouse door is open")
+	return out

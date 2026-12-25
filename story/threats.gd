@@ -261,7 +261,7 @@ func use_flare() -> void:
 		return
 	s.flares -= 1
 	var p: Vector3 = g.player.position
-	g.show_message("The flare burns red. Everything nearby recoils.", 3.0)
+	g.hint("flare", "The flare drives back everything near you for a few seconds. Use them to run.", true)
 	if g.coop != null:
 		g.coop.request("flare", [p])
 		g.coop.send_inventory()
@@ -270,6 +270,7 @@ func use_flare() -> void:
 	flare_effect(p)
 
 func flare_light(p: Vector3) -> void:
+	g.sound.spot("actions/flare", p+Vector3.UP, 2.0)
 	var light := OmniLight3D.new()
 	g.add_child(light)
 	light.position = p+Vector3.UP*6.0
@@ -727,10 +728,10 @@ func local_step(delta: float) -> void:
 			light.queue_free()
 			flares_live.remove_at(i)
 
-func hud_lines() -> String:
-	var text := ""  # how much the island has noticed you, and how near he is, is for you to feel (world/mood.gd)
+func warnings() -> Array:
+	var out: Array = []
 	if stalking():
-		text += "\nSomething is in the water with you!"
+		out.append("Something is in the water with you")
 	if not gliders.is_empty():
-		text += "\nGliders circling. Crouch at the trunk to hold on."
-	return text
+		out.append("Gliders are circling. Crouch at the trunk to hold on")
+	return out

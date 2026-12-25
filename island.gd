@@ -194,9 +194,9 @@ const LOWLIGHT_HOWL := preload("res://audio/lowlight_howl.wav")   # the boss has
 var howl := AudioStreamPlayer3D.new()
 var howl_timer := 7.0
 var warned_climb := false
-var hud := Label.new()
-var prompt := Label.new()
-var notice := Label.new()
+const Hud := preload("res://ui/hud.gd")
+var hud := Hud.new()                  # everything small on the screen (ui/hud.gd)
+var notice := Hud.Notice.new()        # the big words in the middle: show_message()
 var cover: Array[Vector3] = []
 var bushes: Array[Vector3] = []
 var tree: Vector3
@@ -285,7 +285,6 @@ var playtest: Control                 # ui/playtest.gd: run reports, the post-ru
 var chaos := false                    # --bot=chaos: presses random keys (soak test)
 var chaos_clock := 0.0
 var chaos_move := Vector3.ZERO
-var controls := Label.new()
 var hint_box := PanelContainer.new()
 var hint_label := Label.new()
 var hint_time := 0.0
@@ -1161,7 +1160,7 @@ func build_world() -> void:
 		cache.position.y=ground_surface_height(cache.position)-.03
 		props.put("plank_stack",cache,Vector3.ZERO)
 		props.put("plank_stack",cache,Vector3.UP*0.17,Vector3(0,7,0))
-		marker(cache,"Planks",0.85)
+		glint(cache,0.5)
 		supply_caches.append(cache)
 	rng.randf_range(-6,6)  # the old battery's draw: keeps every island identical until the water update
 	name_place(tree,"Treehouse")
@@ -3966,19 +3965,33 @@ func marsh_reed_mesh(seed_head: bool) -> ArrayMesh:
 func name_place(pos: Vector3, label: String) -> void:
 	unseen_places.append([pos,label])
 
-# A small tag over something you can pick up. It fades in only when you are nearly within reach.
-func marker(parent: Node3D, label: String, height: float) -> void:
-	var tag := Label3D.new()
-	tag.text = label
-	tag.font_size = 40
-	tag.pixel_size = 0.0035
-	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	tag.modulate = Color("d9cdb0")
-	tag.visibility_range_end = 4.5
-	tag.visibility_range_end_margin = 1.5
-	tag.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-	parent.add_child(tag)
-	tag.position.y = height
+# A speck of light over something you can take, so that you find it in the dark. It is gone again once you are close
+# enough to be told what it is (hud.gd).
+var speck: GradientTexture2D
+func glint(parent: Node3D, height: float) -> void:
+	if speck == null:
+		speck = GradientTexture2D.new()
+		speck.width = 32
+		speck.height = 32
+		speck.fill = GradientTexture2D.FILL_RADIAL
+		speck.fill_from = Vector2(0.5, 0.5)
+		speck.fill_to = Vector2(0.5, 0.0)
+		speck.gradient = Gradient.new()
+		speck.gradient.set_color(0, Color.WHITE)
+		speck.gradient.set_color(1, Color(1, 1, 1, 0))
+		speck.gradient.add_point(0.3, Color(1, 1, 1, 0.5))
+	var dot := Sprite3D.new()
+	dot.texture = speck
+	dot.pixel_size = 0.0022
+	dot.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	dot.modulate = Color(Hud.BONE, 0.8)
+	dot.visibility_range_begin = 2.4
+	dot.visibility_range_begin_margin = 0.6
+	dot.visibility_range_end = 8.0
+	dot.visibility_range_end_margin = 3.0
+	dot.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	parent.add_child(dot)
+	dot.position.y = height
 
 func build_creature() -> void:
 	add_child(creature)
@@ -4209,7 +4222,7 @@ func update_howl(delta: float) -> void:
 		howl.stream = HOWL
 		howl.pitch_scale = rng.randf_range(0.82,1.05)
 		howl.play()
-		show_caption(howl.position, "A distant howl")
+		show_caption(howl.position)
 
 func setup_hud() -> void:
 	var layer := CanvasLayer.new()
@@ -4219,24 +4232,9 @@ func setup_hud() -> void:
 		settings.setup(self)
 	else:
 		settings.apply()  # set up early for the main menu: now apply the preset to the built world
-	for label in [hud,prompt,notice]:
-		layer.add_child(label)
-		label.add_theme_color_override("font_outline_color",Color("192021"))
-		label.add_theme_constant_override("outline_size", 8)
-		label.add_theme_font_size_override("font_size", 20)
-	hud.position = Vector2(24,18)
-	prompt.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	prompt.offset_left = -310
-	prompt.offset_right = 310
-	prompt.offset_top = 24
-	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	notice.offset_left = -360
-	notice.offset_right = 360
-	notice.offset_top = -96
-	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	notice.add_theme_font_size_override("font_size", 28)
-	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hud.g = self
+	layer.add_child(hud)
+	layer.add_child(notice)
 	spore_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	spore_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	spore_veil.color = Color(0.3,0.86,0.78,0.0)
@@ -4260,22 +4258,13 @@ func setup_hud() -> void:
 	nerve_veil.modulate.a = 0.0
 	layer.add_child(nerve_veil)
 	layer.move_child(nerve_veil, 0)
-	layer.add_child(controls)
-	controls.add_theme_constant_override("outline_size", 6)
-	controls.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-	controls.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	controls.offset_left = 24
-	controls.offset_bottom = -14
-	controls.text = controls_text()
 	# First-time hints, top right.
 	var hint_style := StyleBoxFlat.new()
-	hint_style.bg_color = Color(0.05, 0.08, 0.08, 0.78)
-	hint_style.border_color = Color("c9a86a")
-	hint_style.border_width_left = 3
-	hint_style.content_margin_left = 14
-	hint_style.content_margin_right = 14
-	hint_style.content_margin_top = 10
-	hint_style.content_margin_bottom = 10
+	hint_style.bg_color = Color(0.02, 0.028, 0.032, 0.66)
+	hint_style.border_color = Color(Hud.BONE, 0.45)
+	hint_style.border_width_left = 2
+	hint_style.set_content_margin_all(12)
+	hint_style.content_margin_left = 16
 	hint_box.add_theme_stylebox_override("panel", hint_style)
 	hint_box.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	hint_box.offset_left = -430
@@ -4284,7 +4273,7 @@ func setup_hud() -> void:
 	hint_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint_label.custom_minimum_size.x = 380
-	hint_label.add_theme_font_size_override("font_size", 17)
+	hint_label.add_theme_color_override("font_color", Hud.BONE)
 	hint_box.add_child(hint_label)
 	layer.add_child(hint_box)
 	hint_box.hide()
@@ -4292,36 +4281,24 @@ func setup_hud() -> void:
 	caption.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	caption.offset_left = -300
 	caption.offset_right = 300
-	caption.offset_top = -150
-	caption.offset_bottom = -120
+	caption.offset_top = -190
+	caption.offset_bottom = -160
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	caption.add_theme_font_size_override("font_size", 18)
-	caption.add_theme_color_override("font_color", Color("e8d9b0"))
-	caption.add_theme_color_override("font_outline_color", Color("192021"))
+	caption.add_theme_color_override("font_color", Hud.DIM)
+	caption.add_theme_color_override("font_outline_color", Color(0.01, 0.015, 0.02, 0.6))
 	caption.add_theme_constant_override("outline_size", 6)
 	layer.add_child(caption)
 
-# The controls line, from the current key bindings.
-func controls_text() -> String:
-	var k := func(id: String) -> String: return Prefs.key_name(id)
-	var move: String = k.call("forward") + k.call("left") + k.call("back") + k.call("right")
-	var text := "%s  Move     %s  Sprint     %s  Jump     %s  Crouch     %s  Flashlight     %s  Decoy     %s  Use" % [move, k.call("sprint"), k.call("jump"), k.call("crouch"), k.call("light"), k.call("decoy"), k.call("use")]
-	text += "\n%s  Climb higher     %s  Platform     %s  Screen     %s  Rotate     %s  Map     %s  Ping     Right mouse  Shove" % [k.call("climb"), k.call("platform"), k.call("screen"), k.call("rotate"), k.call("map"), k.call("ping")]
-	text += "\nEsc  Pause     H  How to play     O  Options     F11  Full screen" + ("     F9  Test: invisible" if OS.is_debug_build() else "")
-	if story != null:
-		text += "\n%s  Journal     %s  Binoculars (hold)     %s  Flare     %s  Glow stick     %s  Bandage" % [k.call("journal"), k.call("binoculars"), k.call("flare"), k.call("glowstick"), k.call("bandage")]
-	return text
-
-# Settings changed (or the game started): view, brightness, the controls line.
+# Settings changed (or the game started): view and brightness.
 func apply_prefs() -> void:
 	Prefs.ensure()
 	camera.fov = Prefs.fov
 	atmosphere.tonemap_exposure = 1.1 * Prefs.brightness  # 1.1: the exposure build_world sets for this look
-	controls.text = controls_text()
 
 # A first-time hint: shown once per player (Options can show them all again).
-func hint(id: String, text: String) -> void:
-	if not Prefs.hint_due(id) or hint_time > 0.0:
+# With `now` it takes the place of a hint that is still showing.
+func hint(id: String, text: String, now := false) -> void:
+	if not Prefs.hint_due(id) or (hint_time > 0.0 and not now):
 		return
 	Prefs.mark_hint(id)
 	hint_label.text = text
@@ -4340,10 +4317,12 @@ func check_hints(delta: float) -> void:
 	for place in unseen_places:
 		var way: Vector3 = place[0]-player.position
 		if notice.text == "" and Vector2(way.x,way.z).length() < 16.0:
-			show_message(place[1])
+			show_message(place[1].to_upper())
 			unseen_places.erase(place)
 			break
 	var k := func(id: String) -> String: return Prefs.key_name(id)
+	hint("start", "%s%s%s%s to move, %s to run, %s to crouch, %s for your flashlight. Hold %s to see where to go, what you carry and every key." % [
+		k.call("forward"), k.call("left"), k.call("back"), k.call("right"), k.call("sprint"), k.call("crouch"), k.call("light"), k.call("status")])
 	if night_active() and time > 2.0:
 		hint("hide", "It's dark, and things hunt at night. Crouch (%s) in bushes or tall grass to hide. Your flashlight (%s) helps you see, and helps them see you." % [k.call("crouch"), k.call("light")])
 	if creature.visible and creature.position.distance_to(player.position) < 30.0:
@@ -4366,7 +4345,7 @@ func check_hints(delta: float) -> void:
 		hint("revive", "A teammate is down. Hold %s beside them to help them up. Right-click shoves a creature off them (costs stamina)." % k.call("use"))
 	if story != null:
 		if not story.pages.is_empty():
-			hint("journal", "%s opens the journal. The keeper's pages say where to go next; the objective line shows the way." % k.call("journal"))
+			hint("journal", "%s opens the journal: every page you find is in it. Hold %s to see which way to go." % [k.call("journal"), k.call("status")])
 		if story.submerged:
 			hint("water", "Under water you can hold your breath for about 5 seconds. The diving mask from the fisherman's hut gives you 45.")
 		if story.injured:
@@ -4374,17 +4353,19 @@ func check_hints(delta: float) -> void:
 		if story.lit:
 			hint("siege", "The lamp draws everything. Get inside the lighthouse, close the door, nail planks on it, and stay quiet: noise makes them batter the door.")
 
-# Where a sound came from, in words, relative to where you're facing.
+# Which way something is, in words, from where you're facing.
+func bearing_words(at: Vector3) -> String:
+	var forward := -player.global_transform.basis.z
+	var to := at-player.position
+	if Vector2(to.x, to.z).length() < 1.0:
+		return "right here"
+	var angle := rad_to_deg(Vector3(forward.x, 0, forward.z).signed_angle_to(Vector3(to.x, 0, to.z), Vector3.UP))
+	return ["ahead", "ahead to the left", "to the left", "behind you to the left", "behind you", "behind you to the right",
+		"to the right", "ahead to the right"][posmod(roundi(angle/45.0), 8)]
+
 func direction_words(at: Vector3) -> String:
-	var forward: Vector3 = -player.global_transform.basis.z
-	forward.y = 0.0
-	var dir: Vector3 = at - player.position
-	dir.y = 0.0
-	var distance := dir.length()
-	var angle := rad_to_deg(forward.signed_angle_to(dir, Vector3.UP))
-	var names := ["ahead", "ahead-left", "left", "behind-left", "behind", "behind-right", "right", "ahead-right"]
-	var how_far := "close" if distance < 25.0 else ("near" if distance < 55.0 else "far")
-	return "%s, %s" % [how_far, names[posmod(roundi(angle / 45.0), 8)]]
+	var distance := Vector2(at.x-player.position.x, at.z-player.position.z).length()
+	return "%s, %s" % ["close" if distance < 25.0 else ("near" if distance < 55.0 else "far"), bearing_words(at)]
 
 func show_caption(at: Vector3, what := "A howl") -> void:
 	if not Prefs.captions or not started:
@@ -4526,6 +4507,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		if not started or ended or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			return
+		if story != null and story.journal.visible and event.keycode in [KEY_LEFT, KEY_RIGHT]:
+			story.journal.turn(1 if event.keycode == KEY_RIGHT else -1)
+			return
 		match Prefs.action_for(event):
 			"light": light.visible = not light.visible
 			"crouch":
@@ -4547,7 +4531,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			"climb": climb_higher()
 			"decoy": throw_decoy()
 			"ping": ping()
-			"map": island_map.toggle()
+			"map":
+				island_map.toggle()
+				sound.play("actions/paper", -6.0)
 			"platform": build_branch_platform()
 			"screen":
 				placing_screen = not placing_screen and wood > 0 and not carrying and climb_path.is_empty()
@@ -4625,6 +4611,7 @@ func shove() -> void:
 		return
 	stamina -= SHOVE_COST
 	shake = maxf(shake, 0.15)
+	sound.act("shove", -3.0, 6.0)
 	playtest.stats.shoves += 1
 	var forward := -player.global_transform.basis.z
 	if coop != null:
@@ -4673,24 +4660,38 @@ func shove_at(from: Vector3, forward: Vector3) -> bool:
 	print("[shove] hit=%s" % hit)
 	return hit
 
+# G: throw an alarm clock ahead of you. It rings where it lands, and whatever hears it goes to look.
 func throw_decoy() -> void:
-	if decoys == 0 or not creature.visible:
+	if decoys == 0 or me.down or me.escaped or not climb_path.is_empty():
 		return
 	decoys -= 1
-	var direction := -player.transform.basis.z
-	var landing := player.position + direction * 11.0
+	sound.act("throw", -6.0, 2.0)
+	var eye := camera.global_position
+	var ahead := -player.global_transform.basis.z
+	var reach := 11.0
+	var wall := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye, eye+ahead*reach, 1))
+	if not wall.is_empty():
+		reach = maxf(eye.distance_to(wall.position)-0.5, 0.6)
+	var landing := eye+ahead*reach
+	var floor_below := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(landing, landing+Vector3.DOWN*60.0, 1))
+	landing.y = ground_surface_height(landing) if floor_below.is_empty() else floor_below.position.y
+	var hand := eye+camera.global_basis*Vector3(0.3, -0.25, -0.4)
 	if coop != null:
-		coop.request("decoy",[landing])
-		show_message("Decoy thrown")
+		coop.request("decoy", [hand, landing])
 		return
-	var ignored: int = population.decoy(landing)
-	if ignored > 0:
-		show_message("Decoy thrown. Something out there didn't fall for it this time.", 3.0)
+	fly_decoy(hand, landing)
+	if lure(landing) > 0:
+		show_message("Something out there didn't fall for it this time.", 3.0)
+
+func fly_decoy(hand: Vector3, landing: Vector3) -> void:
+	preload("res://world/decoy.gd").new().fly(self, hand, landing)
+
+# Creatures within earshot go to look. Returns how many have learned better.
+func lure(landing: Vector3) -> int:
 	if not chase:
-		target = landing
-		target.y = 0
+		target = Vector3(landing.x, 0, landing.z)
 		investigate = 7.0
-	show_message("Decoy thrown")
+	return population.decoy(landing)
 
 func action() -> String:
 	if not climb_path.is_empty() or me.down or me.escaped:
@@ -4776,6 +4777,8 @@ func nearby_tree() -> TreePerch:
 	return perches[closest] if closest >= 0 else null
 
 func set_door_closed(closed: bool) -> void:
+	if closed != door.visible and started:
+		sound.spot("actions/door_shut" if closed else "actions/door_open", door.position, 0.0)
 	door.visible = closed
 	door.collision_layer = 1 if closed else 0
 
@@ -4788,7 +4791,7 @@ func interact() -> void:
 				return
 			nearby_wood().hide()
 			wood += 4
-			show_message("Picked up four planks")
+			sound.act("planks", -4.0, 5.0)
 		"climb":
 			var site := nearby_tree()
 			if blocked(player.position+Vector3.UP*0.48,site.base+Vector3.UP*0.48):
@@ -4832,7 +4835,8 @@ func interact() -> void:
 			door_built = true
 			door_broken = false
 			set_door_closed(false)
-			show_message("Door built. Step inside, then close it with E.")
+			sound.act("hammer", -4.0, 14.0)
+			hint("door", "Step inside and shut the door behind you with %s. It holds for a while." % Prefs.key_name("use"), true)
 			share_door()
 		"open_door":
 			set_door_closed(false)
@@ -5022,7 +5026,8 @@ func build_branch_platform() -> void:
 	make_platform(spot, perches.find(perch))
 	if coop != null:
 		coop.request("platform",[spot, perches.find(perch)])
-	show_message("Platform built. Aim at the edge and press B to add a screen.")
+	sound.act("hammer", -4.0, 14.0)
+	hint("platform", "Look at the edge of the platform and press %s to stand a screen on it." % Prefs.key_name("screen"), true)
 
 func make_platform(spot: Transform3D, perch_index: int) -> void:
 	var platform := box(spot.origin,Vector3(2.56,0.22,2.3),Color("6c5032"))
@@ -5125,7 +5130,8 @@ func place_screen() -> void:
 		coop.request("screen",[preview.position, screen_angle])
 	placing_screen = false
 	preview.hide()
-	show_message("Screen placed. Crouch behind it to break sight.")
+	sound.act("hammer", -4.0, 14.0)
+	hint("screen", "Crouch behind the screen and nothing on the other side can see you. Building is loud, though.", true)
 
 func _process(delta: float) -> void:
 	# Cohesion pass: the distance fades (world/nature.gdshaderinc) measure from the viewing camera in every
@@ -5300,7 +5306,7 @@ func step_world(delta: float) -> void:
 		caption.text = ""
 	if story != null and not ended:
 		story.step(delta)
-	update_hud()
+	update_hud(delta)
 
 # --bot: a scripted player for the co-op smoke test: pings and shoves once, plays the Expedition by script
 # (bot_expedition) and helps up a downed teammate on the way. It teleports (it tests the network, not walking).
@@ -5868,60 +5874,24 @@ func creature_ground_step(goal: Vector3, step_size: float) -> Vector3:
 		return next
 	return creature.position
 
-func update_hud() -> void:
-	var objective: String = "Explore the island." if story == null else story.objective()
-	var phase := ("DAY" if time < DAY-28.0 else "DUSK") if time < DAY else "NIGHT"
-	var limit := DAY if time < DAY else NIGHT-2.0  # the clock wraps to the next dawn at NIGHT-2
-	if time < FIRST_DAWN:
-		phase = "NIGHT"
-		limit = FIRST_DAWN
-	if story != null:
-		phase = "DAY %d  %s" % [story.day, phase]
-	var text := "%s  %ds     WOOD %d     DECOYS %d     STAMINA %d     NERVE %d\n%s" % [phase,ceili((limit-time)/EXPEDITION_PACE),wood,decoys,roundi(stamina),roundi(nerve*100.0),objective]
-	if prone:
-		text += "\nLying flat (%s to get up)" % Prefs.key_name("prone")
-	if story != null:
-		text += story.hud_lines()
-	if water.swimming:
-		text += "\nSwimming: WASD where you look   Space up   C down   Shift fast stroke"
-	if floaters.rafting:
-		text += "\nOn the raft: W/S paddle where you look   A/D turn   E step off"
-	if coop != null:
-		var crew: Array = []
-		for s in survivors:
-			if not s.local:
-				var state := "aboard" if s.escaped else ("DOWN" if s.down else ("gone" if s.away else "%d m" % roundi(s.position.distance_to(player.position))))
-				crew.append("%s %s" % [s.name, state])
-		if not crew.is_empty():
-			text += "\nCREW  " + "   ".join(crew)
-		if me.down:
-			text += "\nYou're down. Stay still: a teammate can help you up."
-		if coop.revive_target != null:
-			text += "\nHelping %s up... %d%%" % [coop.revive_target.name, roundi(coop.revive_time/coop.REVIVE_TIME*100.0)]
-	if test_invisible:
-		text += "\nINVISIBLE (TEST)  F9 to turn off"
-	if spore_time > 0.0:
-		text += "\nSpores on you %ds: wade into water to wash them off" % ceili(spore_time)
-	if snare_time > 0.0:
-		text += "\nRoots are holding your legs"
-	if detection > 0.03 and not chase:
-		text += "\nCreature awareness %d%%" % roundi(detection*100)
-	if crouched and perch == null and foliage_hidden() and not light.visible:
-		text += "\nConcealed in foliage"
-	if crouched and perch_leafy() and not light.visible and climb_path.is_empty():
-		text += "\nHidden in the leaves"
-	hud.text = text  # once a tick: the label lays its text out again only when it changed
-	var actions := {"wood":"Collect wood","climb":"Climb tree","descend":"Climb down","place_screen":"Place screen   •   T Rotate   •   B Cancel","build_door":"Build cave door","open_door":"Open cave door","close_door":"Close cave door","revive":"Help them up (hold)"}
-	var key := action()
-	var label: String = str(actions[key]) if actions.has(key) else (floaters.label(key) if floaters.label(key) != "" else (story.label(key) if story != null else key))
-	var aim := "+" if key.is_empty() else "+\n%s  %s" % [Prefs.key_name("use"), label]
-	if platform_spot() != null:
-		aim += "\n%s  Build platform (2 planks)" % Prefs.key_name("platform")
-	if perch != null and perch.higher != null and climb_path.is_empty() and not placing_screen and near_trunk():
-		aim += "\n%s  Climb higher" % Prefs.key_name("climb")
-	if perch != null and climb_path.is_empty() and not near_trunk():
-		aim += "\nWalk back to the trunk to climb"
-	prompt.text = aim
+func update_hud(delta: float) -> void:
+	hud.step(delta)
+
+# What E does to the thing in front of you.
+func action_label(key: String) -> String:
+	var own := {"wood": "Take the planks", "climb": "Climb the tree", "descend": "Climb down", "build_door": "Build a door (1 plank)",
+		"open_door": "Open the door", "close_door": "Close the door", "revive": "Help them up (hold)"}
+	if own.has(key):
+		return own[key]
+	if floaters.label(key) != "":
+		return floaters.label(key)
+	return story.label(key) if story != null else key
+
+# Crouched in leaves or bushes with your light off: nothing sees you.
+func hidden() -> bool:
+	if not crouched or light.visible:
+		return false
+	return foliage_hidden() if perch == null else perch_leafy() and climb_path.is_empty()
 
 # Expedition island alert: creatures notice you up to 80% faster as it climbs (0 in the rescue).
 func alert_boost() -> float:
@@ -5947,7 +5917,6 @@ func finish(won: bool, reason: String) -> void:
 	if kill_creature != null:
 		notice.hide()  # shown once the kill has played (see _process)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	prompt.text = ""
 	if coop != null:
 		show_message(("ESCAPED" if won else "RUN ENDED") + "\n" + reason + "\n" + coop.end_text(),0.0)
 		return

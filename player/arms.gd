@@ -253,8 +253,13 @@ static func mirrored(pose: Array) -> Array:
 	var m := Vector3(-1, 1, 1)
 	return [pose[0]*m, pose[1]*m, pose[2]*m, pose[3], pose[4]]
 
+# Part of the way round from one direction to another. (Vector3.slerp complains when they are nearly the same.)
+static func turned(a: Vector3, b: Vector3, t: float) -> Vector3:
+	var between := a.lerp(b, t)
+	return between.normalized() if between.length_squared() > 0.0001 else b
+
 static func blend(a: Array, b: Array, t: float) -> Array:
-	return [(a[0] as Vector3).lerp(b[0], t), (a[1] as Vector3).slerp(b[1], t), (a[2] as Vector3).slerp(b[2], t),
+	return [(a[0] as Vector3).lerp(b[0], t), turned(a[1], b[1], t), turned(a[2], b[2], t),
 		lerpf(a[3], b[3], t), lerpf(a[4], b[4], t)]
 
 # One-off moves: [time, right hand pose or null (lowered)]; the left hand mirrors unless given its own

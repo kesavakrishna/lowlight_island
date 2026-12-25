@@ -4,7 +4,7 @@ extends Node
 # gives up, everything comes back, more slowly than it went.
 #
 # Who reads it: world/lamps.gd (lamps and your flashlight), island.gd update_light() (darkness, mist, wind),
-# world/sound.gd (insects and wind) and world/doors.gd.
+# world/sound.gd (insects, wind and your heartbeat) and world/doors.gd.
 # Every player's game works it out for itself from the creatures it sees moving, so co-op needs no messages. Only the
 # doors are the host's to slam, because they stand in everyone's way.
 
@@ -45,6 +45,18 @@ func step(delta: float) -> void:
 			torch_out = randf_range(0.8, 1.9)
 			torch_lasts = torch_out+randf_range(6.0, 12.0)
 			g.sound.play("move/click", -14.0, 1.5)
+
+# How far something has got in noticing you, 0 to 1. You only ever hear it, as your own heart (world/sound.gd).
+func scare() -> float:
+	var most := fury
+	if g.hunted == null or g.hunted == g.me:
+		most = maxf(most, g.detection)
+	for c in g.population.list:
+		if c.focus == g.me and c.body.visible:
+			most = maxf(most, c.detection)
+	if g.story != null:
+		most = maxf(most, g.story.stir)
+	return clampf(most, 0.0, 1.0)
 
 # Has the dark reached this place?
 func covers(spot: Vector3) -> bool:

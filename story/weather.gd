@@ -198,13 +198,17 @@ func tide_word() -> String:
 		return "low"
 	return "rising" if rising else "falling"
 
-func hud_lines() -> String:
-	var sky: String = {"storm": "Storm" if storm_on else ("Storm coming" if today == "storm" and g.time < storm_start else "Clear"), "fog": "Fog", "clear": "Clear"}[today]
+# "Fog. The tide is falling."
+func words() -> String:
+	var sky: String = {"storm": "Storm" if storm_on else ("A storm is coming" if today == "storm" and g.time < storm_start else "Clear sky"), "fog": "Fog", "clear": "Clear sky"}[today]
 	if g.night_active():
 		sky = {"blood": "Blood moon", "fog": "Fog", "clear": sky}[tonight]
-	var text := "\nWeather: %s     Tide: %s" % [sky, tide_word()]
+	return "%s. The tide is %s." % [sky, tide_word()]
+
+func warnings() -> Array:
+	var out: Array = []
 	if strike_warning >= 0.0:
-		text += "\nLIGHTNING: get off the heights or under cover (%d s)" % ceili(strike_warning)
+		out.append("LIGHTNING. Get off the high ground, or under cover")
 	if flood_warning >= 0.0:
-		text += "\nFLOOD: climb out of the gorge (%d s)" % ceili(flood_warning)
-	return text
+		out.append("The river is rising. Climb out of the gorge")
+	return out
