@@ -146,8 +146,10 @@ func on(p: Vector3, margin := 0.0) -> bool:
 
 # Where no grass grows: on a trail, or under somebody's floor.
 func bare(p: Vector3) -> bool:
-	if on(p):
-		return true
+	return on(p) or on_floor(p)
+
+# Inside one of the story's places: a room, the mine, the sinkhole.
+func on_floor(p: Vector3) -> bool:
 	if floor_cells_count != floors.size():  # floors are only ever added
 		index_floors()
 	for f in floor_cells.get(Vector2i(floori(p.x/16.0), floori(p.z/16.0)), []):

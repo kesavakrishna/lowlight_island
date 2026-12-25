@@ -232,7 +232,10 @@ func add_cobble(p: Vector3, size: float, flat := 0.55) -> void:
 		cobbles[key] = []
 	var slab := flat < 0.4  # a single flat stone rather than a handful of pebbles
 	var basis := Basis(Vector3.UP, rng.randf()*TAU).scaled(Vector3(size*rng.randf_range(0.8, 1.3), size*(flat if slab else flat*1.5), size))
-	cobbles[key].append([Transform3D(basis, p), boulder_meshes[4+rng.randi()%2] if slab else pebble_meshes[rng.randi()%pebble_meshes.size()]])
+	var mesh: ArrayMesh = boulder_meshes[4+rng.randi()%2] if slab else pebble_meshes[rng.randi()%pebble_meshes.size()]
+	if g.trails.on_floor(p):  # (after the draws, so the other stones stay where they were)
+		return
+	cobbles[key].append([Transform3D(basis, p), mesh])
 	counts.cobbles += 1
 
 func add_boulder(p: Vector3, size: float, solid: bool) -> void:
