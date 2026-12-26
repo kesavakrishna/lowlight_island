@@ -4,7 +4,7 @@ extends RefCounted
 #   fish         in rivers and lakes, up and down their own stretch of water
 #   frogs        on the banks of streams, lakes and marsh pools, hopping now and then
 # (The night's glowing insects are the fireflies in island.gd's build_motes.) The three models are the props kit "life".
-# Everything is a MultiMesh batched per 128 m tile with a short visibility range, and moves in its vertex shader only
+# Everything is a MultiMesh batched per 64 m tile with a short visibility range, and moves in its vertex shader only
 # (world/life/), so it costs no script time per frame.
 
 const KIT := "res://props/life/life"
@@ -67,7 +67,7 @@ func build() -> void:
 	print("critters ", counts)
 
 func add(groups: Dictionary, p: Vector3, yaw: float, size: float, colour: Color) -> void:
-	var key := Vector2i(floori(p.x/128.0), floori(p.z/128.0))
+	var key := Vector2i(floori(p.x/64.0), floori(p.z/64.0))
 	if not groups.has(key):
 		groups[key] = []
 	groups[key].append([Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE*size), p), colour])
@@ -84,11 +84,17 @@ func commit(groups: Dictionary, animal: String, reach: float) -> int:
 			view.multimesh.set_instance_transform(i, t)
 			view.multimesh.set_instance_color(i, items[i][1])
 			view.multimesh.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), 0, 0))
+		see_from(view, reach)
 		view.position = centre
 		view.extra_cull_margin = 6.0
 		g.add_child(view)
 		total += items.size()
 	return total
+
+# Every animal of a batch is drawn when you are nearer than `reach`. The engine measures from the middle of them all, so
+# without their spread the ones at the edge were gone while you stood beside them.
+func see_from(view: MultiMeshInstance3D, reach: float) -> void:
+	view.visibility_range_end = reach+view.multimesh.get_aabb().size.length()*0.5
 
 func crowd(animal: String, count: int, reach: float, kit := KIT) -> MultiMeshInstance3D:
 	var batch := MultiMesh.new()

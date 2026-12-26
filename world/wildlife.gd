@@ -58,6 +58,7 @@ func crowd(animal: String, poses: Array[Transform3D], reach: float, look: Materi
 		view.multimesh.set_instance_transform(i, poses[i])
 		view.multimesh.set_instance_color(i, Color.WHITE)
 		view.multimesh.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), 0.5, 0.5))
+	g.critters.see_from(view, reach)
 	g.add_child(view)
 	return view
 
