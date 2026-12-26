@@ -1254,6 +1254,7 @@ func build_world() -> void:
 	add_child(grass_layer)
 	# v8: v7's grass carpet and forest herbs (world/grass.gd) are not built: the owner wants the earlier build's
 	# sparse tufts back (add_grass). grass_layer stays as an empty node, so the presets' set_reach is a no-op.
+	out_of_reach.gather(self)
 	await stage("grass_layer.build")
 
 var leaf_material: ShaderMaterial  # world update: the shared photo-leaf foliage material (habitat_wind.gdshader)
@@ -2103,6 +2104,7 @@ var tree_far_meshes: Array[MeshInstance3D] = []
 var far_tree_layer: Array[MeshInstance3D] = []
 var far_filler_layer: Array[MeshInstance3D] = []
 var impostors := preload("res://world/impostors.gd").new()  # world v7: far tree impostors
+var out_of_reach := preload("res://world/out_of_reach.gd").new()  # speed pass: far-off squares switched off
 
 # Speed pass: how far the ground-plant batches reach, as a share of their full reach (ui/settings.gd
 # "plants": 1 on High and Ultra, less on Medium and Low).
@@ -5150,6 +5152,7 @@ func _process(delta: float) -> void:
 	var view_camera := get_viewport().get_camera_3d()
 	if view_camera != null:
 		RenderingServer.global_shader_parameter_set("lod_eye", view_camera.global_position)
+		out_of_reach.look(view_camera.global_position)
 	var clock := time
 	if started and not ended and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		clock += Engine.get_physics_interpolation_fraction()/Engine.physics_ticks_per_second

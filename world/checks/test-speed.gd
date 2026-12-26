@@ -142,6 +142,27 @@ func run() -> void:
 	check(same_species == near_t.size() and near_t.size() == far_t.size() and near_count > 0,
 		"the distant plant models are the near plants that swap to them: %d/%d species, %d plants in %d batches (were %d)%s" % [same_species, near_t.size(), near_count, far_nodes.size(),
 		g.plant_chunks.filter(func(c: Node) -> bool: return c.has_meta("swap")).size(), "" if windowed else " (counts only: headless)"])
+	# Drawing: whole squares of batches are switched off while out of reach (world/out_of_reach.gd). Whatever could be drawn
+	# from where the eye is must be on, straight after a jump across the island and at every step of a run.
+	var batches := []   # [a square, a batch's centre, how far it is drawn]
+	for part in g.out_of_reach.turns:
+		for s in part:
+			for n in s[3]:
+				batches.append([s, (n.global_transform*n.get_aabb()).get_center(), n.visibility_range_end+n.visibility_range_end_margin])
+	var missing := 0
+	var off := 0
+	for i in 60:
+		var eye: Vector3 = Vector3(rng.randf_range(-700, 700), rng.randf_range(1, 80), rng.randf_range(-700, 700)) if i%12 == 0 else g.out_of_reach.eyes[0]
+		var way := Vector3.FORWARD.rotated(Vector3.UP, rng.randf()*TAU)
+		for step in rng.randi_range(1, 30):
+			eye += way*0.6   # faster than anything carries you
+			g.out_of_reach.look(eye)
+		for b in batches:
+			if b[0][4]:
+				off += 1
+				if eye.distance_to(b[1]) <= b[2]:
+					missing += 1
+	check(missing == 0 and off > 30*batches.size(), "nothing within reach is ever switched off: %d missing, %d of %d batches off on average" % [missing, off/60, batches.size()])
 	# Load time: a race between the generator's threads (when each_row runs them) would make two builds of one seed differ.
 	var a = load("res://world/generator/worldgen.gd").new()
 	var b = load("res://world/generator/worldgen.gd").new()

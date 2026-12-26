@@ -104,6 +104,7 @@ func apply() -> void:
 	g.atmosphere.ssil_enabled = p.ssil
 	g.set_far_distance(p.far)  # world update: where trees hand over to the far forest
 	g.set_plant_detail(p.get("plants", 1.0))  # speed pass: ground-plant reach
+	g.out_of_reach.measure()
 	g.grass_layer.set_reach(p.grass)  # and how far real grass reaches before the ground carries on in grass colour
 	# World update: SSAO at half resolution and low quality on Medium, full on High and Ultra. (Volumetric
 	# fog was tried for sun shafts: it darkened the far sea seen through the water and cost too much.)

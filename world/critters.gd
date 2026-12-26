@@ -102,6 +102,7 @@ func crowd(animal: String, count: int, reach: float, kit := KIT) -> MultiMeshIns
 	view.material_override = coat(animal, kit)
 	view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	view.visibility_range_end = reach
+	view.set_meta("alive", true)  # it moves, or its reach does (world/out_of_reach.gd)
 	return view
 
 func coat(animal: String, kit := KIT) -> ShaderMaterial:
