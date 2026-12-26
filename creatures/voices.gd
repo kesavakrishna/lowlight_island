@@ -4,6 +4,7 @@ extends Node
 # audio/tools/make_voices.py. (The Lowlight's steps and breath are his own: story/threats.gd.)
 
 const REACH := 60.0        # metres
+const FAR := 120.0         # from here on a body moves every fourth frame: nobody can tell, and moving one costs 40 µs
 const START := -1.0        # as the movement begins
 
 # Creature -> movement -> [recordings, loudness, when]. "When" is a list of moments in the movement, in seconds, or a
@@ -71,7 +72,7 @@ func setup(game) -> void:
 
 # From now on, `body` is heard as its movements in `anim` play.
 func give(kind: String, body: Node3D, anim: AnimationPlayer) -> void:
-	cast.append({"kind": kind, "body": body, "anim": anim, "clip": "", "at": 0.0, "wait": randf_range(1.0, 5.0)})
+	cast.append({"kind": kind, "body": body, "anim": anim, "clip": "", "at": 0.0, "wait": randf_range(1.0, 5.0), "owed": 0.0})
 
 func _process(delta: float) -> void:
 	for s in speakers:
@@ -79,8 +80,12 @@ func _process(delta: float) -> void:
 			s[0].global_position = s[1].global_position+Vector3.UP
 	cast = cast.filter(func(c: Dictionary) -> bool: return is_instance_valid(c.body))
 	var ear: Vector3 = g.camera.global_position
-	for c in cast:
-		if not c.body.is_visible_in_tree() or not c.anim.is_playing() or c.body.global_position.distance_to(ear) > REACH:
+	var far: float = FAR*76.0/g.camera.fov   # (the binoculars bring them nearer)
+	for i in cast.size():
+		var c := cast[i]
+		var away: float = c.body.global_position.distance_to(ear)
+		spare(c, away > far and c.kind != "Lowlight", delta, (Engine.get_process_frames()+i)%4 == 0)
+		if not c.body.is_visible_in_tree() or not c.anim.is_playing() or away > REACH:
 			c.clip = ""
 			continue
 		var clip: String = c.anim.current_animation
@@ -98,6 +103,17 @@ func _process(delta: float) -> void:
 					make(sound[0], sound[1], c.body)
 		c.clip = clip
 		c.at = now
+
+func spare(c: Dictionary, far: bool, delta: float, turn: bool) -> void:
+	var anim: AnimationPlayer = c.anim
+	if far != (anim.callback_mode_process == AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL):
+		anim.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL if far else AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_IDLE
+		c.owed = 0.0
+	if far and anim.active and anim.is_playing():
+		c.owed += delta
+		if turn:
+			anim.advance(c.owed)
+			c.owed = 0.0
 
 # Did a movement pass this moment, on its way from `before` to `now`? It may have started over in between.
 func passed(moment: float, before: float, now: float) -> bool:

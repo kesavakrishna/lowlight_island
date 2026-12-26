@@ -45,12 +45,13 @@ func _process(delta: float) -> void:
 	clock += delta
 	# Your eyes get used to a lit room. The same lamp looks far brighter from out in the dark.
 	var eyes_used_to_it := lerpf(1.0, 0.3, smoothstep(0.0, 0.5, g.indoor))
+	var about := hunters()
 	for lamp in lamps:
 		var at := lamp.light.global_position
 		if not lamp.light.is_visible_in_tree() or lamp.light.distance_fade_enabled and at.distance_to(g.camera.global_position) > 75.0:
 			continue  # nobody sees it
 		burn(lamp, lamp.dies and g.mood.covers(at), delta)
-		var danger := danger_at(at)
+		var danger := danger_at(at, WARNS_AT, about)
 		var level := brightness(clock+lamp.rhythm, danger)*guttering(lamp)
 		if lamp.blinks and fmod(clock, 3.2) > 1.3:
 			level = 0.0
@@ -99,21 +100,27 @@ func torch_level() -> float:
 	return 1.0 if g.mood.torch_out < 0.25 and fmod(clock, 0.12) < 0.05 else 0.0
 
 # 0 when nothing hunts within `reach` metres, 1 when it stands right there.
-func danger_at(spot: Vector3, reach := WARNS_AT) -> float:
-	var danger := 0.0
+func danger_at(spot: Vector3, reach := WARNS_AT, about := hunters()) -> float:
+	var danger: float = 0.35*g.story.threats.alert if g.story != null else 0.0  # the whole island is restless
+	for h in about:
+		danger = maxf(danger, 1.0 - h[0].distance_to(spot) / (GIANT_WARNS_AT if h[1] else reach))
+	return danger
+
+# Everything that is up and hunts: [where it is, is it the giant?].
+func hunters() -> Array:
+	var out := []
 	if g.creature.visible:
-		danger = 1.0 - g.creature.global_position.distance_to(spot) / reach
+		out.append([g.creature.global_position, false])
 	for c in g.population.list:
 		if c.kind != "Veilcap" and g.population.up(c):
-			danger = maxf(danger, 1.0 - c.body.global_position.distance_to(spot) / reach)
+			out.append([c.body.global_position, false])
 	if g.story != null:
-		danger = maxf(danger, 0.35*g.story.threats.alert)  # the whole island is restless
 		for c in g.story.threats.stalkers + g.story.threats.gliders:
 			if c.body.visible:
-				danger = maxf(danger, 1.0 - c.body.global_position.distance_to(spot) / reach)
+				out.append([c.body.global_position, false])
 		if not g.story.threats.lowlight.is_empty():
-			danger = maxf(danger, 1.0 - g.story.threats.lowlight.body.global_position.distance_to(spot) / GIANT_WARNS_AT)
-	return maxf(danger, 0.0)
+			out.append([g.story.threats.lowlight.body.global_position, true])
+	return out
 
 # A tired hum, a rare dip of its own, and hard cut-outs that come thicker as the danger closes in.
 func brightness(t: float, danger: float) -> float:

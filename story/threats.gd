@@ -322,8 +322,11 @@ func surface_at(p: Vector3) -> float:
 		return level
 	return g.water.surface_at(p)  # world v7: the generator's rivers
 
+var found_fords: Array = []
 func fords() -> Array:
-	return g.river_points([0.52])  # world v7: one crossing on each of the two biggest rivers
+	if found_fords.is_empty():   # (the rivers stay where they are, and the stalkers ask all the time)
+		found_fords = g.river_points([0.52])  # world v7: one crossing on each of the two biggest rivers
+	return found_fords
 
 func near_ford(p: Vector3) -> bool:
 	for f in fords():
