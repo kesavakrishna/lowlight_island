@@ -150,7 +150,7 @@ void fragment() {
 	rough = mix(rough, max(rough * 0.62, 0.36), wet);
 	float submerged = max(smoothstep(0.0, 0.12, under), (1.0 - smoothstep(-0.14, 0.0, above)) * near_fresh);
 	// Puddles, where mud and earth lie flat and low.
-	float hollow = (share[MUD] + 0.7 * share[EARTH] + 0.35 * soaked) * (1.0 - smoothstep(0.01, 0.04, slope)) * (1.0 - smoothstep(0.05, 0.3, under));
+	float hollow = (share[MUD] + 0.7 * share[EARTH] + 0.35 * soaked * (1.0 - share[SAND])) * (1.0 - smoothstep(0.01, 0.04, slope)) * (1.0 - smoothstep(0.05, 0.3, under));
 	float filled = smoothstep(0.66 - 0.2 * soaked, 0.84 - 0.2 * soaked, broad.g * 0.6 + small.g * 0.4) * clamp(hollow * 1.6, 0.0, 1.0);
 	float puddle = smoothstep(0.02, 0.14, filled * 1.15 - high);
 	land = mix(land, land * 0.42, puddle);

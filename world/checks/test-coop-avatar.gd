@@ -30,6 +30,7 @@ func run() -> void:
 	story_script.save_path = "user://test_coop_avatar_save.json"
 	story_script.lore_path = "user://test_coop_avatar_lore.json"
 	var game = load("res://island.tscn").instantiate()
+	game.world_seed = 1057   # flat ground at the crash; on a random island this failed now and then because it stood on a slope
 	root.add_child(game)
 	await physics_frame
 	var coop = load("res://net/coop.gd").new()

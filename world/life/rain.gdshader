@@ -21,8 +21,8 @@ void vertex() {
 	float far = length(to);
 	vec3 way = normalize(fall);
 	vec3 side = normalize(cross(way, to));
-	float pixel = 2.0 * far / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
-	float wide = max(0.004 + 0.001 * far, 1.3 * pixel);   // thinner than a pixel, a streak breaks up into dashes
+	float pixel = 2.0 * far / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+	float wide = max(0.004 + 0.001 * far, 1.5 * pixel);   // thinner than a pixel, a streak breaks up into dashes
 	p += side * VERTEX.x * wide - way * VERTEX.y * 0.55;
 	vec4 inside = house * vec4(p, 1.0);
 	bool dry = inside.w > 0.5 && all(lessThan(abs(inside.xyz), vec3(1.0)));

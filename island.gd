@@ -5576,7 +5576,7 @@ func update_light(clock := -1.0) -> void:
 	var forest_night := Color("7381d4").lerp(Color("6a7f82"),GLOOM)  # v9: violet-blue under the canopy at night
 	atmosphere.adjustment_saturation = lerpf(1.3,1.0,GLOOM)*(1.0-0.3*GLOOM*darkness)  # colour drains out of the night
 	atmosphere.ambient_light_color = Color("cfdde6").lerp(moonlit,darkness).lerp(Color("b4d4a8").lerp(forest_night,darkness),shade*0.5)
-	atmosphere.ambient_light_energy = lerpf(0.5-0.06*warm,1.0-GLOOM,darkness)*(1.0-lerpf(-0.22,-0.65*(1.0-GLOOM),darkness)*shade)*(1.0-0.88*indoor)*(1.0-0.12*weather_dim)*(1.0-0.65*fury*darkness)*water.light_left+flash*0.5*(1.0-indoor)
+	atmosphere.ambient_light_energy = lerpf(0.5-0.06*warm,1.0-GLOOM,darkness)*(1.0-lerpf(-0.22,-0.65*(1.0-GLOOM),darkness)*shade)*(1.0-0.88*indoor)*(1.0+weather_dim*lerpf(2.4,-0.12,darkness))*(1.0-0.65*fury*darkness)*water.light_left+flash*0.5*(1.0-indoor)
 	# v9: most of the fill comes from the sky (blue above, green bounce below); the tint colour above takes
 	# over under the canopy and at night.
 	atmosphere.ambient_light_sky_contribution = lerpf(0.85,0.3,darkness)*(1.0-0.45*shade)
@@ -5643,7 +5643,7 @@ func update_light(clock := -1.0) -> void:
 	sun.look_at(-sun_dir)
 	var pale_sun := Color("e6e3d2").lerp(Color("b98d76"),warm)
 	sun.light_color = Color("ffeccc").lerp(Color("ff9e58"),warm).lerp(pale_sun,gloom)  # v9: warmer sun against the cool sky fill
-	sun.light_energy = sunlight*(2.4-warm*0.5)*(1.0-0.24*shade)*(1.0-0.7*weather_dim)*(1.0-0.5*gloom)*water.light_left  # v9: was 1.2: shade was 60% of sunlight
+	sun.light_energy = sunlight*(2.4-warm*0.5)*(1.0-0.24*shade)*(1.0-0.6*weather_dim)*(1.0-0.5*gloom)*water.light_left  # v9: was 1.2: shade was 60% of sunlight
 	sun.visible = sunlight > 0.012
 	moon.look_at(-moon_dir)
 	moon.light_color = moon_tint
