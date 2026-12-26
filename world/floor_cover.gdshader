@@ -1,7 +1,8 @@
 shader_type spatial;
-render_mode cull_disabled, diffuse_burley, specular_disabled;
+render_mode cull_disabled, diffuse_burley;
 // Cohesion pass: the shared palette, wind and leaf light (world/nature.gdshaderinc); cut edges smoothed with MSAA.
 #include "res://world/nature.gdshaderinc"
+#include "res://world/leaf_wear.gdshaderinc"
 // v9 forest pass (owner: full floor cover near the player): one species of the moving forest-floor carpet
 // (world/floor_cover.gd). Every instance sits in a fixed world cell (so plants stay put as the carpet
 // follows the camera); the cell's hash gives its jitter, turn, size, leaf tile and colour; the ground
@@ -28,6 +29,7 @@ uniform float clumping = 0.0;
 
 varying vec3 tint;
 varying float tile_col;
+varying flat float luck;
 
 vec2 hash2(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
@@ -63,6 +65,7 @@ void vertex() {
 	v.xz = mat2(vec2(cos(turn), sin(turn)), vec2(-sin(turn), cos(turn))) * v.xz;
 	VERTEX = v + vec3(pos.x - origin.x, ground - 0.08 - origin.y, pos.y - origin.z);
 	tint = mix(tint_a, tint_b, fract(h.y * 7.9));
+	luck = fract(h.x * 3.7 + h.y * 11.3);
 	vec2 patch = hash2(floor(pos / 9.0) + seed);
 	if (patch.x < accent_patches) {
 		tint = mix(accent, accent * 1.25, fract(h.x * 5.1));
@@ -87,8 +90,20 @@ void fragment() {
 		float t = clamp(UV.y, 0.0, 1.0);
 		ALBEDO = tint * mix(0.5, 1.12, t * t * (3.0 - 2.0 * t));
 	}
+	vec4 wear = texture(leaf_wear, UV * vec2(0.35, 0.6) + luck * vec2(5.0, 3.0));
+	if (solid) {
+		// Blades dry out from the tip.
+		float light = dot(ALBEDO, vec3(0.3, 0.55, 0.15));
+		ALBEDO = mix(ALBEDO, light * vec3(1.12, 0.9, 0.52), smoothstep(1.05 - 0.75 * luck, 1.25, clamp(UV.y, 0.0, 1.0)));
+		wear.ra = vec2(0.0, 1.0);
+	}
+	if (wear.a < 0.5) {
+		discard;
+	}
+	ALBEDO = worn_leaf(ALBEDO, wear, solid ? 0.0 : luck);
+	BACKLIGHT = nature_backlight(ALBEDO);
 	ALBEDO = nature_linear(ALBEDO);  // colours authored for the Compatibility renderer (v8)
-	BACKLIGHT = nature_backlight(tint);
-	ROUGHNESS = 0.85;
+	ROUGHNESS = worn_rough(wear);
+	SPECULAR = 0.25;
 	if (!FRONT_FACING) { NORMAL = -NORMAL; }
 }

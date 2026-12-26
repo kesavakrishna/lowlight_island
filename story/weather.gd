@@ -27,7 +27,7 @@ var flood_warning := -1.0
 var flooding := false
 var tide := 0.0
 var was_night := false
-var rain: CPUParticles3D
+var storm := preload("res://world/storm.gd").new()   # what it looks like
 var sea: MeshInstance3D
 var pool: MeshInstance3D
 var pool_y := 0.0
@@ -51,27 +51,7 @@ func build() -> void:
 				pool_y = child.position.y
 	if sea == null:
 		sea = g.water.sea_near  # the moving sea (world/water.gd); the tide reaches it through sea_level
-	rain = CPUParticles3D.new()
-	g.add_child(rain)
-	rain.amount = 1400
-	rain.lifetime = 0.9
-	rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	rain.emission_box_extents = Vector3(16, 0.5, 16)
-	rain.direction = Vector3.DOWN
-	rain.spread = 4.0
-	rain.initial_velocity_min = 14.0
-	rain.initial_velocity_max = 18.0
-	rain.gravity = Vector3(0, -12, 0)
-	rain.local_coords = false
-	var drop := BoxMesh.new()
-	drop.size = Vector3(0.012, 0.42, 0.012)
-	var wet := StandardMaterial3D.new()
-	wet.albedo_color = Color(0.75, 0.82, 0.9, 0.45)
-	wet.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	wet.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	drop.material = wet
-	rain.mesh = drop
-	rain.emitting = false
+	storm.build(g)
 	roll(s.day)
 
 # The day's weather and the coming night's event.
@@ -130,15 +110,14 @@ func step(delta: float) -> void:
 	g.fog_extra = move_toward(g.fog_extra, fog, delta*0.004)
 	blood_moon = tonight == "blood" and n
 	g.moon_tint = Color("d2483a") if blood_moon else Color("9cbcf0")
-	rain.emitting = g.weather_dim > 0.35 and s.indoor_at(g.player.position) < 0.3
-	rain.global_position = g.player.global_position+Vector3.UP*9.0
-	# Lightning flashes, and the strike that finds anyone exposed up high.
-	g.flash = maxf(g.flash-delta*5.0, 0.0)
+	storm.step(delta, g.weather_dim, 0.35 if fog > 0.0 else 0.0)
+	# Lightning, and the strike that finds anyone exposed up high.
 	if storm_on:
 		lightning_timer -= delta
 		if lightning_timer <= 0.0:
 			lightning_timer = rng.randf_range(5.0, 14.0)
-			g.flash = 1.0
+			g.sound.thunder_after(storm.strike())
+			g.glimpse()
 	var hurtable: bool = not (g.me.down or g.me.escaped)
 	if storm_on and exposed() and not g.test_invisible and hurtable:
 		if strike_warning < 0.0:
@@ -146,7 +125,7 @@ func step(delta: float) -> void:
 			g.show_message("Your hair stands on end. Lightning! Get off the high ground or under cover!", 4.0)
 		strike_warning -= delta
 		if strike_warning <= 0.0:
-			g.flash = 1.0
+			g.sound.thunder_after(storm.strike(g.player.global_position))
 			strike_warning = -1.0
 			g.lose("Lightning struck you on the exposed heights.")
 			return

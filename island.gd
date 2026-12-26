@@ -183,6 +183,7 @@ var terrain_body: StaticBody3D
 var terrain_material: ShaderMaterial
 var bark_material := ShaderMaterial.new()  # v8: every tree's wood, and the fallen wood (world/bark.gdshader)
 var trails := preload("res://world/trails.gd").new()  # v8: worn paths between the crash, story sites and fords
+var ending := preload("res://world/ending.gd").new()   # the last thing you see
 var falls := preload("res://world/falls.gd").new()     # the waterfalls
 var clutter := preload("res://world/clutter.gd").new()  # v8: forest floor litter and marsh planting
 var night_glow := preload("res://world/night_glow.gd").new()  # v9: Pandora-level glowing plants and moss at night
@@ -288,6 +289,7 @@ var nerve_veil := TextureRect.new()   # dark edges, stronger as nerve drops
 var phantom: Node3D                   # a hallucinated shadow at the edge of view (this screen only)
 var phantom_time := 0.0
 var phantom_clock := 30.0
+var glimpsed: Node3D                  # who stood there in the last flash of lightning (this screen only)
 const Prefs := preload("res://ui/prefs.gd")
 var menus: Control                    # ui/menus.gd: How to play (H) and Options (O)
 var overlay := CanvasLayer.new()      # over the main menu (4) and pause menu (5): How to play, Options, the lobby
@@ -875,20 +877,6 @@ func surface(obj: MeshInstance3D, color: Color, grain: Vector3, variation: float
 		surfaces[key] = shader_material
 	obj.material_override = surfaces[key]
 
-func timber(parent: Node3D, pos: Vector3, size: Vector3, tint: Color) -> MeshInstance3D:
-	var plank := BoxMesh.new()
-	plank.size = size
-	var obj := mesh(parent, plank, pos, tint)
-	var grain := Vector3(6,6,11)
-	if size.y > size.x and size.y > size.z:
-		grain = Vector3(13,0.75,13)
-	elif size.x > size.z:
-		grain.x = 0.75
-	else:
-		grain.z = 0.75
-	surface(obj,tint,grain,0.38)
-	return obj
-
 func branch(parent: Node3D, start: Vector3, end: Vector3, base_radius: float, tip_radius: float) -> MeshInstance3D:
 	var wood_mesh := CylinderMesh.new()
 	wood_mesh.height = start.distance_to(end)
@@ -986,6 +974,7 @@ func build_world() -> void:
 	var breeze := ShaderMaterial.new()
 	breeze.resource_name="Foliage"
 	breeze.shader=preload("res://habitat_wind.gdshader")
+	breeze.set_shader_parameter("leaf_wear",nature.LEAF_WEAR)
 	breeze.set_shader_parameter("leaf_atlas",preload("res://flora/leaf_atlas.res"))  # v9: painted leaf sprays
 	breeze.set_shader_parameter("leaves_broad",preload("res://world/textures/leaves_broad.png"))
 	breeze.set_shader_parameter("leaves_slim",preload("res://world/textures/leaves_slim.png"))
@@ -1028,6 +1017,7 @@ func build_world() -> void:
 	# (the custom shaders convert their albedo the same way: "colours authored for the Compatibility renderer").
 	bark_material.resource_name = "Wood"
 	bark_material.shader = preload("res://world/bark.gdshader")
+	paint_ground(bark_material)
 	for key in flora:
 		var model = flora[key]
 		if not model is ArrayMesh:
@@ -2351,8 +2341,7 @@ func paint_ground_shade() -> void:
 # the waterline, and the pale plunge-pool bed only under the pool.
 func paint_fresh_levels() -> void:
 	var size: int = gen.N
-	var image := Image.create(size,size,false,Image.FORMAT_RF)
-	image.fill(Color(-100.0,0,0))
+	var image := Image.create(size,size,false,Image.FORMAT_RGF)  # (level, 1) near fresh water and (0, 0) elsewhere, so the shader can blend them
 	var levels := PackedFloat32Array()
 	levels.resize(size*size)
 	levels.fill(-100.0)
@@ -2372,7 +2361,7 @@ func paint_fresh_levels() -> void:
 			if gen.water_kind[z*size+x] != 0:
 				l = gen.water_level[z*size+x]
 			if l > -99.0:
-				image.set_pixel(x,z,Color(l,0,0))
+				image.set_pixel(x,z,Color(l,1,0))
 	terrain_material.set_shader_parameter("fresh_map",ImageTexture.create_from_image(image))
 	terrain_material.set_shader_parameter("fresh_rect",Vector4(gen.ORIGIN,gen.ORIGIN,gen.CELL*size,gen.CELL*size))
 
@@ -3736,6 +3725,7 @@ func add_leaves() -> void:
 			add_vegetation(chunks if j%2 == 0 else near_chunks,spray,tint)
 	var leaf_material := ShaderMaterial.new()
 	leaf_material.shader = preload("res://leaves.gdshader")
+	leaf_material.set_shader_parameter("leaf_wear", nature.LEAF_WEAR)
 	var spray_mesh := shape.commit()
 	build_vegetation(chunks,spray_mesh,leaf_material,195.0)
 	build_vegetation(near_chunks,spray_mesh,leaf_material,68.0)
@@ -4135,6 +4125,9 @@ func shake_nerve(amount: float) -> void:
 	nerve = clampf(nerve - amount, 0.0, 1.0)
 
 func update_phantom(delta: float) -> void:
+	if glimpsed != null and story.weather.storm.since > 0.4:
+		glimpsed.queue_free()
+		glimpsed = null
 	if phantom != null:
 		phantom_time -= delta
 		var to: Vector3 = phantom.global_position + Vector3.UP * 1.2 - camera.global_position
@@ -4152,23 +4145,39 @@ func update_phantom(delta: float) -> void:
 	var dir: Vector3 = facing.rotated(Vector3.UP, deg_to_rad(randf_range(40.0, 52.0) * (1.0 if randf() < 0.5 else -1.0)))
 	var at: Vector3 = player.position + dir * randf_range(24.0, 34.0)
 	at.y = ground_surface_height(at)
-	phantom = preload("res://creatures/Hollow.scn").instantiate()
-	add_child(phantom)
-	phantom.position = at
-	phantom.look_at(Vector3(player.position.x, at.y, player.position.z))
-	wardrobe.dress_from(phantom, at)
+	phantom = conjure(at)
 	for mi in phantom.find_children("*", "MeshInstance3D", true, false):
 		var shade := StandardMaterial3D.new()
 		shade.albedo_color = Color(0.02, 0.02, 0.03, 0.55)
 		shade.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		shade.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		(mi as MeshInstance3D).material_override = shade
-	var still := AnimationPlayer.new()
-	phantom.add_child(still)
-	still.add_animation_library("", preload("res://creatures/Hollow_anims.res"))
-	still.play("listen")
 	phantom_time = 4.0
 	sound.spot("creatures/house/whisper", camera.global_position+camera.global_basis.z*1.5, -10.0)
+
+# A Hollow that isn't there, watching you.
+func conjure(at: Vector3) -> Node3D:
+	var body: Node3D = preload("res://creatures/Hollow.scn").instantiate()
+	add_child(body)
+	body.position = at
+	body.look_at(Vector3(player.position.x, at.y, player.position.z))
+	wardrobe.dress_from(body, at)
+	var still := AnimationPlayer.new()
+	body.add_child(still)
+	still.add_animation_library("", preload("res://creatures/Hollow_anims.res"))
+	still.play("listen")
+	return body
+
+# Lightning at night, when your nerve is going: for as long as the flash lasts, somebody stands out there in front of you.
+func glimpse() -> void:
+	if glimpsed != null or nerve > 0.5 or not night_active() or story.indoor_at(player.position) > 0.3:
+		return
+	for i in 12:
+		var at: Vector3 = camera.global_position-camera.global_basis.z.rotated(Vector3.UP, randf_range(-0.4, 0.4))*randf_range(12.0, 22.0)
+		at.y = ground_surface_height(at)
+		if water.depth_at(at) < 0.4 and tree_clearance(at, 0.7) and not karst.in_rock(at, 0.5) and not blocked(camera.global_position, at+Vector3.UP*1.5):
+			glimpsed = conjure(at)
+			return
 
 func break_door() -> void:
 	door_broken = true
@@ -5182,7 +5191,7 @@ func _process(delta: float) -> void:
 		var face := kill_creature.global_position+Vector3.UP*1.75
 		if camera.global_position.distance_to(face) > 0.3:
 			camera.global_transform = camera.global_transform.interpolate_with(camera.global_transform.looking_at(face),minf(delta*6.0,1.0))
-		if kill_timer > 2.0 and not notice.visible:
+		if kill_timer > 2.0 and not notice.visible and not ending.running:
 			notice.show()
 
 # Days repeat: just before the second dawn the clock wraps to the first dawn (same sun, moon and glow).
@@ -5567,7 +5576,7 @@ func update_light(clock := -1.0) -> void:
 	var forest_night := Color("7381d4").lerp(Color("6a7f82"),GLOOM)  # v9: violet-blue under the canopy at night
 	atmosphere.adjustment_saturation = lerpf(1.3,1.0,GLOOM)*(1.0-0.3*GLOOM*darkness)  # colour drains out of the night
 	atmosphere.ambient_light_color = Color("cfdde6").lerp(moonlit,darkness).lerp(Color("b4d4a8").lerp(forest_night,darkness),shade*0.5)
-	atmosphere.ambient_light_energy = lerpf(0.5-0.06*warm,1.0-GLOOM,darkness)*(1.0-lerpf(-0.22,-0.65*(1.0-GLOOM),darkness)*shade)*(1.0-0.88*indoor)*(1.0-0.45*weather_dim)*(1.0-0.65*fury*darkness)*water.light_left+flash*1.6*(1.0-indoor)
+	atmosphere.ambient_light_energy = lerpf(0.5-0.06*warm,1.0-GLOOM,darkness)*(1.0-lerpf(-0.22,-0.65*(1.0-GLOOM),darkness)*shade)*(1.0-0.88*indoor)*(1.0-0.12*weather_dim)*(1.0-0.65*fury*darkness)*water.light_left+flash*0.5*(1.0-indoor)
 	# v9: most of the fill comes from the sky (blue above, green bounce below); the tint colour above takes
 	# over under the canopy and at night.
 	atmosphere.ambient_light_sky_contribution = lerpf(0.85,0.3,darkness)*(1.0-0.45*shade)
@@ -5594,7 +5603,7 @@ func update_light(clock := -1.0) -> void:
 	RenderingServer.global_shader_parameter_set("moon_dir",moon_dir)
 	RenderingServer.global_shader_parameter_set("night_amount",darkness)
 	light.light_volumetric_fog_energy = lerpf(2.0,1.0,fury)  # the beam shows in the mist, but must not hide what is coming
-	RenderingServer.global_shader_parameter_set("wind_strength",1.0+maxf(1.6*weather_dim,1.9*fury))  # cohesion pass: the one wind, stronger in a storm or a hunt
+	RenderingServer.global_shader_parameter_set("wind_strength",1.0+maxf(3.2*weather_dim,1.9*fury))  # cohesion pass: the one wind, stronger in a storm or a hunt
 	RenderingServer.global_shader_parameter_set("cloud_light",0.0)  # v8: off, as in the build the owner wants back (v7 had moving cloud shadows)
 	# A soft, tapered strip of scattered sunlight at each canopy opening.
 	if not shafts.is_inside_tree():
@@ -5969,14 +5978,21 @@ func finish(won: bool, reason: String) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if coop != null:
 		show_message(("ESCAPED" if won else "RUN ENDED") + "\n" + reason + "\n" + coop.end_text(),0.0)
-		return
-	show_message(("ESCAPED" if won else "RUN ENDED") + "\n" + reason + "\nPress R for a new island",0.0)
+	else:
+		show_message(("ESCAPED" if won else "RUN ENDED") + "\n" + reason + "\nPress R for a new island",0.0)
+	if story != null and get_tree().get_script() == null:
+		play_ending(won if coop == null else me.escaped)
 
-
-
-
-
-
+# The last scene (world/ending.gd), and then the words and the question. The checks end at once.
+func play_ending(away: bool) -> void:
+	ending.setup(self)
+	notice.hide()
+	playtest.question.hide()
+	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+	await ending.play("" if not away else ("skiff" if story.skiff.aboard or me.boat == "skiff" else "ship"))
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	notice.show()
+	playtest.question.show()
 
 # World v7: points along the generator's rivers (the biggest first), at fractions t of each river's
 # length; y is the water level. Story and floaters use these where they used the old two rivers.

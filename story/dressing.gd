@@ -9,6 +9,7 @@ var out := Vector3.BACK     # ...the way out through its door,
 var right := Vector3.RIGHT  # ...and what is on your right as you look out
 
 var clock := 0.0
+var houses: Array[MeshInstance3D] = []   # no rain falls in there (world/storm.gd)
 var watchers: Array = []    # [the coat or the doll, the way it faced at first, how far it can turn, its movements or null]
 var great_door: MeshInstance3D       # the lighthouse's: it swings when you shut it and jumps when something hits it
 var splinters: MeshInstance3D
@@ -131,7 +132,8 @@ func turned(way: Vector3) -> Vector3:
 # The walls, floor and roof of a building, and a far plainer copy that throws their shadows: every lamp draws those six
 # times over.
 func building(kind: String, y := 0.0) -> void:
-	put(kind+"_shell", 0, y, 0).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	houses.append(put(kind+"_shell", 0, y, 0))
+	houses.back().cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	put(kind+"_shadow", 0, y, 0).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 
 # A prop `x` metres to the right, `y` up and `z` toward the door. At turn 0 its front looks out of the door.

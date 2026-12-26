@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode cull_disabled, diffuse_burley, specular_disabled, world_vertex_coords;
+render_mode cull_disabled, diffuse_burley, world_vertex_coords;
 // v9 (owner: painted leaf cut-outs): each leaf blade of the habitat models shows one of our drawn sprays
 // (flora/leaf_atlas.res, world/make_leaf_atlas.gd), cut out, so a crown reads as many small leaves instead
 // of a few big flat ones. The blade's own coordinates place the spray: UV.x across, UV.y from stalk to tip.
@@ -7,13 +7,20 @@ render_mode cull_disabled, diffuse_burley, specular_disabled, world_vertex_coord
 // cut edge smoothed across the MSAA samples.
 #define NATURE_LOD
 #include "res://world/nature.gdshaderinc"
+#include "res://world/leaf_wear.gdshaderinc"
 uniform float breeze = 1.0;  // x the shared wind
 uniform sampler2D leaf_atlas : filter_linear_mipmap_anisotropic;  // raw: the albedo is converted once below
 uniform bool sprays = true;
 varying vec3 colour;
+varying vec3 spot;
+varying vec3 faces;
+varying flat float luck;
 void vertex() {
 	NATURE_LOD_VERTEX
-	colour = nature_palette(COLOR.rgb, 1.0);
+	spot = VERTEX;
+	faces = NORMAL;
+	luck = plant_luck(MODEL_MATRIX[3].xz);
+	colour = IN_SHADOW_PASS ? vec3(0.0) : nature_palette(COLOR.rgb, 1.0);
 	float lift = VERTEX.y - MODEL_MATRIX[3].y;  // metres above the model's foot (VERTEX is in world space)
 	VERTEX += nature_wind(VERTEX, clamp(lift, 0.0, 5.0) * breeze, 1.0);
 	NATURE_LOD_COLLAPSE(MODEL_MATRIX[3].xyz)
@@ -39,8 +46,14 @@ void fragment() {
 		float veins=pow(max(0.,cos((UV.y-side*.18)*54.)),12.);
 		ALBEDO=colour*mix(vec3(.75,.82,.69),vec3(1.03,1.05,.86),UV.y)*(1.+detail*(.20*rib+.09*veins));
 	}
+	vec4 wear = wear_at(spot, faces);
+	if (!IN_SHADOW_PASS && wear.a < 0.5) {   // (holes cost too much to draw in every shadow)
+		discard;
+	}
+	ALBEDO = worn_leaf(ALBEDO, wear, luck);
+	BACKLIGHT = nature_backlight(ALBEDO);  // v9: light through the leaves
 	ALBEDO = nature_linear(ALBEDO);  // v8: colours authored for the Compatibility renderer (see the v8 note where island.gd sets up the flora materials)
-	BACKLIGHT = nature_backlight(colour);  // v9: light through the leaves
-	ROUGHNESS=.8;
+	ROUGHNESS = worn_rough(wear);
+	SPECULAR = 0.3;
 	if(!FRONT_FACING){ NORMAL=-NORMAL; }
 }

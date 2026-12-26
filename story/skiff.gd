@@ -17,6 +17,7 @@ const NOTE := 10                # its page in expedition.PAGES
 const LENGTH := 4.0
 const BEAM := 1.4
 const DEPTH := 0.55
+const MOTOR := Vector3(0, 0.03, -LENGTH*0.5)   # the motor's clamp, on the transom
 
 var s                           # story/expedition.gd
 var g                           # island.gd
@@ -82,13 +83,8 @@ func build() -> void:
 	boat = Node3D.new()
 	g.add_child(boat)
 	beach()
-	var paint := Color("4d5f5a")
-	var plank := Color("6f5235")
-	g.mesh(boat, shell(0.0, false), Vector3.ZERO, paint)
-	g.mesh(boat, shell(0.035, true), Vector3.ZERO, plank)
-	for z in [-0.2, -LENGTH*0.5+0.55]:   # the thwarts
-		var sec := section((z+LENGTH*0.5)/LENGTH)
-		s.wood(boat, Vector3(0, sec.z-sec.y*0.38, z), Vector3(sec.x*2.0-0.12, 0.05, 0.26), plank)
+	g.props.put("skiff", boat, Vector3.ZERO)
+	g.props.put("motor_leg", boat, MOTOR)   # he only took the head off
 	body = StaticBody3D.new()
 	var hull := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -98,10 +94,7 @@ func build() -> void:
 	body.add_child(hull)
 	boat.add_child(body)
 	# What the parts look like once fitted: the motor on the transom, the can by the stern seat, the oars along the thwarts.
-	var head := Node3D.new()
-	boat.add_child(head)
-	motor_node(head, Vector3(0, 0.12, -LENGTH*0.5-0.16))
-	shown["motor_head"] = head
+	shown["motor_head"] = g.props.put("motor_head", boat, MOTOR+Vector3(0, 0.06, -0.15))
 	shown["petrol"] = g.props.put("fuel_can", boat, Vector3(0.36, -0.47, -LENGTH*0.5+0.95), Vector3(0, 20.0, 0))
 	shown["oars"] = g.props.put("oars", boat, Vector3(0.25, -0.15, -1.0), Vector3(90.0, 0, 0))   # laid along the thwarts
 	for part in PARTS:
@@ -123,10 +116,7 @@ func build() -> void:
 		if g.water.depth_at(q) == 0.0:
 			motor_at = q
 			break
-	var loose := Node3D.new()
-	g.add_child(loose)
-	loose.position = motor_at
-	motor_node(loose, Vector3.UP*0.21)
+	var loose: Node3D = g.props.put("motor_head", g, motor_at+Vector3.UP*0.13, Vector3(84.0, 40.0, 0.0))   # on its side in the sand
 	spots["motor_head"] = [motor_at, "the old wreck"]
 	s.add_pickup("motor_head", motor_at, "Take the outboard's motor head", "motor_head", -1, loose)
 	var plane: Vector3 = s.sites.plane
@@ -150,68 +140,10 @@ func beach() -> void:
 	boat.basis = Basis(x, z.cross(x), z).rotated(z, 0.07)
 	boat.position = (bow+stern)*0.5+Vector3.UP*(DEPTH-0.1)
 
-# An outboard's motor head: the cowling, the shaft and the tiller.
-func motor_node(parent: Node3D, base: Vector3) -> void:
-	var paint := Color("2f3a33")
-	var steel := Color("3a3833")
-	var cowl := SphereMesh.new()   # the rounded cowl, longer than it is wide
-	cowl.radius = 0.2
-	cowl.height = 0.4
-	g.mesh(parent, cowl, base+Vector3(0, 0.19, 0), paint).scale = Vector3(0.85, 1.0, 1.15)
-	s.wood(parent, base+Vector3(0, 0.0, 0.0), Vector3(0.26, 0.06, 0.34), steel)   # the band under the cowl
-	s.wood(parent, base+Vector3(0, -0.45, 0.02), Vector3(0.08, 0.6, 0.1), steel)
-	s.wood(parent, base+Vector3(0, 0.12, 0.42), Vector3(0.05, 0.05, 0.5), steel)
-
 # Half-width, keel depth below the gunwale, and the sheer's rise, at t from the transom (0) to the bow (1).
 func section(t: float) -> Vector3:
 	var w := BEAM*0.5*(0.86+0.14*minf(t/0.4, 1.0))*(1.0-pow(maxf(t-0.4, 0.0)/0.6, 2.0))
 	return Vector3(w, DEPTH*(1.0-0.45*t*t*t), 0.2*t*t)
-
-# One shell of the hull, `inset` metres in from the outside; its faces look out (or, inside, in).
-func shell(inset: float, inside: bool) -> ArrayMesh:
-	const STATIONS := 10
-	const AROUND := 8
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rows: Array[PackedVector3Array] = []
-	for i in STATIONS+1:
-		var t := float(i)/STATIONS
-		var sec := section(t)
-		var row := PackedVector3Array()
-		for j in AROUND+1:
-			var a := -PI*0.5+PI*j/AROUND
-			row.append(Vector3(maxf(sec.x-inset, 0.0)*sin(a), sec.z-maxf(sec.y-inset, 0.05)*pow(cos(a), 0.6), -LENGTH*0.5+LENGTH*t+inset*(1.0-t)))
-		rows.append(row)
-	var flip := -1.0 if inside else 1.0
-	for i in STATIONS:
-		var mid := (section(float(i)/STATIONS).z+section(float(i+1)/STATIONS).z)*0.5-DEPTH*0.3
-		for j in AROUND:
-			var a: Vector3 = rows[i][j]
-			var b: Vector3 = rows[i+1][j]
-			var c: Vector3 = rows[i+1][j+1]
-			var e: Vector3 = rows[i][j+1]
-			var out := Vector3((a.x+c.x)*0.5, (a.y+c.y)*0.5-mid, 0.0)*flip
-			tri(st, a, b, c, out)
-			tri(st, a, c, e, out)
-	var back: PackedVector3Array = rows[0]
-	var centre := Vector3(0, back[0].y, back[0].z)
-	for j in AROUND:   # the transom
-		tri(st, centre, back[j], back[j+1], Vector3.BACK*-flip)
-	return st.commit()
-
-# A triangle whose face looks toward `want` (Godot's front faces wind clockwise).
-func tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, want: Vector3) -> void:
-	var n := (c-a).cross(b-a)
-	if n.length_squared() < 1e-10:
-		return
-	if n.dot(want) < 0.0:
-		var swap := b
-		b = c
-		c = swap
-		n = -n
-	for v in [a, b, c]:
-		st.set_normal(n.normalized())
-		st.add_vertex(v)
 
 func near() -> bool:
 	if not exists() or gone:

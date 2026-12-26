@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://k1y7qi0i7y11"
-path.s3tc="res://.godot/imported/rocky_terrain_02_nor_gl.jpg-8b7cf23c7b8ecec2597e7ec5f58666ff.s3tc.ctex"
+uid="uid://bx8p5gjbtbv65"
+path.s3tc="res://.godot/imported/skiff_orm.jpg-5d5e2fb65d9f3f12e199c0c84af26f00.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://world/textures/rocky_terrain_02_nor_gl.jpg"
-dest_files=["res://.godot/imported/rocky_terrain_02_nor_gl.jpg-8b7cf23c7b8ecec2597e7ec5f58666ff.s3tc.ctex"]
+source_file="res://props/skiff/skiff_orm.jpg"
+dest_files=["res://.godot/imported/skiff_orm.jpg-5d5e2fb65d9f3f12e199c0c84af26f00.s3tc.ctex"]
 
 [params]
 

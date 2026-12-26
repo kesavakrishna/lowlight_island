@@ -487,10 +487,6 @@ func build() -> void:
 	weather.build()
 	setup_ui()
 
-# A plain board or bar, for small things that have no model of their own (story/skiff.gd).
-func wood(parent: Node3D, pos: Vector3, size: Vector3, tint := Color("6f5235")) -> MeshInstance3D:
-	return g.timber(parent, pos, size, tint)
-
 # A solid board whose top surface runs from a to b (ramps, walkways, jetty).
 func slab(a: Vector3, b: Vector3, width: float, thick: float, color: Color) -> StaticBody3D:
 	var f := b-a

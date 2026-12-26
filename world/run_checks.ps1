@@ -43,6 +43,7 @@ Run-Check "world/checks/test-expedition.gd" $true
 Run-Check "world/checks/test-expedition-threats.gd" $false
 Run-Check "world/checks/test-skiff.gd" $false
 Run-Check "world/checks/test-machete.gd" $false
+Run-Check "world/checks/test-endings.gd" $false
 Run-Check "world/checks/test-water.gd" $false
 Run-Check "world/checks/test-sound.gd" $false
 Run-Check "world/checks/test-score.gd" $false

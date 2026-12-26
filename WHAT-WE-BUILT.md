@@ -129,6 +129,7 @@ The game saves automatically at each dawn, and when you rest at the cabin bunk. 
 | 7 | Horror pass, 23–24 December 2026 ("Horror look" in [V8-ART-PLAN.md](V8-ART-PLAN.md)): grim light, dark misty nights, new models and movements for every creature, furnished places, an island that gets angry during a hunt, an empty screen with paper map and pages, sounds for what your hands do, the cave and lookout above ground, moths that warn you, and a worn survivor for your hands and your teammates |
 | 8 | Christmas Eve, 24 December 2026: your own body and shadow (`player/own_body.gd`), music and scares ([SOUND.md](SOUND.md)), sound files a tenth of the size, and four items the story plan still owed: a lantern, smoke pots, bitter herbs and a cable to ride (rules in [STORY.md](STORY.md)). Also small things: the sky lights up behind the forest with the lighthouse's first flashes, the sinkhole has a shaft you can look into, Hollows walk round a trunk instead of through it, and a crew sees the same floating logs |
 | 9 | Christmas Day, 25 December 2026 ("Fifth pass" in [V8-ART-PLAN.md](V8-ART-PLAN.md)): the cabin, weather station, hut and flooded lab rebuilt board by board; a dark sea with dead coral, kelp, a wreck, a whale and the drowned; Hollows in the clothes they died in, and four different players; crows that give you away and warn you, bats and crabs |
+| 10 | Christmas night, 25 December 2026 ("Sixth pass" in [V8-ART-PLAN.md](V8-ART-PLAN.md)): painted ground, rocks and waterfalls; logs, roots and driftwood lying about; leaves full of holes and rot, and real bark; storms with rain you can see, wind that bends the trees and lightning that strikes somewhere; a proper model for the skiff; and a short scene at the end of every run |
 
 ---
 
@@ -143,6 +144,7 @@ The game saves automatically at each dawn, and when you rest at the cabin bunk. 
 | `world/checks/test-expedition-threats.gd` | Stages 3–5: alert, falls, flares, a whole night under siege at the lighthouse (survived), every new creature, lightning, flood, landslide, tides, optional sites, sinkhole, watchtower, save and resume, hidden ending | 32 of 32 |
 | `world/checks/test-skiff.gd` | The keeper's skiff: where it and its parts lie, fitting, the motor only after dark, the noise bringing the creatures, floating, drifting off, boarding and its ending, saving | Pass |
 | `world/checks/test-machete.gd` | The keeper's machete: where it lies, chopping, saving | Pass |
+| `world/checks/test-endings.gd` | Storms (rain, wet ground, lightning) and the last scene of a run, in six places | 26 of 26 |
 
 Run everything with `world/run_checks.ps1`. `world/capture_expedition.gd` saves screenshots of every site, each creature and the weather, for review.
 
@@ -172,5 +174,6 @@ Run everything with `world/run_checks.ps1`. `world/capture_expedition.gd` saves 
 | `world/` | Rocks and landmarks, plant placement, tests, screenshot tools |
 | `world/ground/`, `terrain.gdshader` | The painted ground: dead leaves, mud, trodden earth, sand, gravel, rock and moss |
 | `world/clutter.gd`, `world/falls.gd` | Logs, roots, leaves and driftwood; the waterfalls |
+| `world/storm.gd`, `world/ending.gd` | What a storm looks like; the scene at the end of a run |
 | `STORY.md` | Full story design and exact rules |
 | `CLAUDE.md` | Technical notes for continuing development |

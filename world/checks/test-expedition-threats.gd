@@ -91,7 +91,7 @@ func check() -> void:
 	place(game, spot)
 	s.weather.force_storm()
 	steps(game, 4.0)
-	report(s.weather.storm_on and game.weather_dim > 0.3 and s.weather.rain.emitting, "a storm darkens the sky and rains (dim %.2f)" % game.weather_dim)
+	report(s.weather.storm_on and game.weather_dim > 0.3 and s.weather.storm.raining, "a storm darkens the sky and rains (dim %.2f)" % game.weather_dim)
 	s.weather.storm_time = 61.0
 	steps(game, 0.1)
 	report(s.collapsed.size() == 1, "a storm landslide buries a rope climb")

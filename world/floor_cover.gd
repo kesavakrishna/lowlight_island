@@ -48,12 +48,13 @@ func build(game) -> void:
 	# [mesh, spacing, density, atlas row, tint a, tint b, accent, accent patches, solid grass (meadow map), clumping, reach]
 	# Verdant pass (owner, 4 Dec 2026: fewer ferns, more good grass): the ferns and herbs thinned, and modelled
 	# grass tufts in drifts over all dry land (under the forest too, thinner).
+	# Half of it is dying (Kesav, 25 December 2026): bracken gone brown, straw among the green.
 	var species := [
-		[fern_mesh(), 1.1, 0.3, 3.0, Color(0.2, 0.3, 0.14), Color(0.28, 0.36, 0.17), Color(0.52, 0.36, 0.48), 0.03, false, 0.6, REACH],
-		[herb_mesh(), 1.2, 0.55, 0.0, Color(0.18, 0.28, 0.14), Color(0.26, 0.34, 0.16), Color(0.4, 0.33, 0.5), 0.03, false, 0.4, REACH],
-		[seedling_mesh(), 0.7, 0.8, 2.0, Color(0.22, 0.32, 0.15), Color(0.3, 0.38, 0.18), Color(0.3, 0.38, 0.18), 0.0, false, 0.0, REACH],
-		[grass_mesh(9, 0.13), 0.55, 0.95, 0.0, Color(0.25, 0.4, 0.15), Color(0.4, 0.52, 0.22), Color(0.52, 0.52, 0.3), 0.06, true, 0.85, 32.0],
-		[grass_mesh(14, 0.2), 0.9, 0.7, 0.0, Color(0.23, 0.37, 0.14), Color(0.36, 0.48, 0.2), Color(0.48, 0.5, 0.28), 0.08, true, 0.7, REACH],
+		[fern_mesh(), 1.1, 0.3, 3.0, Color(0.17, 0.24, 0.12), Color(0.24, 0.29, 0.14), Color(0.4, 0.29, 0.16), 0.14, false, 0.6, REACH],
+		[herb_mesh(), 1.2, 0.55, 0.0, Color(0.15, 0.22, 0.12), Color(0.22, 0.27, 0.14), Color(0.32, 0.27, 0.15), 0.1, false, 0.4, REACH],
+		[seedling_mesh(), 0.7, 0.8, 2.0, Color(0.18, 0.25, 0.12), Color(0.25, 0.3, 0.15), Color(0.3, 0.26, 0.14), 0.1, false, 0.0, REACH],
+		[grass_mesh(9, 0.13), 0.55, 0.95, 0.0, Color(0.18, 0.24, 0.1), Color(0.29, 0.31, 0.15), Color(0.35, 0.3, 0.18), 0.24, true, 0.85, 32.0],
+		[grass_mesh(14, 0.2), 0.9, 0.7, 0.0, Color(0.15, 0.21, 0.09), Color(0.25, 0.28, 0.13), Color(0.32, 0.27, 0.16), 0.2, true, 0.7, REACH],
 	]
 	for k in range(species.size()):
 		var s: Array = species[k]
@@ -66,6 +67,7 @@ func build(game) -> void:
 		mat.set_shader_parameter("trail_map", g.trails.texture())
 		mat.set_shader_parameter("brook_map", brooks)
 		mat.set_shader_parameter("leaf_atlas", atlas)
+		mat.set_shader_parameter("leaf_wear", g.nature.LEAF_WEAR)
 		mat.set_shader_parameter("grid_rect", rect)
 		mat.set_shader_parameter("spacing", spacing)
 		mat.set_shader_parameter("reach", s[10])

@@ -9,6 +9,8 @@ extends RefCounted
 const PLANT := preload("res://world/plant.gdshader")
 const PLANT_TWO_SIDED := preload("res://world/plant_two_sided.gdshader")
 const PLANT_CUTOUT := preload("res://world/plant_cutout.gdshader")
+const MOSS := preload("res://world/moss.gdshader")
+const LEAF_WEAR := preload("res://world/ground/leaf_wear.webp")
 # Surfaces that hold still in the wind and take no light through.
 const STILL := ["Wood", "Cutwood", "Rock", "Stone", "Node", "Culm", "Culms", "Stipe", "Cap", "Shelf", "Spots", "Moss", "Litter"]
 const WIND_DIR := Vector2(0.92, 0.38)       # the prevailing wind (the old habitat sway's direction)
@@ -74,7 +76,11 @@ func material_for(mat: StandardMaterial3D, height: float, tree := false) -> Shad
 	var out := ShaderMaterial.new()
 	out.shader = PLANT_CUTOUT if cutout else (PLANT_TWO_SIDED if two_sided else PLANT)
 	out.resource_name = name
-	# The photo moss (triplanar) is left out: our moss is the model's own colour, like everything else.
+	out.set_shader_parameter("sheath", sheath)
+	if name == "Moss":
+		out.shader = MOSS
+		g.paint_ground(out)
+	# Other photo textures (triplanar) are left out: the model keeps its own colour, like everything else.
 	var textured: bool = mat.albedo_texture != null and not mat.uv1_triplanar
 	out.set_shader_parameter("albedo", Color.WHITE if mat.uv1_triplanar else mat.albedo_color)
 	out.set_shader_parameter("use_texture", textured)
@@ -84,9 +90,9 @@ func material_for(mat: StandardMaterial3D, height: float, tree := false) -> Shad
 		out.set_shader_parameter("emission", mat.emission)
 		out.set_shader_parameter("emission_energy", mat.emission_energy_multiplier)
 	out.set_shader_parameter("leafy", not still)
+	out.set_shader_parameter("leaf_wear", LEAF_WEAR)
 	out.set_shader_parameter("lever", lever)
 	out.set_shader_parameter("lever_max", lever_max)
-	out.set_shader_parameter("sheath", sheath)
 	for meta in mat.get_meta_list():
 		out.set_meta(meta, mat.get_meta(meta))
 	out.set_meta("source", mat)

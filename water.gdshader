@@ -11,6 +11,7 @@ render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled, depth_p
 global uniform sampler2D ripple_tex;   // R ripple height around the player (world/water.gd ripple sim)
 global uniform vec4 ripple_rect;
 global uniform float plankton_glow;
+global uniform float rain;             // how hard it rains (world/storm.gd)
 
 uniform int body = 1;                  // 0 sea, 1 lake, 2 marsh, 3 river, 4 pool
 uniform vec2 current = vec2(0.0);      // m/s, scrolls the detail along the flow
@@ -50,7 +51,7 @@ void vertex() {
 		// river or pool lies at sea level (below the coastal falls) it heaved up through the fresh water
 		// (owner, 4 Dec 2026). Land (B above 2) counts as 1. Must match water.gd exposure_at.
 		exposure = min(info.b, 1.0) * smoothstep(0.0, 0.5, info.g);
-		reef = info.a;
+		reef = max(info.a, 0.0);
 		float scale = sea_state * exposure;
 		float h = wave_height(world_pos.xz, scale);
 		crest = h / max(scale * 0.6, 0.001);
@@ -79,6 +80,22 @@ float shore_laps(vec2 p, float vdepth, float lace, float reach, float strength) 
 	return result * strength;
 }
 
+// Rings where raindrops land: how the surface tilts there.
+vec2 rain_rings(vec2 p) {
+	vec2 tilt = vec2(0.0);
+	for (int k = 0; k < 3; k++) {
+		vec2 q = p * (1.7 + 0.9 * float(k)) + float(k) * 7.3;
+		vec2 cell = floor(q);
+		vec3 h = fract(sin(vec3(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)), dot(cell, vec2(419.2, 371.9)))) * 43758.5453);
+		float age = fract(water_time * (0.9 + 0.5 * h.z) + h.x * 5.0);
+		vec2 d = fract(q) - 0.25 - 0.5 * h.xy;
+		float r = length(d);
+		float ring = sin((r - age * 0.42) * 46.0) * (1.0 - smoothstep(0.0, 0.09, abs(r - age * 0.42))) * (1.0 - age);
+		tilt += d / max(r, 0.01) * ring;
+	}
+	return tilt;
+}
+
 void fragment() {
 	if (shaped) {
 		vec2 n = local_pos.xz / basin_radius;
@@ -91,8 +108,13 @@ void fragment() {
 	vec2 p = world_pos.xz;
 	// The sea's grid runs under the whole island. Some lake beds are lower than the sea, and there it showed through the
 	// lake, white with foam where it washed over the floor of the flooded lab.
-	if (body == 0 && water_info(p).g < 0.01) {
-		discard;
+	float still = body == 0 ? 0.0 : 1.0;   // 1: no surf, and it mirrors the trees. All fresh water, and the sea where it lies in a hollow behind the shore
+	if (body == 0) {
+		vec4 here = water_info(p);
+		if (here.g < 0.01) {
+			discard;
+		}
+		still = clamp(-here.a, 0.0, 1.0);
 	}
 	float speed = body == 3 ? (0.1 + 0.3 * COLOR.r) : 1.0;  // v9 (owner: big rivers too wild): slower again  // v8 (owner: too fast): a slow drift, 0.15-0.6 m/s (was 0.6 + 2.2 r)
 	// World v7: rivers carry their own flow direction in the vertex colour (b, a), one mesh for the whole network.
@@ -111,6 +133,9 @@ void fragment() {
 	// Cohesion pass (owner: the water moved far too much): softer ripples on every body of water.
 	float roughness = body == 0 ? 0.18 + 0.2 * exposure : (body == 3 ? 0.22 : (body == 2 ? 0.2 : 0.26));
 	slope += detail * roughness;
+	if (rain > 0.01 && -VERTEX.z < 40.0) {
+		slope += rain_rings(p) * 0.55 * rain * (1.0 - smoothstep(18.0, 40.0, -VERTEX.z));
+	}
 	float ripple = 0.0;
 	vec2 ruv = (p - ripple_rect.xy) / ripple_rect.zw;
 	if (ruv.x > 0.01 && ruv.y > 0.01 && ruv.x < 0.99 && ruv.y < 0.99) {
@@ -138,7 +163,7 @@ void fragment() {
 	vec3 bounce = reflect(-view_dir, world_normal);
 	float facing = clamp(dot(view_dir, world_normal), 0.0, 1.0);
 	float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
-	float absorb_scale = 30.0 / clarity;
+	float absorb_scale = body == 0 ? mix(30.0 / clarity, 14.0, still) : 30.0 / clarity;
 	vec3 absorb = vec3(0.45, 0.065, 0.045) * absorb_scale;
 
 	if (!from_above) {
@@ -167,7 +192,7 @@ void fragment() {
 		thickness = max(bent_bed - surface_depth, 0.0);
 		vec3 floor_color = texture(scene_color, uv).rgb;
 		vec3 transmit = exp(-absorb * thickness * 0.85);
-		vec3 tint = scatter_color.rgb * mix(1.0, 0.25, night_amount);
+		vec3 tint = (body == 0 ? mix(scatter_color.rgb, vec3(0.05, 0.08, 0.05), still) : scatter_color.rgb) * mix(1.0, 0.25, night_amount);
 		vec3 body_color = floor_color * transmit + tint * (vec3(1.0) - transmit);
 		// Turquoise lift over bright shallow sand (the lagoon look), strongest in the sea.
 		if (body == 0) {
@@ -181,9 +206,7 @@ void fragment() {
 		vec3 reflection = mix(sky_tint.rgb, sky_zenith.rgb, 1.0 - exp(-3.2 * max(bounce.y, 0.0)));
 		// World update: streams, lakes and pools lie among trees, so near the horizon they mirror the
 		// forest, not the pale sky (they read white at low angles).
-		if (body != 0) {
-			reflection = mix(reflection, vec3(0.1, 0.16, 0.09), 0.6 * (1.0 - smoothstep(0.05, 0.45, bounce.y)));
-		}
+		reflection = mix(reflection, vec3(0.1, 0.16, 0.09), still * 0.6 * (1.0 - smoothstep(0.05, 0.45, bounce.y)));
 		reflection *= mix(1.0, 0.32, night_amount);
 		if (ssr_steps > 0 && fresnel > 0.05) {
 			vec3 ray = reflect(-VIEW, NORMAL);
@@ -223,7 +246,7 @@ void fragment() {
 		float shore = 1.0 - smoothstep(0.02, body == 0 ? 0.22 : (body == 3 ? 0.24 : 0.11), thickness);  // v9: a narrower lace rim at sea
 		float lace = texture(detail_map, p * 0.31 + vec2(water_time * 0.035, -water_time * 0.02)).r;
 		float foam = shore * smoothstep(0.35, 0.75, lace + 0.25 * sin(water_time * 0.9 + p.x * 0.9 + p.y * 0.7));
-		foam *= body == 0 ? 1.0 : 0.0;  // v9: no white rim round fresh water (streams churn white where they drop, below)
+		foam *= 1.0 - still;  // v9: no white rim round fresh water (streams churn white where they drop, below)
 		if (body == 0) {
 			float breaking = smoothstep(0.55, 1.0, crest) * (reef * 0.9 + (1.0 - smoothstep(1.0, 3.5, thickness)) * 0.6) * exposure;
 			foam = max(foam, breaking * smoothstep(0.3, 0.7, lace));
@@ -233,7 +256,7 @@ void fragment() {
 			// v9 (owner: the water ran from the edge outwards, and too much of it): each wave's lip only ever
 			// travels in, from deeper water to the shore, and fades out on the sand; then the next one comes.
 			float vdepth = thickness * max(view_dir.y, 0.03);
-			foam = max(foam, shore_laps(p, vdepth, lace, 0.16 * (0.5 + 0.5 * exposure), 1.0) * (1.0 - night_amount * 0.3));
+			foam = max(foam, shore_laps(p, vdepth, lace, 0.16 * (0.5 + 0.5 * exposure), 1.0) * (1.0 - night_amount * 0.3) * (1.0 - still));
 		} else if (body == 1 || body == 4) {
 			// v9: lakes and pools lap at their shore too: small, faint, always rolling in.
 			float vdepth = thickness * max(view_dir.y, 0.03);
@@ -255,9 +278,7 @@ void fragment() {
 		col += vec3(0.18, 0.95, 0.88) * stir * plankton_glow * mix(1.0, 0.3, gloom) * night_amount * 2.4 * (body == 0 ? 1.0 : 0.04);  // world update: plankton is a sea thing; fresh water barely glows
 		// v9: fresh water thins to nothing at its edge (the bed and damp bank show through), so the shore has
 		// no hard line where the sheet meets the ground.
-		if (body != 0) {
-			col = mix(floor_color, col, smoothstep(0.0, 0.07, thickness * max(view_dir.y, 0.03)));
-		}
+		col = mix(floor_color, col, mix(1.0, smoothstep(0.0, 0.07, thickness * max(view_dir.y, 0.03)), still));
 
 		// A falling sheet (cascades and the waterfall lip) shows streaks instead of the flat surface.
 		vec3 face = normalize(cross(dFdx(world_pos), dFdy(world_pos)));

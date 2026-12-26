@@ -51,7 +51,7 @@ Fit the parts at the lighthouse and light the lamp. The light wakes the whole is
 * A closed jungle canopy with mossy fallen logs, hanging moss and massed colour along the water.
 * Open plains with bands of tall grass you can hide in.
 * Forest that reaches the horizon, and layered haze.
-* Free CC0 photo textures for ground, rock and bark (see [world/textures/CREDITS.md](world/textures/CREDITS.md)).
+* Ground, rock, bark and leaves painted by ourselves, no photos (`world/ground/`).
 
 Medium uses FXAA for speed.
 

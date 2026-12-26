@@ -94,7 +94,6 @@ var bird_timer := 8.0
 var creak_timer := 20.0
 var thunder_delay := -1.0
 var thunder_near := 0.0
-var last_flash := 0.0
 var gust := 0.0
 var river_points := PackedVector3Array()   # y = water level
 var river_size := PackedFloat32Array()     # channel width (m)
@@ -544,16 +543,16 @@ func update_spots(delta: float) -> void:
 		creak_timer = rng.randf_range(14.0, 35.0)
 		if float(weights.get("wind_leaves", 0.0)) > 0.35 and indoor < 0.5:
 			spot("amb/creak", p+Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized()*rng.randf_range(8.0, 22.0)+Vector3.UP*5.0, -8.0)
-	var flash: float = g.flash
-	if flash > last_flash+0.5:
-		thunder_delay = rng.randf_range(0.5, 4.5)
-		thunder_near = 1.0-thunder_delay/4.5
-	last_flash = flash
 	if thunder_delay >= 0.0:
 		thunder_delay -= delta
 		if thunder_delay < 0.0:
 			thunder.volume_db = lerpf(-10.0, 0.0, thunder_near)
 			thunder.play()
+
+# Lightning struck this many metres away: the sound comes after it, softer the farther it was.
+func thunder_after(away: float) -> void:
+	thunder_delay = away/340.0
+	thunder_near = 1.0-clampf(away/950.0, 0.0, 1.0)
 
 func spot(path: String, at: Vector3, db: float) -> void:
 	var s := sound_set(path, 1.08, 3.0)

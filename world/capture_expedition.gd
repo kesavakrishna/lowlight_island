@@ -93,8 +93,7 @@ func run() -> void:
 		g.time = pose[2]
 		g.indoor = pose[3]
 		g.weather_dim = 1.0 if pose[4] == "storm" else 0.0
-		s.weather.rain.emitting = pose[4] == "storm"
-		s.weather.rain.global_position = pose[0]+Vector3.UP*9.0
+		s.weather.storm.step(0.0, g.weather_dim, 0.0)
 		g.moon_tint = Color("d2483a") if pose[4] == "blood" else Color("9cbcf0")
 		if pose[4] == "stalker":
 			stalker.body.show()

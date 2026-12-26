@@ -448,7 +448,8 @@ func bake_map() -> void:
 						exposure = lerpf(exposure, 0.14, 0.9)
 				elif surface < -99.0:
 					exposure = 2.0+lagoon_beach(p)  # on land, B above 2 marks the lagoon's white sand
-			map_image.set_pixel(x, z, Color(surface, is_sea, exposure, reef_mask(p)))
+			# A: the reef, or below 0 where the tide fills a hollow behind the shore (still, dark water, not surf).
+			map_image.set_pixel(x, z, Color(surface, is_sea, exposure, -smoothstep(5.0, 12.0, coast) if is_sea > 0.0 and coast > 5.0 else reef_mask(p)))
 	var tex := ImageTexture.create_from_image(map_image)
 	RenderingServer.global_shader_parameter_set("water_map", tex)
 	RenderingServer.global_shader_parameter_set("water_map_rect", Vector4(map_origin.x, map_origin.y, MAP_SIZE, MAP_SIZE))

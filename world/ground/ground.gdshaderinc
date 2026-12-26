@@ -1,4 +1,4 @@
-// The painted ground: eight materials seen from above (ground_colour.webp, ground_relief.webp), all our own drawing.
+// The painted ground: ten materials, seen from above (ground_colour.webp, ground_relief.webp), all our own drawing.
 // The ground (terrain.gdshader) and the rocks (world/limestone.gdshader) are laid from the same pieces, so they belong
 // together. Colours are display colours, like the rest of the island's (world/nature.gdshaderinc).
 global uniform float soaked;   // 0 on a dry day, 1 in a downpour (story/weather.gd)
@@ -14,7 +14,9 @@ const int SAND = 4;
 const int GRAVEL = 5;
 const int ROCK = 6;
 const int MOSS = 7;
-const float WIDE[8] = { 2.6, 2.4, 3.0, 2.8, 3.2, 2.2, 3.4, 1.8 };   // metres across one piece
+const int BARK = 8;   // furrowed
+const int FIG = 9;    // smooth and grey, with old scars
+const float WIDE[10] = { 2.6, 2.4, 3.0, 2.8, 3.2, 2.2, 3.4, 1.8, 1.6, 2.0 };   // metres across one piece
 
 struct Piece {
 	vec3 colour;
@@ -25,6 +27,19 @@ struct Piece {
 
 vec4 soft_noise(vec2 p) {
 	return texture(ground_noise, p / 32.0);
+}
+
+Piece as_piece(vec4 colour, vec4 relief) {
+	vec2 tilt = (relief.xy - 0.5) * 2.0;
+	return Piece(colour.rgb, -tilt / sqrt(max(1.0 - dot(tilt, tilt), 0.05)), relief.b, relief.a);
+}
+
+// One copy of the picture, for things too small to show the repeat.
+Piece plain_at(int what, vec2 p, vec2 right, vec2 down) {
+	vec3 uv = vec3(p / WIDE[what], float(what));
+	right /= WIDE[what];
+	down /= WIDE[what];
+	return as_piece(textureGrad(ground_colour, uv, right, down), textureGrad(ground_relief, uv, right, down));
 }
 
 // A piece of material at p (metres). Two copies of the picture, shifted differently from place to place, run into each
@@ -47,17 +62,12 @@ Piece ground_at(int what, vec2 p, vec2 right, vec2 down) {
 		colour = mix(colour, colour_b, over);
 		relief = mix(relief, relief_b, over);
 	}
-	Piece piece;
-	vec2 tilt = (relief.xy - 0.5) * 2.0;
-	piece.slope = -tilt / sqrt(max(1.0 - dot(tilt, tilt), 0.05));
-	piece.colour = colour.rgb;
-	piece.rough = relief.b;
-	piece.high = relief.a;
-	return piece;
+	return as_piece(colour, relief);
 }
 
 // The same on a face that stands up: laid on from the two sides it looks toward most. The slope comes back in the world.
-Piece ground_on(int what, vec3 at, vec3 normal, vec3 right, vec3 down, out vec3 slope) {
+// `small`: one copy is enough.
+Piece ground_on(int what, vec3 at, vec3 normal, vec3 right, vec3 down, bool small, out vec3 slope) {
 	vec3 facing = pow(abs(normal), vec3(5.0));
 	facing /= facing.x + facing.y + facing.z;
 	facing *= step(vec3(0.12), facing);
@@ -68,17 +78,17 @@ Piece ground_on(int what, vec3 at, vec3 normal, vec3 right, vec3 down, out vec3 
 		if (share <= 0.0) {
 			continue;
 		}
+		vec2 on = side == 0 ? at.zy + 7.3 : (side == 1 ? at.xz : at.xy + 3.1);
+		vec2 step_right = side == 0 ? right.zy : (side == 1 ? right.xz : right.xy);
+		vec2 step_down = side == 0 ? down.zy : (side == 1 ? down.xz : down.xy);
 		Piece piece;
-		if (side == 0) {
-			piece = ground_at(what, at.zy + 7.3, right.zy, down.zy);
-			slope += share * vec3(0.0, piece.slope.y, piece.slope.x);
-		} else if (side == 1) {
-			piece = ground_at(what, at.xz, right.xz, down.xz);
-			slope += share * vec3(piece.slope.x, 0.0, piece.slope.y);
+		if (small) {
+			piece = plain_at(what, on, step_right, step_down);
 		} else {
-			piece = ground_at(what, at.xy + 3.1, right.xy, down.xy);
-			slope += share * vec3(piece.slope, 0.0);
+			piece = ground_at(what, on, step_right, step_down);
 		}
+		vec2 s = piece.slope;
+		slope += share * (side == 0 ? vec3(0.0, s.y, s.x) : (side == 1 ? vec3(s.x, 0.0, s.y) : vec3(s, 0.0)));
 		whole.colour += share * piece.colour;
 		whole.rough += share * piece.rough;
 		whole.high += share * piece.high;

@@ -2,8 +2,8 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://6lpxfujivb2w"
-path.s3tc="res://.godot/imported/river_small_rocks_nor_gl.jpg-5196c248d861c92e8cb05c308195db31.s3tc.ctex"
+uid="uid://dlv3eunpsuicd"
+path.s3tc="res://.godot/imported/skiff_color.jpg-538da7039aff87260e077a8dc21bfa3e.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
@@ -11,8 +11,8 @@ metadata={
 
 [deps]
 
-source_file="res://world/textures/river_small_rocks_nor_gl.jpg"
-dest_files=["res://.godot/imported/river_small_rocks_nor_gl.jpg-5196c248d861c92e8cb05c308195db31.s3tc.ctex"]
+source_file="res://props/skiff/skiff_color.jpg"
+dest_files=["res://.godot/imported/skiff_color.jpg-538da7039aff87260e077a8dc21bfa3e.s3tc.ctex"]
 
 [params]
 

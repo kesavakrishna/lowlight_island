@@ -39,7 +39,7 @@ void fragment() {
 	float upright = 1.0 - smoothstep(0.15, 0.45, abs(n.y));  // on leaning faces upright marks turn into diagonal stripes
 
 	vec3 lean;
-	Piece rock = ground_on(ROCK, world * pattern, n, right * pattern, down * pattern, lean);
+	Piece rock = ground_on(ROCK, world * pattern, n, right * pattern, down * pattern, false, lean);
 	vec3 stone = rock.colour;
 	// Beds: the layers the stone was laid down in, lighter and darker, with thin dark gaps between some of them.
 	float level = world.y + (far.r - 0.5) * 2.4;
@@ -74,7 +74,7 @@ void fragment() {
 	float rough = mix(rock.rough, max(rock.rough * 0.6, 0.35), wet);
 	if (carpet > 0.03) {
 		vec3 fluff;
-		Piece cushion = ground_on(MOSS, world, n, right, down, fluff);
+		Piece cushion = ground_on(MOSS, world, n, right, down, true, fluff);
 		moss = smoothstep(0.35, 0.6, carpet + 0.4 * (cushion.high - rock.high));
 		stone = mix(stone, cushion.colour * mix(vec3(1.35, 1.2, 0.95), vec3(0.8, 0.85, 0.8), smoothstep(0.3, 0.7, small.g)), moss);
 		lean = mix(lean, fluff, moss);

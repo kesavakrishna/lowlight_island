@@ -12,7 +12,7 @@ uniform vec2 island_axis;
 uniform vec4 basins[8];
 uniform sampler2D trail_map : hint_default_black, filter_linear, repeat_disable;  // world/trails.gd, 1 m per pixel
 uniform sampler2D shade_map : hint_default_black, filter_linear, repeat_disable;  // island.paint_ground_shade, 2 m per pixel
-uniform sampler2D fresh_map : hint_default_black, filter_linear, repeat_disable;  // island.paint_fresh_levels: fresh-water level, 4 m grid
+uniform sampler2D fresh_map : hint_default_black, filter_linear, repeat_disable;  // island.paint_fresh_levels: the level of the nearest fresh water times "there is some" (r) and that alone (g), 4 m grid
 uniform vec4 fresh_rect = vec4(-1280.0, -1280.0, 2560.0, 2560.0);
 uniform sampler2D glow_map : hint_default_black, filter_linear, repeat_disable;  // world/night_glow.gd: glow pools under the glowing plants, 1 m per pixel
 uniform sampler2D brook_map : hint_default_black, filter_linear, repeat_disable;  // world/forest_features.gd: small streams and puddles, 1 m per pixel
@@ -45,8 +45,9 @@ void fragment() {
 	float ragged = (broad.r - 0.5) * 0.7 + (small.r - 0.5) * 0.45;  // no edge on the island is straight
 
 	// How far this point stands above the nearest fresh water (large where there is none), and in a lake's basin or not.
-	float fresh_level = texture(fresh_map, (p - fresh_rect.xy) / fresh_rect.zw + 0.5 / vec2(textureSize(fresh_map, 0))).r;
-	float above = fresh_level > -50.0 ? ground.y - fresh_level : 99.0;
+	vec2 fresh = texture(fresh_map, (p - fresh_rect.xy) / fresh_rect.zw + 0.5 / vec2(textureSize(fresh_map, 0))).rg;
+	float near_fresh = fresh.g;
+	float above = near_fresh > 0.01 ? ground.y - fresh.r / near_fresh : 99.0;
 	float basin = 99.0;
 	for (int i = 0; i < 8; i++) {
 		basin = min(basin, length((p - basins[i].xy) / basins[i].zw));
@@ -71,7 +72,7 @@ void fragment() {
 	lay(share, MOSS, cliff * smoothstep(0.52, 0.66, small.g * 0.5 + broad.g * 0.5) * smoothstep(0.35, 0.8, normal.y) * 0.8);
 	// Banks: mud at the water's edge, with bars of gravel.
 	float bank = max(in_basin, smoothstep(0.72, 0.9, COLOR.g + ragged * 0.5));
-	bank *= (1.0 - smoothstep(0.35, 1.1, above + ragged * 0.8)) * (1.0 - cliff);
+	bank *= (1.0 - smoothstep(0.35, 1.1, above + ragged * 0.8)) * near_fresh * (1.0 - cliff);
 	lay(share, MUD, bank);
 	lay(share, GRAVEL, bank * smoothstep(0.42, 0.6, broad.b * 0.6 + small.b * 0.4));
 	// Marsh: black mud between cushions of moss.
@@ -98,18 +99,21 @@ void fragment() {
 	vec3 tilt = vec3(0.0);
 	float rough = 0.0, high = 0.0, all = 0.0;
 	for (int i = 0; i < 8; i++) {
-		if (share[i] < 0.05) {
+		if (share[i] < 0.05 || i == ROCK) {
 			continue;
 		}
-		Piece piece;
-		vec3 lean;
-		if (i == ROCK) {
-			piece = ground_on(ROCK, ground, normal, right, down, lean);
-		} else {
-			piece = ground_at(i, p, right.xz, down.xz);
-			lean = vec3(piece.slope.x, 0.0, piece.slope.y);
-		}
+		Piece piece = ground_at(i, p, right.xz, down.xz);
 		float weight = exp2(13.0 * (share[i] + 0.35 * piece.high)) * smoothstep(0.05, 0.12, share[i]);
+		land += piece.colour * weight;
+		tilt += vec3(piece.slope.x, 0.0, piece.slope.y) * weight;
+		rough += piece.rough * weight;
+		high += piece.high * weight;
+		all += weight;
+	}
+	if (share[ROCK] >= 0.05) {   // rock stands up, so it is laid on from the sides
+		vec3 lean;
+		Piece piece = ground_on(ROCK, ground, normal, right, down, false, lean);
+		float weight = exp2(13.0 * (share[ROCK] + 0.35 * piece.high)) * smoothstep(0.05, 0.12, share[ROCK]);
 		land += piece.colour * weight;
 		tilt += lean * weight;
 		rough += piece.rough * weight;
@@ -139,12 +143,12 @@ void fragment() {
 	float above_sea = ground.y - sea_level;
 	float reach = 0.6 + ragged * 0.6;
 	float washed = max(clamp(info.g * 3.0, 0.0, 1.0), COLOR.b) * smoothstep(-0.35, -0.02, above_sea) * (1.0 - smoothstep(reach * 0.6, reach, above_sea));
-	float damp = smoothstep(-0.45, -0.05, above) * (1.0 - smoothstep(0.06, 0.7, above + ragged * 0.5));
+	float damp = near_fresh * smoothstep(-0.45, -0.05, above) * (1.0 - smoothstep(0.06, 0.7, above + ragged * 0.5));
 	float wet = max(max(share[MUD] * 0.75, washed), max(damp, smoothstep(0.05, 0.5, brook)));
 	wet = max(wet, soaked * mix(1.0, 0.75, forest));
-	land *= mix(vec3(1.0), vec3(0.56, 0.54, 0.51), max(max(washed, damp), soaked * 0.75));
+	land *= mix(vec3(1.0), vec3(0.56, 0.54, 0.51), max(max(washed, damp), soaked * mix(0.75, 0.35, open_ground)));   // (wet grass shines more than it darkens)
 	rough = mix(rough, max(rough * 0.62, 0.36), wet);
-	float submerged = max(smoothstep(0.0, 0.12, under), (1.0 - smoothstep(-0.14, 0.0, above)) * step(-50.0, fresh_level));
+	float submerged = max(smoothstep(0.0, 0.12, under), (1.0 - smoothstep(-0.14, 0.0, above)) * near_fresh);
 	// Puddles, where mud and earth lie flat and low.
 	float hollow = (share[MUD] + 0.7 * share[EARTH] + 0.35 * soaked) * (1.0 - smoothstep(0.01, 0.04, slope)) * (1.0 - smoothstep(0.05, 0.3, under));
 	float filled = smoothstep(0.66 - 0.2 * soaked, 0.84 - 0.2 * soaked, broad.g * 0.6 + small.g * 0.4) * clamp(hollow * 1.6, 0.0, 1.0);

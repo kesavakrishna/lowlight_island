@@ -37,6 +37,8 @@ In the Expedition:
   and its planks are shared, and the siege listens to everyone near it.
 - A fall, drowning, lightning or a second injury knocks you down, like a catch. A teammate can help you up.
 - Everyone boards the ship one by one. The ending counts the crew's pages.
+- When the run is over, each player sees their own last scene: the island from the boat they left on, or the place where
+  they fell, and next morning everyone who was left behind standing there (`world/ending.gd`).
 - Resting at the cabin bunk, and every dawn, saves the crew's expedition on the host's PC, with every
   player's gear. **Continue crew expedition** in the lobby picks it up again. A player is matched to their
   gear by name, so join with the same name.
