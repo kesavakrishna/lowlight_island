@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;  // (the mist would light up the whole square, day and night)
 // v9: glowing spores drifting round the glowing plants at night (world/night_glow.gd build_spores).
 global uniform float night_glow;
 varying vec3 colour;
