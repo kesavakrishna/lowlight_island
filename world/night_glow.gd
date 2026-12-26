@@ -118,34 +118,36 @@ func paint_ground() -> ImageTexture:
 	return ImageTexture.create_from_image(image)
 
 # v9 (owner: glow in plants, trees and air): spores drifting round the glowing plants, in their colours,
-# visible only at night (world/spores.gdshader reads night_glow).
-func build_spores() -> MultiMeshInstance3D:
-	var poses: Array = []
-	var colours: Array = []
+# visible only at night (world/spores.gdshader reads night_glow). In squares, each seen from 70 m: as one batch
+# for the whole island they showed only near its middle.
+func build_spores() -> void:
+	var squares := {}
 	var drift := RandomNumberGenerator.new()
 	drift.seed = int(g.world_seed)+4877
 	for cell in g.ecology.cells:
 		for entry in g.ecology.cells[cell]:
-			var p: Vector3 = entry[0]
 			for k in range(2):
-				poses.append(p+Vector3(drift.randf_range(-2.5, 2.5), drift.randf_range(-0.3, 2.6), drift.randf_range(-2.5, 2.5)))
-				colours.append(entry[1])
-	var batch := MultiMesh.new()
-	batch.transform_format = MultiMesh.TRANSFORM_3D
-	batch.use_colors = true
+				var off := Vector3(drift.randf_range(-2.5, 2.5), drift.randf_range(-0.3, 2.6), drift.randf_range(-2.5, 2.5))
+				g.critters.add(squares, entry[0]+off, 0.0, 1.0, entry[1])
 	var quad := QuadMesh.new()
 	quad.size = Vector2(0.15, 0.15)
-	batch.mesh = quad
-	batch.instance_count = poses.size()
-	for i in range(poses.size()):
-		batch.set_instance_transform(i, Transform3D(Basis(), poses[i]))
-		batch.set_instance_color(i, colours[i])
-	var view := MultiMeshInstance3D.new()
-	view.multimesh = batch
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://world/spores.gdshader")
-	view.material_override = mat
-	view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	view.visibility_range_end = 70.0
-	print("spores ", poses.size())
-	return view
+	var total := 0
+	for spores: Array in squares.values():
+		var batch := MultiMesh.new()
+		batch.transform_format = MultiMesh.TRANSFORM_3D
+		batch.use_colors = true
+		batch.mesh = quad
+		batch.instance_count = spores.size()
+		for i in range(spores.size()):
+			batch.set_instance_transform(i, spores[i][0])
+			batch.set_instance_color(i, spores[i][1])
+		var view := MultiMeshInstance3D.new()
+		view.multimesh = batch
+		view.material_override = mat
+		view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		g.critters.see_from(view, 70.0)
+		g.add_child(view)
+		total += spores.size()
+	print("spores ", total, " in ", squares.size(), " squares")

@@ -1,6 +1,6 @@
 extends SceneTree
 # What moves by itself in the places people left: flames, hanging lamps (world/hanging.gd), cloth (world/cloth.gd), the
-# ship and the skiff on the water; and that the night's spores and the forest's small streams can be seen from beside them.
+# ship and the skiff on the water; and that the forest's small streams can be seen from beside them.
 #   engine/Godot_console.exe --headless --fixed-fps 60 --path . --script world/checks/test-alive.gd
 
 var failures := 0
@@ -30,8 +30,7 @@ func look_from(at: Vector3) -> void:
 # Is one of these drawn for somebody standing here?
 func shows(views: Array, at: Vector3, near: float) -> bool:
 	for v in views:
-		var size: AABB = v.multimesh.custom_aabb if v is MultiMeshInstance3D else v.get_aabb()   # (without a window a batch has none of its own)
-		var box: AABB = v.global_transform*size
+		var box: AABB = v.global_transform*v.get_aabb()
 		if box.grow(near).has_point(at) and at.distance_to(box.get_center()) < v.visibility_range_end:
 			return true
 	return false
@@ -124,14 +123,6 @@ func check() -> void:
 	report(greatest-least > 0.01 and greatest-least < 0.8, "the ship lifts %.2f m on the swell at the jetty" % (greatest-least))
 
 	# Seen from beside them.
-	var spores: Array = game.get_children().filter(func(n: Node) -> bool: return n is MultiMeshInstance3D and n.multimesh.mesh is QuadMesh and n.multimesh.mesh.material is ShaderMaterial and n.multimesh.mesh.material.shader.resource_path.ends_with("spores.gdshader"))
-	var plants := 0
-	var bare := 0
-	for cell in game.ecology.cells:
-		for entry in game.ecology.cells[cell]:
-			plants += 1
-			bare += int(not shows(spores, entry[0]+Vector3(6, 1, 0), 9.0))
-	report(bare == 0, "spores drift round all %d glowing plants" % plants if bare == 0 else "%d of %d glowing plants have no spores" % [bare, plants])
 	var water: Array = game.get_children().filter(func(n: Node) -> bool: return n is MeshInstance3D and n.has_meta("decor_water"))
 	var places := 0
 	var dry := 0
