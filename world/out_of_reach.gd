@@ -11,11 +11,12 @@ const TURNS := 8    # they are asked in this many parts, one a frame, so that no
 var turns: Array[Array] = []           # squares: [least centre, greatest centre, furthest reach, the batches, off?]
 var eyes := PackedVector3Array()       # where the eye was when each part was last asked
 
-# Once the island is built. Only batches that lie still: not what world/critters.gd makes.
+# Once the island is built. Only batches that lie still, with a reach that only a change of quality moves: not what
+# world/critters.gd makes, nor the shadow-only trees (theirs is another one by the sun and by the moon).
 func gather(island: Node) -> void:
 	var squares := {}   # [x, z, about how far its batches reach]
 	for n in island.get_children():
-		if not n is MultiMeshInstance3D or n.visibility_range_end <= 0.0 or n.has_meta("alive"):
+		if not n is MultiMeshInstance3D or n.visibility_range_end <= 0.0 or n.has_meta("alive") or n.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
 			continue
 		var centre: Vector3 = (n.transform*n.get_aabb()).get_center()   # the engine measures from here
 		var key := Vector3i(floori(centre.x/SQUARE), floori(centre.z/SQUARE), int(n.visibility_range_end/40.0))
