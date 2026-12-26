@@ -65,6 +65,7 @@ func test() -> void:
 		g.time = 10.0
 		g.crouched = false
 		g.light.visible = false
+		print("island %d seed %d" % [run, g.world_seed])
 		var pop = g.population
 		var hollows: int = pop.count("Hollow")
 		check(hollows >= 4 and pop.count("Veilcap") >= 8 and pop.count("Thornback") >= 3,
@@ -76,9 +77,11 @@ func test() -> void:
 		var clear_dir := Vector3.ZERO
 		for k in range(16):
 			var d := Vector3.FORWARD.rotated(Vector3.UP, TAU * k / 16.0)
-			var far: Vector3 = h.home + d * 15.0
-			far.y = g.ground_surface_height(far)
-			if g.canopy_cover(far) < 0.05 and not g.blocked(h.home + Vector3.UP * 2.1, far + Vector3.UP * 1.65, 5):
+			# In view for the whole 5 m walk below: about one start in forty leads behind a trunk or a rise.
+			if range(6).all(func(i: int) -> bool:
+				var far: Vector3 = h.home + d * 15.0 + d.cross(Vector3.UP) * i
+				far.y = g.ground_surface_height(far)
+				return g.canopy_cover(far) < 0.05 and not g.blocked(h.home + Vector3.UP * 2.1, far + Vector3.UP * 1.65, 5)):
 				clear_dir = d
 				break
 		if clear_dir == Vector3.ZERO:
