@@ -32,7 +32,7 @@ func walk(game, target: Vector3, tolerance := 0.6) -> bool:
 		if delta.length() < tolerance:
 			return true
 		player.velocity = delta.normalized()*game.WALK+Vector3.UP*(player.velocity.y-18.0/60.0)
-		player.move_and_slide()
+		game.clutter.walk(player)
 	print("  stopped at ", player.position, " heading to ", target)
 	return false
 

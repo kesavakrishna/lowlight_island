@@ -26,7 +26,7 @@ func run():
 					reached=true
 					break
 				game.player.velocity=delta.normalized()*4+Vector3.UP*(game.player.velocity.y-.3)
-				game.player.move_and_slide()
+				game.clutter.walk(game.player)
 			if !reached:
 				ok=false
 				print("Blocked at ",game.player.position," waypoint ",v)

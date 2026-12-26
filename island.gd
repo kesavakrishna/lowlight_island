@@ -580,7 +580,7 @@ func _ready() -> void:
 	shape.position.y = 0.55
 	player.add_child(shape)
 	player.floor_snap_length = 0.34
-	player.floor_max_angle = deg_to_rad(48.0)  # mountainsides up to 48 degrees can be walked up
+	player.floor_max_angle = clutter.WALKABLE  # mountainsides up to 48 degrees can be walked up
 	player.add_child(camera)
 	camera.position.y = 1.65
 	camera.fov = 76
@@ -5266,7 +5266,7 @@ func step_world(delta: float) -> void:
 		if jump_requested and player.is_on_floor() and not placing_screen and not try_mantle():
 			player.velocity.y = JUMP_CARRYING if carrying else JUMP
 		jump_requested = false
-		player.move_and_slide()
+		clutter.walk(player)
 		if perch != null:
 			step_over_twig(horizontal*delta)
 		unstick(delta, move)

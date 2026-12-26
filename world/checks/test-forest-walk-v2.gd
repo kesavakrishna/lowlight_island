@@ -21,7 +21,7 @@ func walk() -> void:
 				arrived=true
 				break
 			g.player.velocity=dir.normalized()*g.WALK+Vector3.UP*(g.player.velocity.y-18.0/60.0)
-			g.player.move_and_slide()
+			g.clutter.walk(g.player)
 			frames+=1
 		if not arrived:
 			print("Blocked at waypoint ",i," / ",path.size()," pos ",g.player.position," target ",path[i])

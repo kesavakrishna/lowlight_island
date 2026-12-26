@@ -33,7 +33,7 @@ func test():
 		var target := a.lerp(b,t+0.03)+across*0.55*sin((t+0.03)*TAU)
 		var move: Vector3 = ((target-g.player.position)*Vector3(1,0,1)).normalized()*4.0
 		g.player.velocity = move+Vector3.UP*(g.player.velocity.y-18/60.0)
-		g.player.move_and_slide()
+		g.clutter.walk(g.player)
 		if g.player.position.y < a.lerp(b,t).y-3:
 			break
 	print("a ",a," b ",b," player ",g.player.position," t ",(g.player.position-a).dot(along)/dir.length())

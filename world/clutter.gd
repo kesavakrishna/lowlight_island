@@ -7,6 +7,7 @@ const CELL := 48.0
 const LOW := {"log_a": Vector2(1.9, 0.44), "log_b": Vector2(1.1, 0.38), "log_c": Vector2(2.3, 0.26), "log_d": Vector2(1.0, 0.5),
 	"drift_a": Vector2(1.8, 0.36)}   # what you step over instead of walking through it: half its length, its height
 const STEP_OVER := 16   # their collision layer: only the player meets it, no creature and no line of sight
+const WALKABLE := deg_to_rad(48.0)   # the steepest ground the player walks up
 
 var g
 var rng := RandomNumberGenerator.new()
@@ -244,6 +245,16 @@ func step_over(mesh: Mesh, poses: Array) -> void:
 		holder.transform = pose.orthonormalized()
 		body.add_child(holder)
 	g.add_child(body)
+
+# The player's move_and_slide(). A log you touch counts as floor: a hillside tips its sides steeper than WALKABLE, and
+# they stopped you like a wall.
+func walk(player: CharacterBody3D) -> void:
+	player.move_and_slide()
+	player.floor_max_angle = WALKABLE
+	for i in player.get_slide_collision_count():
+		var hit = player.get_slide_collision(i).get_collider()
+		if hit is StaticBody3D and hit.collision_layer == STEP_OVER:
+			player.floor_max_angle = deg_to_rad(85.0)
 
 func flush() -> void:
 	for key in batches:
