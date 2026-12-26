@@ -1510,8 +1510,10 @@ func place_arch_roots() -> void:
 	var spans: Array = []
 	for i in range(6, forest_walk.size()-2, 9):
 		var a := forest_walk[i]
-		var b := forest_walk[i+1]
-		spans.append([a, Vector3(b.x-a.x, 0, b.z-a.z)])
+		# Across the walk as it passes through: aimed by the way out alone, an arch where the walk bends stood a leg on
+		# the way in (seed 1057, the first arch). On a straight walk this is the same line as before.
+		var through := forest_walk[i+1]-forest_walk[i-1]
+		spans.append([a, Vector3(through.x, 0, through.z)])
 	for c: Vector3 in river_points([0.35, 0.7], 3):  # world v7: over the biggest rivers
 		var flow: Vector3 = gen.flow_at(c)
 		if flow.length() > 0.01:
