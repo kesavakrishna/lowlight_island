@@ -38,6 +38,7 @@ func check() -> void:
 	game.set_physics_process(false)
 	var s = game.story
 	var open := find(func(p: Vector3) -> bool: return game.gen.coast_at(p) > 40.0 and game.regional_cover(p) < 0.1 and game.water.depth_at(p) <= 0.0 and game.tree_clearance(p, 6.0) and not game.karst.in_rock(p, 5.0))
+	var steep := find(func(p: Vector3) -> bool: return game.gen.coast_at(p) > 40.0 and game.ground_grade(p) > 0.5 and game.water.depth_at(p) <= 0.0 and game.tree_clearance(p, 3.0))
 	var deep := find(func(p: Vector3) -> bool: return game.water.depth_at(p) > 2.0 and game.water.depth_at(p) < 4.0)
 	var marsh := find(func(p: Vector3) -> bool: return game.water.depth_at(p) > 0.3 and game.water.depth_at(p) < 0.7 and game.swamp_weight(p) > 0.5)
 
@@ -95,7 +96,7 @@ func check() -> void:
 	ending.setup(game)
 	if s.ship == null:
 		s.build_ship()
-	for scene in [["ship", open, "leaving on the ship"], ["skiff", open, "leaving on the skiff"], ["", open, "taken in the open"], ["", marsh, "taken in the marsh"],
+	for scene in [["ship", open, "leaving on the ship"], ["skiff", open, "leaving on the skiff"], ["", open, "taken in the open"], ["", steep, "taken on a hillside"], ["", marsh, "taken in the marsh"],
 			["", deep, "drowned"], ["", s.cabin_floor, "taken in the cabin"]]:
 		if scene[1] == Vector3.INF:
 			report(false, "no place for: "+scene[2])
@@ -108,14 +109,23 @@ func check() -> void:
 		var shots := 0
 		ending.play(scene[0])
 		var most := 0
+		var buried := 0.0
+		var stayed := 0   # Hollows still there the morning after, when only you should be
 		while ending.running and Engine.get_process_frames()-frames < 60*30:
 			most = maxi(most, ending.cast.size())
-			shots += 1 if ending.view.current else 0
+			if ending.view.current:
+				shots += 1
+				buried = maxf(buried, ending.buried())
+				if ending.cast.any(func(thing) -> bool: return thing.has_method("outfit")):
+					stayed = maxi(stayed, ending.cast.filter(func(thing) -> bool: return thing.visible and thing.has_node("Moves")).size())
 			await process_frame
 		await process_frame
 		var took := (Engine.get_process_frames()-frames)/60.0
 		report(not ending.running and most > 0 and shots > 60 and took > 8.0 and took < 20.0, "%s: plays to its end (%.0f s, %d in it)" % [scene[2], took, most])
 		report(ending.cast.is_empty() and game.get_child_count() == before, "%s: leaves nothing behind" % scene[2])
+		report(buried < 0.01, "%s: you never see through the ground (%.2f m)" % [scene[2], buried])
+		if scene[0] == "":
+			report(stayed == 0, "%s: in the morning nobody else is there" % scene[2])
 	place(open)
 	ending.play("")
 	for i in 60:

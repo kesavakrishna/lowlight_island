@@ -95,6 +95,7 @@ func shot(seconds: float, move: Callable) -> void:
 	view.make_current()
 	while running and age < seconds:
 		await get_tree().process_frame
+	moved = Callable()   # or it would go on showing and hiding things after its shot
 
 func fade(to: float, seconds: float) -> void:
 	create_tween().tween_property(dark, "color:a", to, seconds)
@@ -102,6 +103,17 @@ func fade(to: float, seconds: float) -> void:
 func look(from: Vector3, to: Vector3) -> void:
 	view.global_position = from
 	view.look_at(to)
+	view.global_position.y += buried()
+
+# How deep the lower corners of the picture are in the ground. Nothing nearer than view.near is drawn, so on a hillside
+# you would see through the ground there.
+func buried() -> float:
+	var size := view.get_viewport().get_visible_rect().size
+	var deep := 0.0
+	for x in [0.0, size.x]:
+		var corner := view.project_position(Vector2(x, size.y), view.near)
+		deep = maxf(deep, g.ground_surface_height(corner)-corner.y)
+	return deep
 
 func ground(p: Vector3) -> Vector3:
 	return Vector3(p.x, g.ground_surface_height(p), p.z)

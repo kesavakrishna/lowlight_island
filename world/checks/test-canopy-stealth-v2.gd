@@ -47,7 +47,7 @@ func test():
 				var away := Vector3.RIGHT.rotated(Vector3.UP,TAU*k/12.0)
 				var eye := deep+away*15.0
 				eye.y = g.elevation(eye)+1.91
-				if g.blocked(eye,deep+Vector3.UP*1.6,5):
+				if g.blocked(eye,deep+Vector3.UP*1.6,5) or eye.distance_to(deep) > 18.0:   # up a steep slope, 15 m across is out of its 20 m sight
 					continue
 				var hidden_ok: bool = not spotted(g,deep,away)
 				# Same geometry in open grassland near the battery field: the first spot round it with no canopy (a jungle
@@ -64,7 +64,7 @@ func test():
 					open_away = away.rotated(Vector3.UP,TAU*j/12.0)
 					var from := open_spot+open_away*15.0
 					from.y = g.elevation(from)+1.91
-					if not g.unseen(from,open_spot+Vector3.UP*1.6):   # as the creature sees
+					if not g.unseen(from,open_spot+Vector3.UP*1.6) and from.distance_to(open_spot) < 18.0:   # as the creature sees
 						break
 				var open_ok: bool = spotted(g,open_spot,open_away)
 				check(hidden_ok and open_ok,"15 m away: spotted in the open, not deep under canopy (island %d)" % run)
