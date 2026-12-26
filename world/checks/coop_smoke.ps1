@@ -12,7 +12,10 @@
 $v = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $engine = Join-Path $v "engine\Godot_console.exe"
 $project = @("--path", $v)
-if ($env:LOWLIGHT_GAME) { $engine = $env:LOWLIGHT_GAME; $project = @() }   # an exported LowlightIsland.exe: test that build instead
+$folder = $v
+# An exported LowlightIsland.exe: test that build instead, from its own folder. Started in the project's, it
+# quietly uses the files lying there, and an asset missing from the export goes unnoticed.
+if ($env:LOWLIGHT_GAME) { $engine = (Resolve-Path $env:LOWLIGHT_GAME).Path; $project = @(); $folder = Split-Path $engine }
 $out = Join-Path $v "world\coop_smoke.log"
 $failed = 0
 $report = @()
@@ -26,10 +29,10 @@ function Run-Pair($tag, $hostArgs, $clientArgs, $minSnapshots = 100) {
 	$hostLog = Join-Path $v "world\coop_$tag`_host.log"
 	$clientLog = Join-Path $v "world\coop_$tag`_client.log"
 	$common = @("--headless") + $project + @("--")
-	$h = Start-Process -FilePath $engine -PassThru -NoNewWindow -RedirectStandardOutput $hostLog -RedirectStandardError "$hostLog.err" `
+	$h = Start-Process -FilePath $engine -WorkingDirectory $folder -PassThru -NoNewWindow -RedirectStandardOutput $hostLog -RedirectStandardError "$hostLog.err" `
 		-ArgumentList ($common + @("--host", "--name=Host", "--bot", "--invisible", "--autostart=2", "--seed=4242", "--test-skip-night", "--test-saves") + $hostArgs)
 	Start-Sleep -Seconds 4
-	$c = Start-Process -FilePath $engine -PassThru -NoNewWindow -RedirectStandardOutput $clientLog -RedirectStandardError "$clientLog.err" `
+	$c = Start-Process -FilePath $engine -WorkingDirectory $folder -PassThru -NoNewWindow -RedirectStandardOutput $clientLog -RedirectStandardError "$clientLog.err" `
 		-ArgumentList ($common + @("--join=127.0.0.1", "--name=Bot", "--bot", "--invisible", "--test-saves") + $clientArgs)
 	Wait-Process -Id $h.Id, $c.Id -Timeout 480 -ErrorAction SilentlyContinue
 	foreach ($p in @($h, $c)) { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force } }

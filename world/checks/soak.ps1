@@ -7,7 +7,10 @@ param([int]$Seconds = 120)
 $v = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $engine = Join-Path $v "engine\Godot_console.exe"
 $project = @("--path", $v)
-if ($env:LOWLIGHT_GAME) { $engine = $env:LOWLIGHT_GAME; $project = @() }   # an exported LowlightIsland.exe: test that build instead
+$folder = $v
+# An exported LowlightIsland.exe: test that build instead, from its own folder. Started in the project's, it
+# quietly uses the files lying there, and an asset missing from the export goes unnoticed.
+if ($env:LOWLIGHT_GAME) { $engine = (Resolve-Path $env:LOWLIGHT_GAME).Path; $project = @(); $folder = Split-Path $engine }
 $out = Join-Path $v "world\soak.log"
 $runs = Join-Path $env:APPDATA "Godot\app_userdata\Lowlight Island\runs"
 $report = @()
@@ -22,13 +25,13 @@ foreach ($mode in @("expedition")) {
 	$procs = @()
 	$hostLog = Join-Path $v "world\soak_$mode`_host.log"
 	$logs += $hostLog
-	$procs += Start-Process -FilePath $engine -PassThru -NoNewWindow -RedirectStandardOutput $hostLog -RedirectStandardError "$hostLog.err" `
+	$procs += Start-Process -FilePath $engine -WorkingDirectory $folder -PassThru -NoNewWindow -RedirectStandardOutput $hostLog -RedirectStandardError "$hostLog.err" `
 		-ArgumentList ($common + @("--host", "--name=Chaos1", "--autostart=3", "--mode=$mode", "--reports", "--quit-after=$Seconds"))
 	Start-Sleep -Seconds 4
 	foreach ($n in 2..3) {
 		$log = Join-Path $v "world\soak_$mode`_client$n.log"
 		$logs += $log
-		$procs += Start-Process -FilePath $engine -PassThru -NoNewWindow -RedirectStandardOutput $log -RedirectStandardError "$log.err" `
+		$procs += Start-Process -FilePath $engine -WorkingDirectory $folder -PassThru -NoNewWindow -RedirectStandardOutput $log -RedirectStandardError "$log.err" `
 			-ArgumentList ($common + @("--join=127.0.0.1", "--name=Chaos$n", "--quit-after=$($Seconds - 6 - 10*(3-$n))"))  # 10 s apart: two players never leave in the same instant (then the engine itself sends to the second)
 		Start-Sleep -Seconds 1
 	}
