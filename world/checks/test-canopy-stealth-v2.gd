@@ -50,10 +50,15 @@ func test():
 				if g.blocked(eye,deep+Vector3.UP*1.6,5):
 					continue
 				var hidden_ok: bool = not spotted(g,deep,away)
-				# Same geometry in open grassland near the battery field, from a side with a clear view: the deep spot's
-				# side can stand the creature inside a rock or wall there (island 5619943365150870048).
-				var open_spot: Vector3 = g.field+g.side*3.0
-				open_spot.y = g.elevation(open_spot)+0.05
+				# Same geometry in open grassland near the battery field: the first spot round it with no canopy (a jungle
+				# patch can reach over the field: island 5106846295154600934), from a side with a clear view (the deep
+				# spot's side can stand the creature inside a rock or wall there: island 5619943365150870048).
+				var open_spot: Vector3
+				for i in range(25):   # that spot, then 8 round it at 8, 16 and 24 m
+					open_spot = g.field+g.side*3.0+Vector3.RIGHT.rotated(Vector3.UP,TAU*i/8.0)*8.0*ceilf(i/8.0)
+					open_spot.y = g.elevation(open_spot)+0.05
+					if g.canopy_cover(open_spot) < 0.05 and g.swamp_weight(open_spot) < 0.05:
+						break
 				var open_away := away
 				for j in range(12):
 					open_away = away.rotated(Vector3.UP,TAU*j/12.0)
