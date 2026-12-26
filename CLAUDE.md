@@ -42,6 +42,7 @@ world/run_checks.ps1
 # Co-op: two copies on this PC play scripted runs over the network (about 10 min); three chaos bots (about 5 min)
 world/checks/coop_smoke.ps1
 world/checks/soak.ps1
+# Either one tests an exported build instead when $env:LOWLIGHT_GAME is its .exe (build\windows\LowlightIsland.exe)
 
 # A Windows build friends can run without Godot (needs the 4.5.1 export templates): build/LowlightIsland-windows.zip
 powershell -ExecutionPolicy Bypass -File Build-Windows.ps1
