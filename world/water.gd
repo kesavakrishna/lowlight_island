@@ -20,6 +20,7 @@ extends Node
 enum { NONE = -1, SEA = 0, LAKE = 1, MARSH = 2, RIVER = 3, POOL = 4 }
 const Prefs := preload("res://ui/prefs.gd")  # key bindings (swim up, dive and sprint follow rebinding)
 const SEA_BASE := -1.22
+const MOUTH := 4.0         # this far from the coast a river at sea level becomes the sea
 # Must match WAVES in water_common.gdshaderinc: x, z direction, wavelength (m), amplitude (m).
 const WAVES := [Vector4(0.94, 0.34, 38.0, 0.30), Vector4(0.61, 0.79, 21.0, 0.17), Vector4(-0.28, 0.96, 13.0, 0.09),
 	Vector4(0.98, -0.19, 7.5, 0.05), Vector4(0.36, 0.93, 4.2, 0.028)]
@@ -138,6 +139,20 @@ func lake_index(p: Vector3) -> int:
 func lake_level(i: int) -> float:
 	return -0.23+(g.fall_height if i == 1 else 0.0)
 
+# The height of a river's water. A river that comes down to about sea level follows the tide in its last stretch, and a
+# high tide lifts all its low reaches. water.gdshader draws the same.
+func river_surface(level: float, coast: float) -> float:
+	var sea: float = SEA_BASE+g.sea_offset
+	return maxf(lerpf(level, sea, near_mouth(level, coast)), sea)
+
+# How much the tide moves it, 0 to 1. Rivers that drop over the beach keep their own height to the end.
+func near_mouth(level: float, coast: float) -> float:
+	return (1.0-smoothstep(MOUTH+6.0, MOUTH+36.0, coast))*(1.0-smoothstep(0.25, 0.4, level-SEA_BASE))
+
+# Where a river is the sea.
+func is_mouth(level: float, coast: float) -> bool:
+	return coast < MOUTH and level < SEA_BASE+0.4
+
 # The water at p: {"type", "surface", "flow"} (type NONE where there is none). Lakes, the pool and the
 # rivers sit above the sea, so they are checked first.
 func body_at(p: Vector3) -> Dictionary:
@@ -151,8 +166,9 @@ func body_at(p: Vector3) -> Dictionary:
 			wet_level = edge.y
 	if kind != g.gen.NONE:
 		if kind == g.gen.RIVER:
-			if wet_level > SEA_BASE+g.sea_offset+0.05:
-				return {"type": RIVER, "surface": wet_level, "flow": g.gen.flow_at(p)}
+			var coast: float = g.gen.coast_at(p)
+			if not is_mouth(wet_level, coast):
+				return {"type": RIVER, "surface": river_surface(wet_level, coast), "flow": g.gen.flow_at(p)}
 		else:
 			return {"type": LAKE if kind == g.gen.LAKE else MARSH, "surface": wet_level, "flow": Vector3.ZERO}
 	var i := lake_index(p)
@@ -411,7 +427,7 @@ func bake_map() -> void:
 			elif coast < 40.0 or g.freshwater_distance(p) < 15.0:
 				var ground: float = g.ground_surface_height(p)
 				var fresh: int = g.gen.water_kind_at(p)  # world v7: the generator's rivers, lakes and pools
-				if fresh != g.gen.NONE:
+				if fresh != g.gen.NONE and not (fresh == g.gen.RIVER and is_mouth(g.gen.water_level_at(p), coast-6.0)):  # (they overlap a little)
 					surface = g.gen.water_level_at(p)
 					exposure = 0.0  # fresh water never takes the sea's swell
 				elif g.fall_height > 0.0 and Vector2(p.x-g.plunge_pool.x, p.z-g.plunge_pool.z).length() < 12.5:
@@ -457,6 +473,9 @@ func make_material(body: int) -> ShaderMaterial:
 	mat.set_shader_parameter("clarity", clearness(body)*lerpf(1.0, 0.5, g.GLOOM))  # from above it looks deeper than it is
 	mat.set_shader_parameter("scatter_color", murk(SCATTER[body]))
 	mat.set_shader_parameter("detail_map", preload("res://weather_noise.res"))
+	if body == RIVER:
+		mat.render_priority = 1  # over the sea, where one runs into the other
+		mat.set_shader_parameter("falling", preload("res://world/ground/falling.webp"))
 	mat.set_shader_parameter("ssr_steps", ssr_steps)
 	materials.append(mat)
 	return mat

@@ -153,6 +153,13 @@ Kesav wants the island to feel like a horror game. This goes against some of the
 * **Crows, bats and crabs** (`world/wildlife.gd`). Crows sit in flocks on roofs, wrecks and open ground. Nobody creeps up on them: run at them and the whole flock goes up, and everything nearby hears it; and when a flock goes up where you aren't, something else is there. By day they wheel over the places where people died. Fruit bats hang in the mine, the cabin and the cave, and pour out past you when you wake them; at nightfall they stream out of the mine. Crabs keep out of your way along the tide line. All of it moves in shaders, so it costs almost nothing.
 * **The sea used to show inside lakes** whose bed is lower than the sea: the white foam on the lab's floor was the sea. `water.gdshader` now draws it only where the water map says sea.
 
+**Sixth pass (25 December 2026, evening): ground, plants, storms, endings.** Kesav picked all four.
+
+* **The ground** is laid from eight materials of our own painting (matted grass, dead leaves, mud, trodden earth, sand, gravel, cracked limestone, moss; no photos), in `world/ground/`. `terrain.gdshader` still decides what lies where from the terrain's vertices and the painted maps; where two materials meet, the higher one shows first, so grass stands out of mud. Mud and everything near water is dark and shines, and puddles stand in the hollows. The rocks use the same pieces (`limestone.gdshader`): cracks, lichen, dark streaks below the ledges, black slime up to the tide line, ragged moss.
+* **What lies on it** is the kit `props/ground/`, placed by `world/clutter.gd`: rotten logs, branches, curled leaves, creeping roots; and along the beach driftwood, bits of boats, shells and a dead turtle. You step over a log instead of walking through it (its own collision layer, which only the player meets).
+* **Waterfalls** (`world/falls.gd`) are still one full curtain (owner), but it falls as real water does: glassy at the lip, pulled longer and whiter as it speeds up. Real mist at the foot takes the light of the moon and your flashlight, and the rock round a fall is wet.
+* **Rivers** run all the way to the sea, and their last stretch follows the tide.
+
 ## Order (pictures and tests after each step)
 
 1. **Terrain**: smooth the faceted 4 m shapes (no pyramid peaks or tent ridges), erosion-like detail, soft normals; the waterfall and river banks.

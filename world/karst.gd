@@ -31,6 +31,9 @@ func setup(game) -> void:
 	model_material.set_shader_parameter("moss_amount", 1.6)
 	pebble_material.shader = material.shader
 	pebble_material.set_shader_parameter("moss_amount", 0.15)
+	pebble_material.set_shader_parameter("pattern", 3.0)
+	for stone in [material, model_material, pebble_material]:
+		g.paint_ground(stone)
 	for i in range(6):
 		boulder_meshes.append(RockMesh.boulder(int(g.world_seed)+i*977, i/2))
 	for i in range(3):

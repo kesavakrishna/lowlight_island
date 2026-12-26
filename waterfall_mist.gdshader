@@ -17,5 +17,6 @@ void fragment(){
 	float behind=-far.z/far.w-(-VERTEX.z);
 	float soft=smoothstep(0.,2.5,behind);
 	ALBEDO=vec3(.78,.86,.87)*mix(1.,.16,night_amount);
-	ALPHA=.2*cloud*billow*soft*smoothstep(1.,.45,length(p));
+	float away=smoothstep(42.,70.,length(VERTEX));  // nearer than that there is real mist (world/falls.gd)
+	ALPHA=.26*cloud*billow*soft*away*(1.-smoothstep(.45,1.,length(p)));
 }

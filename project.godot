@@ -63,6 +63,10 @@ intruder={
 "type": "vec3",
 "value": Vector3(0, -1000, 0)
 }
+soaked={
+"type": "float",
+"value": 0.0
+}
 night_amount={
 "type": "float",
 "value": 0.0

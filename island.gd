@@ -183,6 +183,7 @@ var terrain_body: StaticBody3D
 var terrain_material: ShaderMaterial
 var bark_material := ShaderMaterial.new()  # v8: every tree's wood, and the fallen wood (world/bark.gdshader)
 var trails := preload("res://world/trails.gd").new()  # v8: worn paths between the crash, story sites and fords
+var falls := preload("res://world/falls.gd").new()     # the waterfalls
 var clutter := preload("res://world/clutter.gd").new()  # v8: forest floor litter and marsh planting
 var night_glow := preload("res://world/night_glow.gd").new()  # v9: Pandora-level glowing plants and moss at night
 var floor_cover := preload("res://world/floor_cover.gd").new()  # v9: the forest-floor carpet that follows the camera
@@ -568,6 +569,7 @@ func _ready() -> void:
 	print("island %d built in %.1f s" % [world_seed, (Time.get_ticks_msec()-build_start)/1000.0])
 	add_child(player)
 	player.collision_layer = 2
+	player.collision_mask = 1 | clutter.STEP_OVER
 	var shape := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.33
@@ -2503,11 +2505,18 @@ func ground_grade(pos: Vector3) -> float:
 	var dz := elevation(pos+Vector3.BACK)-elevation(pos+Vector3.FORWARD)
 	return Vector2(dx,dz).length()*0.5
 
+# The painted materials the ground and the rocks are laid from (world/ground/ground.gdshaderinc).
+func paint_ground(mat: ShaderMaterial) -> void:
+	mat.set_shader_parameter("ground_colour", preload("res://world/ground/ground_colour.webp"))
+	mat.set_shader_parameter("ground_relief", preload("res://world/ground/ground_relief.webp"))
+	mat.set_shader_parameter("ground_noise", preload("res://world/ground/noise.png"))
+
 # Indexed 128 m tiles, with exactly the same diagonals in rendering, physics and rooting.
 func build_terrain() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://terrain.gdshader")
 	terrain_material = mat
+	paint_ground(mat)
 	mat.set_shader_parameter("island_axis",Vector2(axis.x,axis.z))
 	var basins := PackedVector4Array()
 	for i in 8:
@@ -2766,8 +2775,8 @@ func build_fresh_water() -> void:
 					src = j
 			if kind == 0:
 				continue
-			# A river cell over the sea, at about sea level, is the sea's to draw (two surfaces fought there).
-			if kind == gen.RIVER and gen.height[src] < gen.SEA+0.2 and levels_grid[src] < gen.SEA+0.4:
+			# Where a river meets the sea, the sea is drawn.
+			if kind == gen.RIVER and water.is_mouth(levels_grid[src], gen.coast[src]):
 				continue
 			var levels: Array[float] = []
 			var skip := false
@@ -2807,6 +2816,9 @@ func build_fresh_water() -> void:
 					# and flow change smoothly instead of in 4 m squares.
 					builder.set_color(river_node_colour(c, colour) if kind == gen.RIVER else colour)
 					builder.set_normal(Vector3.UP)
+					var coast: float = gen.coast[c.y*size+c.x]
+					var runs_out := kind == gen.RIVER and water.is_mouth(levels[k], coast-6.0)  # its last metres, over the sea
+					builder.set_uv(Vector2(water.near_mouth(levels[k], coast) if kind == gen.RIVER else 0.0, 1.0-smoothstep(water.MOUTH, water.MOUTH+6.0, coast) if runs_out else 0.0))
 					builder.add_vertex(Vector3(gen.ORIGIN+c.x*cell, levels[k], gen.ORIGIN+c.y*cell))
 	for key: Vector3i in chunks:
 		var body_kind: int = {gen.LAKE: water.LAKE, gen.MARSH: water.MARSH, gen.RIVER: water.RIVER}[key.z]
@@ -2820,51 +2832,7 @@ func build_fresh_water() -> void:
 		surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(surface)
 		waters.append(mat)
-	# Every waterfall: a curved white curtain from the lip to the pool (both faces), then mist at its foot.
-	for f in gen.falls:
-		var foot: Vector3 = f.foot
-		var top: Vector3 = f.top
-		var fdir: Vector3 = f.dir
-		var across: Vector3 = fdir.cross(Vector3.UP)
-		var half_w: float = maxf(float(f.width)*0.5+1.2, 3.0)  # speed-pass fix: a wider sheet
-		var curtain := SurfaceTool.new()
-		curtain.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var white := Color(1.0, 1.0, fdir.x*0.5+0.5, clampf(fdir.z*0.5+0.5, 0.0, 0.998))
-		var rows: Array[Vector3] = []
-		for k in range(9):
-			var t := k/8.0
-			rows.append(top+fdir*(2.0+2.6*sqrt(t))+Vector3.UP*((foot.y-0.6-top.y)*t*t+0.05*(1.0-t)))  # v9: sinks into the pool (it ended in the air above it)
-		# Speed-pass fix: one double-sided sheet with UVs (x across, y down from the lip) for its own shader
-		# (world/waterfall.gdshader: streaks, broken edges); the water shader's back face read black.
-		for k in range(8):
-			var a: Vector3 = rows[k]
-			var b: Vector3 = rows[k+1]
-			var normal: Vector3 = across.cross(b-a).normalized()
-			var corners: Array[Vector3] = [a-across*half_w, a+across*half_w, b+across*half_w, b-across*half_w]
-			var uvs: Array[Vector2] = [Vector2(0, k/8.0), Vector2(1, k/8.0), Vector2(1, (k+1)/8.0), Vector2(0, (k+1)/8.0)]
-			for c in [0, 1, 2, 0, 2, 3]:
-				curtain.set_color(white)
-				curtain.set_normal(normal)
-				curtain.set_uv(uvs[c])
-				curtain.add_vertex(corners[c])
-		var falling := MeshInstance3D.new()
-		falling.mesh = curtain.commit()
-		var fall_mat := ShaderMaterial.new()
-		fall_mat.shader = preload("res://world/waterfall.gdshader")
-		falling.material_override = fall_mat
-		falling.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(falling)
-		var mist := MeshInstance3D.new()
-		var sheet := QuadMesh.new()
-		sheet.size = Vector2(maxf(float(f.width)*1.2, 6.0), 3.0+float(f.drop)*0.4)
-		mist.mesh = sheet
-		mist.position = foot+Vector3.UP*1.3
-		var spray := ShaderMaterial.new()
-		spray.shader = preload("res://waterfall_mist.gdshader")
-		mist.material_override = spray
-		mist.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mist.visibility_range_end = 165
-		add_child(mist)
+	falls.build(self)
 
 func add_water(pos: Vector3, size: Vector2, body: int, phase := Vector3.ZERO, wander := 1.0) -> void:
 	var plane := PlaneMesh.new()

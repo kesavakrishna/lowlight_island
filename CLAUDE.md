@@ -100,6 +100,8 @@ engine/Godot_console.exe --path . --audio-driver Dummy --resolution 640x360 --sc
 
 `world/water.gd` answers every water question: `body_at`, `surface_at`, `depth_at`, `too_deep`, flow, swimming, breath and the creature refuge. The sea is its own wave grid there. Rivers, lakes and marshes are drawn by `island.build_fresh_water()` from the generator's cells.
 
+* Rivers are drawn down to 4 m from the coast (`water.MOUTH`), where the sea takes over. Their last stretch follows the tide: `water.river_surface()`, and the same in `water.gdshader` (`UV.x`).
+* Waterfalls are `world/falls.gd`.
 * Each grid node takes its own height: a wet node sits at its water level; a dry node beside water sits at min(the highest wet neighbour, ground − 0.15). So the surface dips under the banks.
 * `worldgen.edge_water()` reproduces exactly that surface (same node rule, same triangle split), so swimming matches what's drawn. Change both together.
 * The wave constants in `water.gd` (`WAVES`) must match `water_common.gdshaderinc`.
@@ -109,7 +111,7 @@ engine/Godot_console.exe --path . --audio-driver Dummy --resolution 640x360 --sc
 
 ### Look and colour conventions (owner's v8 direction)
 
-* The look is the earlier build's **matte, hand-modelled style** (commit `694412c`), polished. There are no photo textures and no grass carpet: `world/grass.gd` is not built, and `dress_flora_materials()` is not called.
+* The look is the earlier build's **matte, hand-modelled style** (commit `694412c`), polished. There are no photo textures (the ground and the rocks are laid from our own painted pieces, below) and no grass carpet: `world/grass.gd` is not built, and `dress_flora_materials()` is not called.
 * That style was authored for the Compatibility renderer. Under Forward+ its colours are converted:
   * custom shaders end with `ALBEDO = pow(max(ALBEDO, vec3(0.0)), vec3(2.2))`;
   * flora `StandardMaterial3D`s get `vertex_color_is_srgb = true` (in island.gd after the flora materials are set up).
@@ -125,7 +127,8 @@ engine/Godot_console.exe --path . --audio-driver Dummy --resolution 640x360 --sc
 * **No floating labels, and nothing on the screen that you don't need right now** (24 December 2026). `ui/hud.gd` draws it all: a dot and what you can do in the middle, what is happening to you at the bottom, what you just took or used for a few seconds, and everything else while you hold Tab. `name_place()` shows a place's name once, the first time you walk up to it. `glint()` puts a speck of light on things you can take. How much a creature has noticed you is never a number: you hear it (your heartbeat) and see it (`world/mood.gd`).
 * **Type and paper:** every menu gets its look from `ui/theme.tres`. The words are Aileron (CC0), the pages and the map are written in the keeper's hand (`ui/fonts/Keeper.ttf`, our own font). The journal's pages (`ui/journal.gd`) and the map (`ui/island_map.gd`, drawn by a shader straight from the generator's grid) lie on old paper.
 * A `Color` given to a shader reaches it as linear light, even without `source_color`. A shader that ends with `pow(…, 2.2)` must turn it back first (see `surface.gdshader`), or the colour comes out nearly black.
-* Terrain noise is gradient noise with a sine-free hash. The old value noise showed square and diamond facets; other old shaders (bark, rock) may still use it.
+* **The ground and the rocks** share `world/ground/ground.gdshaderinc`: painted materials in two texture arrays (`ground_colour.webp`; `ground_relief.webp` holds slope, roughness and height), read with `ground_at()` (from above) or `ground_on()` (from the sides too), and four soft noises in `noise.png` (`soft_noise()`), which replaced the computed ones. Give a new material that uses it `island.paint_ground(material)`. Derivatives are passed in, because they don't work inside an `if`. The global `soaked` (0 to 1) makes everything dark and shining in the rain. Both arrays are a grid of pictures, 4 by 2: the import setting `slices/` must match.
+* **What lies on the ground** is `world/clutter.gd` with the kit `props/ground/` and its own shader `world/ground/debris.gdshader`. Collision layer 16 (`clutter.STEP_OVER`) is for low things only the player meets.
 
 ### Other systems
 

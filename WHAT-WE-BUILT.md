@@ -170,5 +170,7 @@ Run everything with `world/run_checks.ps1`. `world/capture_expedition.gd` saves 
 | `story/sites.gd` | Shipwreck, sunken plane, village, watchtower, sinkhole |
 | `creatures/` | Hollow, Veilcap and Thornback models, animations and behaviour |
 | `world/` | Rocks and landmarks, plant placement, tests, screenshot tools |
+| `world/ground/`, `terrain.gdshader` | The painted ground: dead leaves, mud, trodden earth, sand, gravel, rock and moss |
+| `world/clutter.gd`, `world/falls.gd` | Logs, roots, leaves and driftwood; the waterfalls |
 | `STORY.md` | Full story design and exact rules |
 | `CLAUDE.md` | Technical notes for continuing development |

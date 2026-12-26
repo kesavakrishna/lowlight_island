@@ -23,6 +23,7 @@ uniform vec4 scatter_color : source_color = vec4(0.02, 0.13, 0.27, 1.0);
 global uniform float gloom;  // island.gd GLOOM
 uniform int ssr_steps = 12;            // 0 = sky reflection only (Low preset)
 uniform sampler2D detail_map : repeat_enable, filter_linear_mipmap;
+uniform sampler2D falling : repeat_enable, filter_linear_mipmap;  // strands of falling water (world/waterfall.gdshader), in alpha
 uniform sampler2D scene_color : hint_screen_texture, repeat_disable, filter_linear;
 uniform sampler2D scene_depth : hint_depth_texture, repeat_disable, filter_nearest;
 
@@ -55,6 +56,10 @@ void vertex() {
 		crest = h / max(scale * 0.6, 0.001);
 		world_pos.y = sea_level + h;
 		VERTEX.y = (inverse(MODEL_MATRIX) * vec4(world_pos, 1.0)).y;
+	} else if (body == 3) {
+		// A river's last stretch follows the tide (UV.x, near_mouth in world/water.gd), and a high tide lifts its low reaches.
+		world_pos.y = max(mix(world_pos.y, sea_level + 0.03, UV.x), sea_level + 0.03);
+		VERTEX.y = world_pos.y;
 	}
 }
 
@@ -85,13 +90,9 @@ void fragment() {
 	}
 	vec2 p = world_pos.xz;
 	// The sea's grid runs under the whole island. Some lake beds are lower than the sea, and there it showed through the
-	// lake, white with foam where it washed over the floor of the flooded lab. River mouths at sea level are the sea's to
-	// draw (island.gd, build_fresh_water), although the map calls them river.
-	if (body == 0) {
-		vec4 here = water_info(p);
-		if (here.g < 0.01 && here.r > SEA_BASE + 0.4) {
-			discard;
-		}
+	// lake, white with foam where it washed over the floor of the flooded lab.
+	if (body == 0 && water_info(p).g < 0.01) {
+		discard;
 	}
 	float speed = body == 3 ? (0.1 + 0.3 * COLOR.r) : 1.0;  // v9 (owner: big rivers too wild): slower again  // v8 (owner: too fast): a slow drift, 0.15-0.6 m/s (was 0.6 + 2.2 r)
 	// World v7: rivers carry their own flow direction in the vertex colour (b, a), one mesh for the whole network.
@@ -211,9 +212,10 @@ void fragment() {
 		// Sun glitter (a path of sparkles towards a low sun) and the moon's softer path.
 		float glint = pow(max(dot(bounce, sun_dir), 0.0), 900.0) * 7.0 + pow(max(dot(bounce, sun_dir), 0.0), 120.0) * 0.35;
 		glint *= smoothstep(-0.02, 0.08, sun_dir.y);
+		glint *= body == 0 ? 1.0 : mix(1.0, 0.3, gloom);
 		col += sun_light.rgb * glint * (0.35 + fresnel);
 		float moon_path = pow(max(dot(bounce, moon_dir), 0.0), 260.0) * 1.5 * night_amount * smoothstep(0.0, 0.1, moon_dir.y);
-		col += vec3(0.55, 0.7, 0.95) * moon_path;
+		col += vec3(0.55, 0.7, 0.95) * moon_path * (body == 0 ? 1.0 : mix(1.0, 0.22, gloom));  // on still black water it was one white blot
 
 		// Foam: where the water is thin over the bed (shores), on breaking crests (shallows, the reef),
 		// river white water, and where the ripples are strongest.
@@ -265,18 +267,22 @@ void fragment() {
 		float wide = dot(world_pos.xz, vec2(-level.y, level.x));
 		// v9: tumbling water: short, rounded churn sliding down (long streaks read as a glass ramp), and on a
 		// stream it starts on gentler slopes too, so a steep reach reads as rapids, not a tilted slab.
+		// On a real drop the same strands as the waterfalls, sliding down.
 		float tumble = texture(detail_map, vec2(wide * 0.33, world_pos.y * 0.31 + water_time * 0.45)).r * 0.6
 			+ texture(detail_map, vec2(wide * 0.8 + 0.31, world_pos.y * 0.55 + water_time * 0.7)).r * 0.4;  // calmer (owner, 4 Dec 2026): was 0.7 and 1.1
+		float strands = texture(falling, vec2(wide * 0.3, world_pos.y * 0.13 + water_time * 0.4)).a * 0.6
+			+ texture(falling, vec2(wide * 0.72 + 0.4, world_pos.y * 0.19 + water_time * 0.58)).a * 0.4;
 		// v8: white over green-blue, thinning to nothing where it barely covers the rock (softens the edge).
-		float white = smoothstep(0.36, 0.64, tumble);
+		float white = mix(smoothstep(0.36, 0.64, tumble), smoothstep(0.45, 0.95, strands), smoothstep(0.55, 1.0, cascade));
 		// v9: only real drops churn (COLOR.g: steep wet-to-wet water); the dip at every bank is not rapids.
 		// v9 (owner: calm streams in their bed): on rivers only real drops tumble white, from the per-vertex
 		// drop (soft edges); a sloping stretch stays clear flowing water (the per-triangle face slope gave
 		// hard-edged white slabs).
 		float rapids = body == 3 ? max(smoothstep(0.2, 0.7, COLOR.g) * 0.8, 1.0 - smoothstep(0.55, 0.82, abs(face.y))) : cascade;  // (a near-vertical face is a real drop: it pours white)
-		vec3 falling = mix(vec3(0.13, 0.27, 0.27) + sky_zenith.rgb * 0.12, vec3(0.80, 0.87, 0.88), white) * mix(1.0, 0.32, night_amount);
-		col = mix(col, mix(floor_color, falling, smoothstep(0.02, 0.45, thickness) * (0.7 + 0.3 * white)), rapids);
+		vec3 pouring = mix(mix(vec3(0.13, 0.27, 0.27), vec3(0.04, 0.06, 0.06), gloom) + sky_zenith.rgb * 0.12, mix(vec3(0.80, 0.87, 0.88), vec3(0.44, 0.46, 0.44), gloom), white);
+		pouring *= mix(1.0, 0.2, night_amount);
+		col = mix(col, mix(floor_color, pouring, smoothstep(0.02, 0.45, thickness) * (0.7 + 0.3 * white)), rapids);
 		ALBEDO = col;
-		ALPHA = 1.0;
+		ALPHA = body == 3 ? 1.0 - UV.y : 1.0;  // a river runs out into the sea without an edge
 	}
 }

@@ -142,7 +142,7 @@ The queries are `height_at`, `coast_at`, `weight`, `water_level_at`, `water_kind
 
 ### Fixes
 
-- **Delta white patches.** River cells that lie over the sea at about sea level are no longer drawn; the sea draws them. The two surfaces had fought, and the sea's foam showed through.
+- **Delta white patches.** River cells that lie over the sea at about sea level are no longer drawn; the sea draws them (since 25 December 2026 only within 4 m of the coast). The two surfaces had fought, and the sea's foam showed through.
 - **Organic region borders.** The nearest region seed is now found per 4 m cell, among the owners of the 3x3 coarse cells, with a second, finer warp.
 - **Slopes and cliffs.**
   - Grass and herbs grow up to about 47°, where the rock begins.
