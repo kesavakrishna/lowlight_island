@@ -4,9 +4,9 @@ extends RefCounted
 #     slopes), from the karst kit, reserved like the island's other rocks (karst.rock_sites), so trees
 #     keep off and ferns crowd their feet (plant_karst_jungle);
 #   * small streams: some formations are springs; a shallow stream, 0.5-1.5 m wide, follows the ground
-#     downhill to the nearest river (or ends in a puddle), drawn as a thin water ribbon over a painted wet
-#     bed (brook_map, read by terrain.gdshader and the floor carpet), edged with stones;
+#     downhill to the nearest river (or ends in a puddle), edged with stones;
 #   * puddles in forest hollows, with damp ground round them.
+# Both are painted into brook_map: terrain.gdshader draws their beds and the water in them, and the floor carpet keeps off.
 # Run before the forest grows (its sites are reserved). Own seed; the karst kit's rng is put back afterwards.
 # The water is shallow decoration: no swimming, you wade straight through.
 
@@ -53,7 +53,9 @@ func plan(game) -> void:
 			var p := Vector3((cx+rng.randf())*44.0, 0, (cz+rng.randf())*44.0)
 			if rng.randf() < 0.9 and g.gen.weight(p, g.gen.FOREST) > 0.5:
 				hollow(p)
-	build_water()
+	for pd in puddles:
+		stamp(pd[0], pd[1]+1.2)
+	counts.puddles = puddles.size()
 	print("forest features: ", counts, " boulders ", g.karst.counts.boulders-boulders_before)
 
 # ---- rock formations ----
@@ -135,7 +137,7 @@ func brook(spring: Vector3) -> void:
 	for k in range(line.size()):
 		var c: Vector3 = line[k]
 		var width := lerpf(0.5, 1.3, float(k)/line.size())
-		stamp(c, width*0.5+0.6, 1.0)
+		stamp(c, width*0.5+0.6)
 		if k%2 == 0:
 			g.tree_sites.append(Vector3(c.x, width*0.5+0.8, c.z))
 		if k%5 == 0 and rng.randf() < 0.6:  # stones along the edges
@@ -166,7 +168,7 @@ func hollow(p: Vector3) -> void:
 
 # ---- drawing ----
 
-func stamp(c: Vector3, radius: float, value: float) -> void:
+func stamp(c: Vector3, radius: float) -> void:
 	var cx := int(c.x+SIZE*0.5)
 	var cz := int(c.z+SIZE*0.5)
 	var span := ceili(radius)+1
@@ -177,65 +179,9 @@ func stamp(c: Vector3, radius: float, value: float) -> void:
 			if x < 0 or z < 0 or x >= SIZE or z >= SIZE:
 				continue
 			var d := Vector2(x+0.5-SIZE*0.5-c.x, z+0.5-SIZE*0.5-c.z).length()
-			var v := value*(1.0-smoothstep(radius*0.5, radius, d))
+			var v := 1.0-smoothstep(radius*0.5, radius, d)
 			if v > mask.get_pixel(x, z).r:
 				mask.set_pixel(x, z, Color(v, 0, 0))
-
-func build_water() -> void:
-	var stream := SurfaceTool.new()
-	stream.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for line: PackedVector3Array in brooks:
-		var rows: Array = []
-		for k in range(line.size()):
-			var c := line[k]
-			var ahead := (line[mini(k+1, line.size()-1)]-line[maxi(k-1, 0)])
-			ahead.y = 0.0
-			ahead = ahead.normalized() if ahead.length() > 0.01 else Vector3.FORWARD
-			var side := ahead.cross(Vector3.UP).normalized()
-			var half := lerpf(0.5, 1.3, float(k)/line.size())*0.5*(0.85+0.3*sin(k*0.7))
-			var left := c-side*half
-			var right := c+side*half
-			left.y = g.ground_surface_height(left)+0.04
-			right.y = g.ground_surface_height(right)+0.04
-			var mid := Vector3(c.x, maxf(c.y, (left.y+right.y)*0.5)+0.13, c.z)
-			var colour := Color(0.5, 0.0, ahead.x*0.5+0.5, clampf(ahead.z*0.5+0.5, 0.0, 0.998))
-			rows.append([left, mid, right, colour])
-		for k in range(rows.size()-1):
-			var a: Array = rows[k]
-			var b: Array = rows[k+1]
-			for tri in [[a[0], b[0], b[1]], [a[0], b[1], a[1]], [a[1], b[1], b[2]], [a[1], b[2], a[2]]]:
-				for v in tri:
-					stream.set_color(a[3])
-					stream.set_normal(Vector3.UP)
-					stream.add_vertex(v)
-	var still := SurfaceTool.new()
-	still.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for pd in puddles:
-		var c: Vector3 = pd[0]
-		var r: float = pd[1]
-		var level := c.y+0.05
-		stamp(c, r+1.2, 0.55)
-		for k in range(16):
-			var a0 := k*TAU/16.0
-			var a1 := (k+1)*TAU/16.0
-			for v in [Vector3(c.x, level, c.z), Vector3(c.x+cos(a1)*r, level, c.z+sin(a1)*r), Vector3(c.x+cos(a0)*r, level, c.z+sin(a0)*r)]:
-				still.set_color(Color(0, 0, 0.5, 0.5))
-				still.set_normal(Vector3.UP)
-				still.add_vertex(v)
-		counts.puddles += 1
-	for pair in [[stream, g.water.RIVER], [still, g.water.MARSH]]:
-		var mesh: ArrayMesh = pair[0].commit()
-		if mesh.get_surface_count() == 0:
-			continue
-		var view := MeshInstance3D.new()
-		view.mesh = mesh
-		var mat: ShaderMaterial = g.water.make_material(pair[1])
-		view.material_override = mat
-		view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		view.visibility_range_end = 160.0
-		view.set_meta("decor_water", true)  # shallow decoration over ground the generator calls dry (test-water-fit skips it)
-		g.add_child(view)
-		g.waters.append(mat)
 
 func texture() -> ImageTexture:
 	return ImageTexture.create_from_image(mask)

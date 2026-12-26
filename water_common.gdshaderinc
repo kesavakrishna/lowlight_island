@@ -42,6 +42,14 @@ vec4 water_info(vec2 p) {
 	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
+// The sky as water mirrors it, along `bounce`. Streams, lakes and pools (`still`) lie among trees, so near the horizon
+// they mirror the forest, not the pale sky (they read white at low angles).
+vec3 mirrored_sky(vec3 bounce, float still) {
+	vec3 sky = mix(sky_tint.rgb, sky_zenith.rgb, 1.0 - exp(-3.2 * max(bounce.y, 0.0)));
+	sky = mix(sky, vec3(0.1, 0.16, 0.09), still * 0.6 * (1.0 - smoothstep(0.05, 0.45, bounce.y)));
+	return sky * mix(1.0, 0.32, night_amount);
+}
+
 // Surface height of the water at p (-100 where there is none).
 float water_surface(vec2 p) {
 	vec4 w = water_info(p);

@@ -163,6 +163,17 @@ func run() -> void:
 				if eye.distance_to(b[1]) <= b[2]:
 					missing += 1
 	check(missing == 0 and off > 30*batches.size(), "nothing within reach is ever switched off: %d missing, %d of %d batches off on average" % [missing, off/60, batches.size()])
+	# The engine measures how far off a thing is from the middle of its box, so one that is wider than it is seen from is
+	# gone while you stand at its edge (the small streams, the spores and the fish were). Headless, batches have no box.
+	var gone := {}
+	for n in g.find_children("*", "GeometryInstance3D", true, false):
+		if n is MeshInstance3D and g.nature.fade_of(n).y > 0.0:
+			continue   # a big tree's near model: its far model takes over
+		var box: Vector3 = (n.global_transform*n.get_aabb()).size
+		if n.visibility_range_end > 0.0 and Vector2(box.x, box.z).length()*0.5 > n.visibility_range_end:
+			var look: String = n.material_override.shader.resource_path.get_file() if n.material_override is ShaderMaterial else ""
+			gone["%s %s, %.0f m wide, seen from %.0f m" % [n.get_class(), look, maxf(box.x, box.z), n.visibility_range_end]] = true
+	check(gone.is_empty(), "nothing is gone while you stand at its edge: %s%s" % [gone.keys().slice(0, 5), "" if windowed else " (single meshes only: headless)"])
 	# Load time: a race between the generator's threads (when each_row runs them) would make two builds of one seed differ.
 	var a = load("res://world/generator/worldgen.gd").new()
 	var b = load("res://world/generator/worldgen.gd").new()

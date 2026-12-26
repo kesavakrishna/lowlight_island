@@ -152,10 +152,23 @@ void fragment() {
 	// Puddles, where mud and earth lie flat and low.
 	float hollow = (share[MUD] + 0.7 * share[EARTH] + 0.35 * soaked * (1.0 - share[SAND])) * (1.0 - smoothstep(0.01, 0.04, slope)) * (1.0 - smoothstep(0.05, 0.3, under));
 	float filled = smoothstep(0.66 - 0.2 * soaked, 0.84 - 0.2 * soaked, broad.g * 0.6 + small.g * 0.4) * clamp(hollow * 1.6, 0.0, 1.0);
+	// And the small streams and puddles of the forest: water between the stones of their beds.
+	float brook_water = smoothstep(0.55, 0.88, brook + ragged * 0.35);
+	filled = max(filled, brook_water * 0.78);
 	float puddle = smoothstep(0.02, 0.14, filled * 1.15 - high);
 	land = mix(land, land * 0.42, puddle);
 	rough = mix(rough, 0.12, puddle);
 	tilt *= 1.0 - puddle;
+	brook_water *= puddle;
+	if (brook_water > 0.0) {
+		// Its ripples run downhill: two copies, each carried along for a moment and begun again while only the other shows.
+		vec2 along = normal.xz * 0.47;
+		float beat = fract(water_time * 0.45);
+		vec2 one = textureGrad(ground_noise, p * 0.19 - along * beat, right.xz * 0.19, down.xz * 0.19).rg;
+		vec2 two = textureGrad(ground_noise, p * 0.19 - along * fract(beat + 0.5) + 0.37, right.xz * 0.19, down.xz * 0.19).rg;
+		vec2 ripple = mix(one, two, abs(beat * 2.0 - 1.0)) - 0.5;
+		tilt += vec3(ripple.x, 0.0, ripple.y) * mix(0.12, 0.5, smoothstep(0.02, 0.09, length(normal.xz))) * brook_water;
+	}
 
 	// Shade round the foot of trees and rocks.
 	float shade = clamp(texture(shade_map, metre_map).r * (0.75 + 0.5 * small.b), 0.0, 1.0);
@@ -167,5 +180,10 @@ void fragment() {
 	ROUGHNESS = clamp(rough, 0.05, 1.0);
 	SPECULAR = mix(0.1, 0.28, max(wet, puddle)) * (1.0 - submerged);  // the water above it takes the gleam
 	EMISSION = underwater_light(ground, ALBEDO);
+	if (brook_water > 0.0) {   // the sky in it, dimmer under trees (nothing else on the ground mirrors the sky)
+		vec3 look = normalize(CAMERA_POSITION_WORLD - ground);
+		float fresnel = 0.02 + 0.98 * pow(1.0 - clamp(dot(look, normal), 0.0, 1.0), 5.0);
+		EMISSION += mirrored_sky(reflect(-look, normal), 1.0) * fresnel * brook_water * 0.65 * (1.0 - 0.7 * COLOR.r);
+	}
 	EMISSION += texture(glow_map, metre_map).rgb * night_glow * 0.9 * (1.0 - cliff);  // each glowing plant's light round its foot
 }

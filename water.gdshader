@@ -203,11 +203,7 @@ void fragment() {
 		body_color = mix(body_color, dot(body_color, vec3(0.3, 0.5, 0.2)) * vec3(0.9, 1.0, 0.9), 0.7 * gloom);
 
 		// Reflection: sky, then the scene by a short screen-space march where the preset allows.
-		vec3 reflection = mix(sky_tint.rgb, sky_zenith.rgb, 1.0 - exp(-3.2 * max(bounce.y, 0.0)));
-		// World update: streams, lakes and pools lie among trees, so near the horizon they mirror the
-		// forest, not the pale sky (they read white at low angles).
-		reflection = mix(reflection, vec3(0.1, 0.16, 0.09), still * 0.6 * (1.0 - smoothstep(0.05, 0.45, bounce.y)));
-		reflection *= mix(1.0, 0.32, night_amount);
+		vec3 reflection = mirrored_sky(bounce, still);
 		if (ssr_steps > 0 && fresnel > 0.05) {
 			vec3 ray = reflect(-VIEW, NORMAL);
 			vec3 pos = VERTEX;

@@ -78,7 +78,7 @@ engine/Godot_console.exe --path . --audio-driver Dummy --resolution 640x360 --sc
 
 * A full island build takes a minute or more (about 65 s in a release build, 85 s in the editor's, on an 8-core laptop), so each check takes minutes. Use a long timeout, and run checks one at a time.
 * Windowed capture scripts often segfault on exit after saving their pictures. That is harmless.
-* Other important checks: `test-hud.gd` (what is on the screen and when), `test-coop-avatar.gd`, `test-water-fit.gd -- <seed>` (drawn water hanging over dry ground; should stay near 1%), `test-stuck.gd`, `test-new-trees.gd`, `test-expedition-threats.gd` (full population), `creatures/test_creatures.gd`, `test-speed.gd` (the speed and loading passes' faster lookups give the old answers, the threaded generator builds the same ground twice, the merged distant plants are the same plants, and nothing within reach is ever switched off; the plants' places and tints are compared only in a window).
+* Other important checks: `test-hud.gd` (what is on the screen and when), `test-coop-avatar.gd`, `test-water-fit.gd -- <seed>` (drawn water hanging over dry ground; should stay near 1%), `test-stuck.gd`, `test-new-trees.gd`, `test-expedition-threats.gd` (full population), `creatures/test_creatures.gd`, `test-speed.gd` (the speed and loading passes' faster lookups give the old answers, the threaded generator builds the same ground twice, the merged distant plants are the same plants, nothing within reach is ever switched off, and nothing is gone while you stand at its edge; run it in a window too: headless, plant batches have no places, tints or boxes).
 * The older checks in `run_checks.ps1` stage one creature: they run with `LOWLIGHT_SOLO_CREATURE=1`.
 * Tests point `story/expedition.gd`'s static `save_path`/`lore_path` at test files so a real save in `user://` is never touched.
 * Settings (quality preset etc.) are saved in `%APPDATA%/Godot/app_userdata/Lowlight Island/settings.cfg`, and captures use them.
@@ -103,6 +103,7 @@ engine/Godot_console.exe --path . --audio-driver Dummy --resolution 640x360 --sc
 
 * Rivers are drawn down to 4 m from the coast (`water.MOUTH`), where the sea takes over. Their last stretch follows the tide: `water.river_surface()`, and the same in `water.gdshader` (`UV.x`).
 * Waterfalls are `world/falls.gd`.
+* The small forest streams and puddles (`world/forest_features.gd`) are only to look at: no swimming, no creature knows them, and there is no mesh. `terrain.gdshader` draws their beds and their water from `brook_map`. The sky in any water is `mirrored_sky()` in `water_common.gdshaderinc`; the ground mirrors nothing by itself (reflections are off in the environment).
 * Each grid node takes its own height: a wet node sits at its water level; a dry node beside water sits at min(the highest wet neighbour, ground − 0.15). So the surface dips under the banks.
 * `worldgen.edge_water()` reproduces exactly that surface (same node rule, same triangle split), so swimming matches what's drawn. Change both together.
 * The wave constants in `water.gd` (`WAVES`) must match `water_common.gdshaderinc`.
