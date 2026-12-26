@@ -1222,7 +1222,7 @@ func build_world() -> void:
 	paint_fresh_levels()
 	terrain_material.set_shader_parameter("glow_map", night_glow.paint_ground())  # v9: glow pools under the glowing plants
 	terrain_material.set_shader_parameter("brook_map", forest_features.texture())  # v9: wet beds of the small streams and puddles
-	add_child(night_glow.build_spores())
+	night_glow.build_spores()
 	floor_cover.build(self)
 	add_child(floor_cover)
 	await stage("floor_cover")
