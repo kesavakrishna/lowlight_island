@@ -514,6 +514,7 @@ func _ready() -> void:
 		menu_shown = true
 		read_dev_args()
 		return
+	water.setup(self)   # before settings.setup() below: its apply() reaches water.apply_quality(), which reads g
 	if playing:
 		set_process(false)  # nothing per frame until the island exists
 		set_physics_process(false)
@@ -530,7 +531,6 @@ func _ready() -> void:
 				resume = true
 		for i in range(3):
 			await get_tree().process_frame
-	water.setup(self)
 	add_child(water)
 	mood.g = self
 	add_child(mood)
