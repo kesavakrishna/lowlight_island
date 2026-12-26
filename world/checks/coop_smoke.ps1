@@ -11,6 +11,8 @@
 # Results in world\coop_smoke.log.
 $v = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $engine = Join-Path $v "engine\Godot_console.exe"
+$project = @("--path", $v)
+if ($env:LOWLIGHT_GAME) { $engine = $env:LOWLIGHT_GAME; $project = @() }   # an exported LowlightIsland.exe: test that build instead
 $out = Join-Path $v "world\coop_smoke.log"
 $failed = 0
 $report = @()
@@ -23,7 +25,7 @@ function Value($text, $key) {
 function Run-Pair($tag, $hostArgs, $clientArgs, $minSnapshots = 100) {
 	$hostLog = Join-Path $v "world\coop_$tag`_host.log"
 	$clientLog = Join-Path $v "world\coop_$tag`_client.log"
-	$common = @("--headless", "--path", $v, "--")
+	$common = @("--headless") + $project + @("--")
 	$h = Start-Process -FilePath $engine -PassThru -NoNewWindow -RedirectStandardOutput $hostLog -RedirectStandardError "$hostLog.err" `
 		-ArgumentList ($common + @("--host", "--name=Host", "--bot", "--invisible", "--autostart=2", "--seed=4242", "--test-skip-night", "--test-saves") + $hostArgs)
 	Start-Sleep -Seconds 4

@@ -6,6 +6,8 @@
 param([int]$Seconds = 120)
 $v = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $engine = Join-Path $v "engine\Godot_console.exe"
+$project = @("--path", $v)
+if ($env:LOWLIGHT_GAME) { $engine = $env:LOWLIGHT_GAME; $project = @() }   # an exported LowlightIsland.exe: test that build instead
 $out = Join-Path $v "world\soak.log"
 $runs = Join-Path $env:APPDATA "Godot\app_userdata\Lowlight Island\runs"
 $report = @()
@@ -15,7 +17,7 @@ function Check($ok, $name) {
 }
 foreach ($mode in @("expedition")) {
 	$before = @(Get-ChildItem $runs -Filter *.json -ErrorAction SilentlyContinue).Count
-	$common = @("--headless", "--path", $v, "--", "--bot=chaos", "--test-saves")
+	$common = @("--headless") + $project + @("--", "--bot=chaos", "--test-saves")
 	$logs = @()
 	$procs = @()
 	$hostLog = Join-Path $v "world\soak_$mode`_host.log"

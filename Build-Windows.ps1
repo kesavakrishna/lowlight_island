@@ -36,6 +36,11 @@ With friends (2-4 players, everyone on this same version):
    - Different homes: install Tailscale (free) on every PC and use the host's Tailscale address.
 4. The host clicks Start Expedition.
 A caught player goes down; hold E beside them to help them up. More in CO-OP.md.
+H shows How to play, with every key.
+
+After each run the game asks what you'd do differently and writes a report to
+%APPDATA%\Godot\app_userdata\Lowlight Island\runs\. Please send those, and anything that felt
+wrong, to whoever gave you the game.
 
 Saves are in %APPDATA%\Godot\app_userdata\Lowlight Island\.
 "@ | Set-Content -Encoding utf8 (Join-Path $out "PLAYING.txt")
