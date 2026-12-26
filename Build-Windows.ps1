@@ -15,7 +15,11 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $exe = Join-Path $out "LowlightIsland.exe"
 if (Test-Path $exe) { Remove-Item $exe }
 
-& $engine --headless --path "$project" --import | Out-Null
+foreach ($try in 1..3) {   # the first import after new assets can crash: it goes on where it stopped
+    & $engine --headless --path "$project" --import | Out-Null
+    if ($LASTEXITCODE -eq 0) { break }
+}
+if ($LASTEXITCODE -ne 0) { throw "Import failed three times: run the engine with --import and read its last lines." }
 & $engine --headless --path "$project" --export-release "Windows Desktop" $exe
 if (-not (Test-Path $exe)) { throw "Export failed: no LowlightIsland.exe. Are the 4.5.1 export templates installed?" }
 
