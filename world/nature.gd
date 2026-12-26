@@ -46,6 +46,7 @@ func unify_flora(trees: Array) -> void:
 	for mat in g.glow_materials:
 		glow.append(converted_of(mat))
 	g.glow_materials = glow
+	g.shown_glow = -1.0  # they have not been given it yet
 	print("nature: %d surfaces on the shared materials" % count)
 
 func unify_mesh(model: ArrayMesh, tree := false) -> int:

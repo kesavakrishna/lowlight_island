@@ -45,7 +45,7 @@ var time := 0.0
 var sea_state := 0.65  # cohesion pass: a calm sea on a fair day (see _process)
 var map_origin := Vector2(-MAP_SIZE*0.5, -MAP_SIZE*0.5)
 var map_image: Image
-var materials: Array[ShaderMaterial] = []
+var shared := {}  # kind of body -> its material (make_material)
 var ssr_steps := 10
 # Lagoon frame
 var lagoon_on := false
@@ -466,8 +466,11 @@ func body_at_static_river(p: Vector3) -> float:
 		return lerpf(-0.23, SEA_BASE, down/g.outlet_length)
 	return -100.0
 
-# A water material for any body.
+# The water material for a kind of body. Every stretch of that kind shares it: the ripple picture is another one each
+# frame, and the engine then rebuilds every material that reads it (one for each of 84 stretches took 2 ms a frame).
 func make_material(body: int) -> ShaderMaterial:
+	if shared.has(body):
+		return shared[body]
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://water.gdshader")
 	mat.set_shader_parameter("body", body)
@@ -478,7 +481,7 @@ func make_material(body: int) -> ShaderMaterial:
 		mat.render_priority = 1  # over the sea, where one runs into the other
 		mat.set_shader_parameter("falling", preload("res://world/ground/falling.webp"))
 	mat.set_shader_parameter("ssr_steps", ssr_steps)
-	materials.append(mat)
+	shared[body] = mat
 	return mat
 
 func build_sea() -> void:
@@ -780,7 +783,7 @@ func wade_effects(delta: float, horizontal: Vector3) -> Vector3:
 
 func apply_quality(p: Dictionary) -> void:
 	ssr_steps = p.get("ssr", 10)
-	for mat in materials:
+	for mat: ShaderMaterial in shared.values():
 		mat.set_shader_parameter("ssr_steps", ssr_steps)
 	set_grid(p.get("sea_grid", 170))
 	if not ripple_viewports.is_empty():

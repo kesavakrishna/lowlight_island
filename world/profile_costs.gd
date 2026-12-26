@@ -12,6 +12,7 @@ const FRAMES := 120
 
 var g
 var vp: RID
+var hold := []  # [time, player position] while "play" runs the game step (a member: a lambda keeps a local's old value)
 
 func _initialize() -> void:
 	call_deferred("run")
@@ -121,7 +122,6 @@ func run() -> void:
 		parts.append(["%s x%d" % [key, buckets[key][0].size()], buckets[key][0]])
 	var lines: Array[String] = ["GPU %s, preset %s" % [RenderingServer.get_video_adapter_name(), g.settings.preset]]
 	var play: bool = args.has("play")
-	var hold := []  # [time, player position] while "play" runs the game step
 	if play:
 		physics_frame.connect(func() -> void:
 			if hold.is_empty():

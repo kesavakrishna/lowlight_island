@@ -217,6 +217,7 @@ var door_built := false
 var door_broken := false
 var time := 0.0
 var last_light_time := -1.0
+var shown_glow := -1.0     # what the glowing plants were last given (update_light)
 var started := false
 var ended := false
 var carrying := false
@@ -2824,19 +2825,6 @@ func build_fresh_water() -> void:
 		add_child(surface)
 		waters.append(mat)
 	falls.build(self)
-
-func add_water(pos: Vector3, size: Vector2, body: int, phase := Vector3.ZERO, wander := 1.0) -> void:
-	var plane := PlaneMesh.new()
-	plane.size = size*1.25  # room for the shore to wander outward
-	var surface_view := mesh(self,plane,pos,Color.WHITE)
-	var mat: ShaderMaterial = water.make_material(body)
-	mat.set_shader_parameter("shaped",true)
-	mat.set_shader_parameter("basin_radius",size*.5)
-	mat.set_shader_parameter("shore_phase",phase)
-	mat.set_shader_parameter("shore_wander",wander)
-	surface_view.material_override = mat
-	surface_view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	waters.append(mat)
 
 # A single chipped lump about 1 m across (cave walls, the mine, boulder rims), scaled by solid_rock.
 func rock_mesh() -> ArrayMesh:
@@ -5548,7 +5536,11 @@ func update_light(clock := -1.0) -> void:
 	glow *= pow(1.0-GLOOM,1.6)*(1.0-0.8*fury)
 	# Night-glowing plants: bright enough at full dark to bloom (the glow threshold is 1.0, so ordinary
 	# leaves never bloom; that was the old flicker).
-	for material in glow_materials: nature.set_glow(material,glow*float(material.get_meta("night_energy",2.2)))
+	# Only when it changes: the engine rebuilds every material written to (all 242, each frame, took 1.5 ms).
+	var shown := snappedf(glow,0.0001)
+	if shown != shown_glow:
+		shown_glow = shown
+		for material in glow_materials: nature.set_glow(material,shown*float(material.get_meta("night_energy",2.2)))
 	ecology.light_nearby(player.position,glow)
 	RenderingServer.global_shader_parameter_set("night_glow",glow)
 	motes.visible = glow > 0.0
