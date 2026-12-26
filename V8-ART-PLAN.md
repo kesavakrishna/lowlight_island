@@ -4,6 +4,42 @@ The owner's decisions after the island tour (1 December 2026). Tour pictures: `w
 
 ## Next session: start here
 
+**Speed pass, second part (26 December 2026; RTX 4060 laptop with nothing else running, release build, 1080p Medium, seed 1057).**
+
+* **The frame rates of 24 December below are too good; don't compare with them.** `profile_costs.gd play` never ran the game step or the light update: its lambda kept the empty list it was made with. It does now.
+* Before → after, as in play (averages of two runs before and four after; one run differs from the next by up to 0.5 ms):
+
+  | View | Before | After | The card alone needs |
+  |---|---|---|---|
+  | Crash site | 16.7 ms (60 fps) | 12.5 ms (80 fps) | 10.5 ms |
+  | Crash site, dusk | 19.2 (52) | 15.0 (67) | 10.1 |
+  | Crash site, night | 17.9 (56) | 12.6 (80) | 10.1 |
+  | Jungle | 14.1 (71) | 10.5 (95) | 8.9 |
+  | Summit | 19.3 (52) | 15.9 (63) | 10.2 |
+  | Beach | 8.9 (113) | 5.3 (188) | 3.7 |
+  | Running 160 m, jungle to summit | 16.4 (61) | 12.1 (83) | not measured |
+
+* The speed changes leave the look as it was: of 17 views at a fixed frame (day, dusk, night, on and under water, running) 13 are the same picture, and the other four differ in at most 148 of 1.4 million pixels, nearly all by 1 step of 255.
+* What was slow:
+  * **Rebuilding materials (about 3 ms).** The engine rebuilds a material when anything is written to it, even the value it had, and every material that reads a global picture when that picture is swapped. The night glow was written to 242 materials every frame, at noon too; now only when it changes (`update_light`). Each of the 84 stretches of water had its own copy of one material, and the ripple picture is swapped every frame; now there is one per kind of water (`water.make_material`), so don't set anything on it for one stretch.
+  * **Asking what is in reach (0.3 to 1.2 ms).** Of the 44,000 batches of plants and stones, some 42,000 are always further off than they are drawn, but the engine asked each one for every picture. `world/out_of_reach.gd` switches whole 64 m squares of them off. It draws exactly as many things as before.
+  * **Far bodies, lamps, stalkers (0.3 to 0.5 ms).** A creature more than 120 m away moves every fourth frame (`voices.gd`; the Lowlight always in full), the lamps look up what hunts once a frame, and the stalkers remember where the fords are.
+* What limits the frame now: the processor hands over the draws, and the card is close behind. ~110 fps here (60 on a GTX 1650) is out of reach at the crash site and the summit with this look: the card alone allows 95 and 98.
+* What a draw costs: about 4.4 µs for something you see (it is drawn twice: depth first, for SSAO, then colour), 1 to 1.8 µs in a shadow.
+* Tried and dropped, all at the summit or the crash site:
+  * boulders in 128 m cells and light plants over 2×2 cells: 2,494 → 2,376 draws, no clear gain;
+  * each plant's shadow as one piece: 340 fewer shadow draws, but 1,300 more pieces to look through cost as much;
+  * a simple stand-in for boulders beyond 110 m: at best 0.35 ms;
+  * stones baked into one mesh per patch: over 500 MB of the card's memory;
+  * one material for materials that are the same: under 0.1 ms.
+* Left: bark, moss and leaves in one material could save 1 to 2 ms of processor time at the summit, but costs the card, which is the limit on a GTX 1650. Drawing on its own thread would help most, but Godot calls that experimental and it has known crashes: ask the owner first.
+
+**Things that were gone while you stood beside them (26 December 2026).** The engine measures how far off a thing is from the middle of its box, so a mesh or batch that is bigger than its draw distance is gone at its own edges.
+
+* **Fish, frogs, moths and crabs** are grouped in squares: 441 of 2,201 fish and 90 of 256 frogs could never be seen from 5 m away. Now a group's spread is added to its reach (`critters.see_from`), in squares of 64 m instead of 128. It costs less than 0.1 ms.
+* **Still open: small forest streams and puddles** (`forest_features.build_water`) are one mesh each for the whole island, drawn within 160 m of its middle. On seed 1057 not one of the 764 places along them shows its water to somebody there: you see only the wet bed. Shown as they are, they look like plastic sheets. A fix with clear water and soft edges is ready (local branch `streams-and-puddles`) and waits for Kesav's OK on the pictures.
+* **Still open: the drifting spores** round the glowing plants at night (`night_glow.build_spores`) are 13,500 in one batch, drawn within 70 m of its middle, so since v9 they show near one spot of the island only. Showing them everywhere puts faint specks in the dark, so that waits for Kesav's word too.
+
 **Speed pass (24 December 2026; RTX 4060 laptop, 1080p Medium, seed 1057).** Tools: `world/profile_costs.gd` (what each part costs at a view, by switching it off; `play` keeps the game step and the light update running as in play; `split` splits the frame into drawing and everything else) and `world/profile_scripts.gd` (every per-frame script and the game step, timed call by call).
 
 * Fixed, with the look unchanged (`world/checks/test-speed.gd` compares the new lookups with the old full scans):
@@ -14,10 +50,10 @@ The owner's decisions after the island tour (1 December 2026). Tour pictures: `w
   * The shadow-only trees reach 60 m past the preset's shadows (`set_shadow_reach`: Low 130 m, Medium 160 m; High and Ultra keep 230 m). That is 54–111 fewer shadow draws and about 0.5 ms on Medium. Pictures at a low sun (game time 40 and 135, five views) are identical.
 * Tried and dropped: batching sparse plants over 2×2 or 3×3 cells. It looked identical and cut 60% of the batches, but a bigger batch is drawn from further away with all its plants. That put 60% more triangles through the shadow pass, and the card went from 9.7 to 12.9 ms at the summit.
 * What limits the frame here:
-  * Drawing takes 9–15 ms: handing over 800–2,800 draw calls, then waiting for the card. Everything else (scripts, game step, physics) takes about 2.5 ms.
+  * Drawing takes 9–15 ms: handing over 800–2,800 draw calls, then waiting for the card. (That everything else takes only about 2.5 ms was wrong: see the second part above.)
   * Half resolution, MSAA off or SSAO off make the card faster but not the frame. Sun shadows off saves 2.2 ms at the summit (1,263 shadow draws).
   * Direct3D 12 is five times slower than Vulkan here, and fullscreen is no faster than a window.
-* Frame rate, before → after (old and new code run in alternation, twice, with the game step running): no measurable change on this laptop. Crash is about 13 ms (77 fps), Jungle 12.5 ms (80), Summit 16 ms (62) and Crash at night 13.5 ms (74). Here the frame is set by drawing and the card, so the processor time saved shows only where the processor is the limit. The next real gains are in drawing: plants are 3–6 ms and sun shadows 2 ms of the frame.
+* Frame rate, before → after (old and new code run in alternation, twice, with the game step running, we thought: see the second part above): no measurable change on this laptop. Crash is about 13 ms (77 fps), Jungle 12.5 ms (80), Summit 16 ms (62) and Crash at night 13.5 ms (74). Here the frame is set by drawing and the card, so the processor time saved shows only where the processor is the limit. The next real gains are in drawing: plants are 3–6 ms and sun shadows 2 ms of the frame.
 
 **Loading time (24 December 2026; same laptop, seed 1057, with another game running).** The island is exactly the same as before. `world/build_digest.gd` hashes everything a build makes (the generator, the island's data, every node, mesh, plant batch and collision shape). Seeds 1057 and 4242 give the same digests before and after, in the editor and in a release build.
 
@@ -37,7 +73,7 @@ The owner's decisions after the island tour (1 December 2026). Tour pictures: `w
 * The distant plant models (they cast no shadow) are batched over 3×3 cells: 2,593 batches instead of 6,327. Each plant still fades in and out at its own distance, so the pictures are the same: 7 views taken at a fixed frame differ in at most 0.04% of their pixels, by rounding. The main pass has 46–69 fewer draw calls (Crash 780 → 734, Summit 1,500 → 1,431), and the card's time is unchanged. `test-speed.gd` checks that they are the same plants. (Merging the batches that cast shadows was dropped in the speed pass: see above.)
 * The weather station's mast light redrew its shadow every frame, because the station's ajar doors moved every frame. In Godot, anything a light shines on that moves redraws that light's shadow, even when the light's caster mask leaves it out. Doors now move in half-degree steps (8 mm at the edge), so the mast light redraws on 1 frame in 5: 1.0 → 0.3 ms at the summit.
 * Not done: small plants (under 2 m) without sun shadows would save 0.4–1.4 ms per view, but the ground in the open looks flatter. The owner kept the shadows (24 December, from before/after pictures). Keeping small plants out of the torch's shadow saves nothing measurable: the torch's 3 ms at the crash site at night comes from the big plants and trees.
-* Still the dearest views: Summit about 14.5 ms, Crash 11.6, Jungle 11.1, Crash at night 11.7 (with the torch, 12.9).
+* Still the dearest views: Summit about 14.5 ms, Crash 11.6, Jungle 11.1, Crash at night 11.7 (with the torch, 12.9). (Without the game step: see the second part above.)
 * Nights (late on 24 December 2026, made without a graphics card, so only the drawing was counted, not timed): the moon's shadows reach 55% of the preset's distance instead of 90%, and the shadow-only trees follow (`update_light`). A prop is drawn up to 80 times its own size away (`FAR` in `world/props.gd`), so a chair to about 100 m. At eight places at night, with the torch, that is 15,874 → 14,373 draw calls together (the marsh 1,293 → 936, the cabin 3,148 → 2,887). Side by side, the pictures look the same. **To do: run `Measure-Speed.cmd` on a real card.** It takes about five minutes and writes `world/speed.txt`: the frame rates, and what each part of the picture costs at the crash site at night and at the summit.
 * Tried and left out: letting the hills hide what is behind them (occluders made from the ground). It drew 4–30% fewer things, but it costs processor time every frame, and whether that pays can only be seen on a real PC.
 
