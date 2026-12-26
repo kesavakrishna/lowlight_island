@@ -169,7 +169,7 @@ file for file.
 
 - dev's generated sound effects. The game now has world-v7's recorded sound pass (footsteps, ambience, water, weather, menu music) and the Lowlight's own sounds instead; howl captions still help.
 - dev's four creature types. This game has its own six.
-- dev's keeper's notes and skiff. The Expedition tells that story here.
+- dev's keeper's notes. The Expedition tells that story here. (Its skiff was rebuilt for this game: `story/skiff.gd`.)
 - Git LFS. This repository stores models directly; switching would change everyone's setup.
 
 ## Other open work in this project
@@ -177,11 +177,9 @@ file for file.
 From README, STORY.md, WHAT-WE-BUILT.md, CLAUDE.md and MODEL-LIST.md:
 
 - **Flaky checks:** the cave check is fixed. On some islands the waterfall's upland shelf lifted the cave floor; it no longer lifts landmark pads. The jungle crossing check passed on 30 fixed islands and wasn't reproduced. `world/checks/scan-flaky.gd` re-checks both.
-- **Expedition item not built:** the machete.
 - **World:**
   - a second waterfall or gorge set piece
   - model-based rocks
-  - fauna
   - the 74 entries in MODEL-LIST.md, which are made by the model maker and drop in by name
-- **Performance:** not measured on a GTX 1650 yet. On an RTX 4060 laptop at 1080p (24 December 2026, seed 1057, Medium) the summit, the crash site and the jungle run at 69, 91 and 94 fps, under the ~110 that matches 60 on a GTX 1650; the other views 120 to 167. Since then nights draw about a tenth less (moon shadows to 55% of the sun's reach, and no prop is drawn once it is too small to see); measure again with `Measure-Speed.cmd`.
+- **Performance:** not measured on a GTX 1650 yet. On an RTX 4060 laptop at 1080p (24 December 2026, seed 1057, Medium) the summit, the crash site and the jungle run at 69, 91 and 94 fps, under the ~110 that matches 60 on a GTX 1650; the other views 120 to 167. Since then nights draw about a tenth less (moon shadows to 55% of the sun's reach, and no prop is drawn once it is too small to see); the new ground, leaves and storms (26 December 2026) draw about a tenth less again, but cost the card 4 to 11% more (old and new measured in turn while the card was also busy with something else). Measure again with `Measure-Speed.cmd` on a free card.
 - **Co-op visuals:** teammates are people now (`player/teammate.gd` and `player/survivor_body.gd`, checked by `world/checks/test-coop-avatar.gd`): a worn survivor in their own jacket colour and their own outfit (hood and pack, bush hat and cape, caver's helmet, or goggles and scarf) who stands, walks, sprints, crouches, crawls, swims, climbs, rides the raft, carries the battery and reaches for you when caught. Their hands make the same moves as yours (shoving, throwing, bandaging, helping someone up: `doing` in the player state).

@@ -29,7 +29,8 @@ engine/Godot_console.exe --headless --path . --check-only --script world/water.g
 
 # After pulling new assets (fonts, models, sounds), import them once before Play.cmd or any check: running a script
 # never imports, and a missing import breaks every script that loads the asset. The first run can crash: run it again.
-# It rewrites .import files with other line endings: if git lists them as changed with no diff, `git checkout --` them.
+# It rewrites .import files with other line endings: if git lists them as changed with no diff, `git add -u -- '*.import'`
+# clears them and stages nothing. Don't `git checkout --` them: Godot would then import everything again.
 engine/Godot_console.exe --headless --path . --import
 
 # Run one check (each prints PASS/FAIL lines; exit code 1 on failure)
