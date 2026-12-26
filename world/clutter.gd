@@ -146,7 +146,7 @@ func forest_floor() -> void:
 				var q := p+Vector3(rng.randf_range(-2.2, 2.2), 0, rng.randf_range(-2.2, 2.2))
 				add(pick(sticks), lying(q, rng.randf()*TAU, rng.randf_range(0.6, 1.3)))
 				counts.sticks += 1
-			if rng.randf() < 0.045 and g.tree_clearance(p, 1.4):
+			if rng.randf() < 0.045 and g.tree_clearance(p, 1.4) and not g.on_forest_walk(p):
 				add(pick(logs), lying(p, rng.randf()*TAU, rng.randf_range(0.75, 1.3)))
 				counts.logs += 1
 		x += step
@@ -224,7 +224,7 @@ func shore() -> void:
 			add(pick(finds), lying(p, rng.randf()*TAU, rng.randf_range(0.8, 1.25)))
 			counts.beach += 1
 
-# Low, with sides that slope: you walk up one side of a log and down the other.
+# Low, with gently sloping sides: you walk up one side of a log and down the other (on a steep hillside thanks to walk()).
 func step_over(mesh: Mesh, poses: Array) -> void:
 	var long: float = low[mesh].x
 	var high: float = low[mesh].y
@@ -236,7 +236,7 @@ func step_over(mesh: Mesh, poses: Array) -> void:
 		var size := pose.basis.get_scale().x
 		for end in [-1.0, 1.0]:
 			for side in [-1.0, 1.0]:
-				points.append(Vector3(end*(long+high*0.7), -0.1, side*high*1.5)*size)
+				points.append(Vector3(end*(long+high*1.6), -0.1, side*high*2.3)*size)
 				points.append(Vector3(end*(long-high*0.3), high, side*high*0.3)*size)
 		var shape := ConvexPolygonShape3D.new()
 		shape.points = points

@@ -14,7 +14,7 @@ Before changing anything, read in this order:
 2. **WATER-PLAN.md**: the water update's phases and decisions (still binding).
 3. **STORY.md** for game rules; **CLAUDE-HISTORY.md** only for the reasoning behind older systems (much of it is out of date).
 
-`D:\Lowlight\START-HERE.md` (outside the repo, on tanoojyt's PC) lists the sibling folders and owner preferences. **Everything is on `main`**, the only branch: `world-v7`, `world-update`, `lowlight-boss-model` and `dev` were merged or retired on 23 December 2026, and `horror-look` and `dev-work` (an earlier take on the keeper's tools, replaced by horror-look's) on 25 December; all are kept as tags `archive/<name>`. `LOWLIGHT_ISLAND.md` is the original design brief.
+`D:\Lowlight\START-HERE.md` (outside the repo, on tanoojyt's PC) lists the sibling folders and owner preferences. **Everything is on `main`**; start new work from it. `horror-look` was merged on 26 December 2026. `world-v7`, `world-update`, `lowlight-boss-model`, `dev` and `dev-work` (an earlier take on the keeper's tools, replaced by horror-look's) are kept only as tags `archive/<name>`. `LOWLIGHT_ISLAND.md` is the original design brief.
 
 ## Commands
 

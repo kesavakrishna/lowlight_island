@@ -43,7 +43,7 @@ The owner's decisions after the island tour (1 December 2026). Tour pictures: `w
 
 **Current state (4 December 2026, late).** Read this block first; the older notes below it describe how the work has been done.
 
-* **Since 23 December 2026 everything is committed on `main`, the only branch** (CLAUDE.md). On 4 December nothing since `bd6b185` had been committed, and the work was meant for branch `world-v7`, now the tag `archive/world-v7`.
+* **Since 23 December 2026 everything goes to `main`** (CLAUDE.md). On 4 December nothing since `bd6b185` had been committed, and the work was meant for branch `world-v7`, now the tag `archive/world-v7`.
 * **The latest work is the Verdant pass** (section below): 31 code-built models in the owner's favourite broad-leaf style, rocks and pebbles, grass instead of ferns, fewer trails, greener terrain and calm water below waterfalls. Play it with `Play.cmd`.
 * **Checks after the Verdant pass, all passing:**
   * expedition 57/57

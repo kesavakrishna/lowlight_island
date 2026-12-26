@@ -148,7 +148,8 @@ func aboard(boat: String) -> void:
 	var out: Vector3 = s.sea_dir if ship else s.skiff.sea
 	var across := out.cross(Vector3.UP)
 	var start: Vector3 = (s.jetty_end+out*16.0) if ship else s.skiff.afloat_at+out*3.0
-	start.y = g.gen.SEA+g.sea_offset+(0.2 if ship else 0.32)
+	var calm: float = g.gen.SEA+g.sea_offset
+	start.y = maxf(calm, g.water.surface_at(start))+(0.2 if ship else 0.42)
 	clear_stage()
 	# Those who came to the shore. They stop where the water begins, and watch.
 	var landing: Vector3 = s.lighthouse if ship else s.skiff.at
@@ -175,13 +176,18 @@ func aboard(boat: String) -> void:
 	if not ship:
 		for k in 5:
 			heads.append(hollow(start-out*(3.6+1.2*k)+across*(k*1.7-3.2)+Vector3.DOWN*3.0, start, "drowned"))
-	var eye := Vector3(0.3, 3.5, 3.2) if ship else Vector3(0.25, 0.95, 1.15)   # on the hull: standing at the stern, or sitting in the bow
+	var eye := Vector3(1.35, 3.5, 3.2) if ship else Vector3(0.25, 0.95, 1.15)   # on the hull: standing at the stern, or sitting in the bow
 	var speed := 2.6 if ship else 1.7
+	var ride := [start.y]       # how high she rides: over the highest wave along the hull, or the sea would stand in her
 	dark.color.a = 1.0
 	fade(0.0, 1.6)
 	await shot(13.0, func(t: float) -> void:
 		var gone := t*speed*minf(1.0, 0.4+t*0.1)
-		hull.global_position = start+out*gone+Vector3.UP*0.07*sin(t*1.1)
+		var swell := calm
+		for k in 3:
+			swell = maxf(swell, g.water.surface_at(start+out*(gone+(k-1)*(6.5 if ship else 2.1))))
+		ride[0] = lerpf(ride[0], swell+(0.2 if ship else 0.42), 0.15)
+		hull.global_position = Vector3(start.x, ride[0], start.z)+out*gone
 		hull.global_basis = (Basis.looking_at(out, Vector3.UP) if ship else Basis.looking_at(-out, Vector3.UP))*Basis(Vector3.FORWARD, 0.03*sin(t*0.9))*Basis(Vector3.RIGHT, 0.02*sin(t*1.3))
 		var from := hull.global_transform*eye
 		look(from, landing+Vector3.UP*(5.0 if ship else 1.4)+across*1.2*sin(t*0.21))
@@ -213,13 +219,19 @@ func taken() -> void:
 			look(Vector3(here.x, top-0.7-0.2*t, here.z)-way*0.5, torch.global_position)
 			beam.light_energy = g.TORCH_LIGHT*(1.0-smoothstep(3.6, 4.6, t))*(0.4 if fmod(t*7.3, 1.0) > 0.8 and t > 2.0 else 1.0))
 	else:
-		# Feet come out of the dark, along the beam, and stop beside it.
+		# Feet come out of the dark, along the beam, and stop beside it. In a room too small for that, everything goes black
+		# for a moment, and there they are.
 		var run := clampf(reach(here, way), 1.5, 5.4)
+		var blink := run < 3.0
+		if blink:
+			run = 0.75
 		var legs := hollow(footing(here+way*run+side*0.35), here, "walk")
 		var moves: AnimationPlayer = legs.get_node("Moves")
 		await shot(6.4, func(t: float) -> void:
 			var left := maxf(run-t*CREEP, 0.75)
 			legs.global_position = footing(here+way*left+side*0.35)
+			legs.visible = not blink or t > 2.7
+			dark.color.a = 1.0 if blink and t > 2.6 and t < 2.95 else 0.0
 			if left <= 0.75 and moves.current_animation == "walk":
 				moves.play("idle", 0.4)
 			look(level(here-way*1.5-side*0.65)+Vector3.UP*0.3, level(here)+way*3.0+Vector3.UP*(0.45+0.02*sin(t)))
