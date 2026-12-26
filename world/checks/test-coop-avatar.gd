@@ -137,6 +137,20 @@ func run() -> void:
 	game.floaters.raft = null
 	game.floaters.rafting = false
 	game.water.swimming = false
+	# What a creature has noticed reaches the player it has noticed, and nobody else: their heart warns them (world/mood.gd).
+	var c = game.population.list[0]
+	c.body.show()
+	mate.slot = 1
+	c.focus = mate
+	c.detection = 0.6
+	var sent: Array = coop.snapshot()
+	game.started = true
+	game.me.slot = 1
+	coop._rpc_snap(sent)
+	check(c.focus == game.me and game.mood.scare() > 0.55, "a joining player's heart hears what a creature has noticed (%.2f)" % game.mood.scare())
+	game.me.slot = 2
+	coop._rpc_snap(sent)
+	check(c.focus == null and game.mood.scare() < 0.1, "and a third player's heart stays calm (%.2f)" % game.mood.scare())
 	coop.free()
 	print("RESULT ", "PASS" if failures == 0 else "FAIL", " (", failures, " failures)")
 	quit(1 if failures > 0 else 0)

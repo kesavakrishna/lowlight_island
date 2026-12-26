@@ -5,6 +5,8 @@ this list records where each one came from and when it was downloaded.
 
 The skiff's motor (`amb/motor.wav`) is not a recording: `tools/make_motor.py` synthesises it.
 
+Neither are the crows, bats and crabs (`life/`): `tools/make_animals.py` synthesises them. Only their wings hold a little of the cloth recordings listed below.
+
 **Credit required:** recordings under **CC BY** must stay credited, here and in the game (the credit line on the main menu).
 
 | Freesound id | Recording | Author | Licence | Downloaded |

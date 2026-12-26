@@ -34,9 +34,9 @@ Fit the parts at the lighthouse and light the lamp. The light wakes the whole is
 
 **Water update:** in progress (see [WATER-PLAN.md](WATER-PLAN.md)). Done so far:
 
-* Real sea waves, and water coloured by its depth: crystal turquoise over sand, deep blue offshore.
+* Real sea waves. The water is dark and murky, and darker the deeper you dive.
 * Reflections, sun glitter, light dancing on the seabed, and glowing plankton at night.
-* A showcase lagoon near the crash, with a coral reef, a sand cay and a reef wall dropping into deep blue.
+* A dead reef in the lagoon near the crash, stands of kelp all round the island, and wrecks and worse on the seabed.
 * Rivers that flow and push you, and a better waterfall.
 * Ripples and wakes everywhere you move.
 * Swimming and diving: WASD where you look, **Space** up, **C** down, **Shift** fast stroke. Breath and stamina count.

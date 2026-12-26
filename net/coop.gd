@@ -328,13 +328,15 @@ func set_state(peer: int, data: Array) -> void:
 # Host -> clients: the clock and every creature a survivor could see.
 func snapshot() -> Array:
 	var pop := PackedFloat32Array()      # index, x, y, z, heading per creature in sight
-	var looks := PackedByteArray()       # clip id, kind id per creature
+	var looks := PackedByteArray()       # per creature: clip id, kind id, whom it has noticed (slot+1), how far (0-255)
 	for i in g.population.list.size():
 		var c = g.population.list[i]
 		if c.body.visible:
 			pop.append_array([i, c.body.position.x, c.body.position.y, c.body.position.z, c.body.rotation.y])
 			looks.append(clip_id(c.clip))
 			looks.append(maxi(KINDS.find(c.kind), 0))
+			looks.append(c.focus.slot + 1 if c.focus != null else 0)
+			looks.append(roundi(255.0 * clampf(c.detection, 0.0, 1.0)))
 	var crash: Array = [g.creature.visible, g.creature.position, g.creature.rotation.y, clip_id(g.creature_anim.current_animation)]
 	var hunted: int = g.hunted.peer if g.hunted != null else 0
 	return [g.time, crash, pop, looks, hunted, g.detection, g.chase]
@@ -450,7 +452,7 @@ func _rpc_snap(data: Array) -> void:
 			continue
 		var at := Vector3(pop[n * 5 + 1], pop[n * 5 + 2], pop[n * 5 + 3])
 		while i >= g.population.list.size():   # a hunter the host spawned mid-run
-			var spawned = g.population.add(KINDS[looks[n * 2 + 1]] if g.population.list.size() == i else "Hollow", at, 1)
+			var spawned = g.population.add(KINDS[looks[n * 4 + 1]] if g.population.list.size() == i else "Hollow", at, 1)
 			spawned.body.visible = false
 		seen[i] = true
 		var c = g.population.list[i]
@@ -458,7 +460,9 @@ func _rpc_snap(data: Array) -> void:
 			c.body.visible = true
 			c.body.position = at
 		pop_goal[i] = [at, pop[n * 5 + 4]]
-		var pclip: String = CLIPS[looks[n * 2]]
+		c.focus = g.me if looks[n * 4 + 2] == g.me.slot + 1 else null   # so that your heart warns you (world/mood.gd)
+		c.detection = looks[n * 4 + 3] / 255.0
+		var pclip: String = CLIPS[looks[n * 4]]
 		if pclip != "" and (c.clip != pclip or not c.anim.is_playing()) and c.anim.has_animation(pclip):
 			c.clip = pclip
 			c.anim.play(pclip, 0.25)
@@ -504,6 +508,8 @@ func handle_request(peer: int, kind: String, args: Array) -> void:
 			var i: int = args[0]
 			if i >= 0 and i < g.supply_caches.size() and g.supply_caches[i].visible:
 				world_event("wood", [i, peer])
+		"door":
+			world_event("door", args)
 		"climbed":
 			var i: int = args[0]
 			if i >= 0 and i < g.perches.size() and g.chase and g.hunted == s and g.creature.position.distance_to(s.position) < 25.0 \
@@ -604,7 +610,7 @@ func apply_event(kind: String, args: Array) -> void:
 	g.quiet = replaying
 	if not replaying:
 		log_moment(kind, args)
-	if kind in ["down", "revive", "escaped", "left", "end", "take", "install", "light", "ship", "day", "ping", "back", "rejoined"]:
+	if kind in ["door", "down", "revive", "escaped", "left", "end", "take", "install", "light", "ship", "day", "ping", "back", "rejoined"]:
 		print("[coop] %s %s" % [kind, args])
 	match kind:
 		"wood":
@@ -940,13 +946,14 @@ func _on_peer_left(peer: int) -> void:
 	else:
 		_try_go()
 
-# A dropped player didn't come back in time: lighthouse parts they carried go back where they were found.
+# A dropped player didn't come back in time: whatever there is only one of goes back where they found it.
 func give_up_on(peer: int) -> void:
 	Net.forget_peer(peer)
 	if g.story != null:
+		var only_one: Array = g.story.PARTS + g.story.skiff.PARTS + g.story.TOOLS
 		for i in g.story.pickups.size():
 			var pick: Dictionary = g.story.pickups[i]
-			if pick.taken and pick.item in g.story.PARTS and g.story.held_by.get(pick.item, -1) == peer and not g.story.installed.has(pick.item):
+			if pick.taken and pick.item in only_one and g.story.held_by.get(pick.item, -1) == peer:
 				world_event("untake", [i])
 	world_event("msg", ["%s didn't make it back." % survivor_name(peer), 4.0])
 	check_end()

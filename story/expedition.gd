@@ -17,6 +17,7 @@ const BREATH_HELD := 5.0       # seconds under water without the mask
 const BREATH_MASK := 45.0
 const PRY_TIME := 6.0          # seconds crouched at the locker to free the lens
 const PARTS := ["core", "lens", "fuel"]
+const TOOLS := ["mask", "grapple", "binoculars", "lantern", "pulley", "machete"]   # there is one of each on the island
 const PART_NAMES := {"core": "Power Core", "lens": "Lens", "fuel": "Fuel"}
 
 # Each page: its name, where it was, and what is written on it: [whose hand (ui/journal.gd), the words].
@@ -1240,7 +1241,9 @@ func apply_take(p: Dictionary, mine: bool, by := 0) -> void:
 	if p.page >= 0 and not pages.has(p.page):
 		pages.append(p.page)
 		remember(p.page)
-		if mine:
+		if g.quiet:
+			pass   # you found it before you lost the connection
+		elif mine:
 			show_journal(p.page)
 		else:
 			g.show_message("%s found a page: \"%s\". J to read it." % [g.coop.survivor_name(by), PAGES[p.page][0]], 3.5)
@@ -1370,7 +1373,7 @@ func restore_crew(data: Dictionary) -> void:
 	var crew: Dictionary = data.get("crew", {})
 	for name in crew:
 		for item in crew[name].get("items", []):
-			if item in PARTS and name != g.me.name:
+			if name != g.me.name:
 				for sv in g.survivors:
 					if sv.name == name:
 						held_by[item] = sv.peer
@@ -1638,6 +1641,10 @@ func build_ship() -> void:
 
 # ---- the Hollow nest ----------------------------------------------------------------------------
 
+# How far the nest is from waking up, 0 to 1, for a player who is near enough to have done it.
+func nest_stirs() -> float:
+	return stir if not sleepers.is_empty() and g.player.position.distance_to(sleepers[0].home) < 40.0 else 0.0
+
 func update_sleepers(delta: float) -> void:
 	if sleepers.is_empty():
 		return
@@ -1788,8 +1795,8 @@ func gear_names() -> Array:
 # feel (world/mood.gd).
 func warnings() -> Array:
 	var out: Array = threats.warnings()+weather.warnings()+skiff.warnings()
-	if stir > 0.05:
-		out.append("Something stirs in the dark" if stir < 0.6 else "It's waking up")
+	if nest_stirs() > 0.05:
+		out.append("Something stirs in the dark" if nest_stirs() < 0.6 else "It's waking up")
 	if lit and g.night_active() and not door_closed and g.player.position.distance_to(lighthouse) < 20.0:
 		out.append("The lighthouse door is broken" if door_broken else "The lighthouse door is open")
 	return out

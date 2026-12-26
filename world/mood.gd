@@ -55,7 +55,7 @@ func scare() -> float:
 		if c.focus == g.me and c.body.visible:
 			most = maxf(most, c.detection)
 	if g.story != null:
-		most = maxf(most, g.story.stir)
+		most = maxf(most, g.story.nest_stirs())
 	return clampf(most, 0.0, 1.0)
 
 # Has the dark reached this place?

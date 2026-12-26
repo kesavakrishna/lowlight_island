@@ -289,7 +289,7 @@ func draw_status() -> void:
 			if not s.local:
 				y += 26.0
 				write(Vector2(x, y), s.name, 17, ALARM if s.down else bone)
-				write(Vector2(x+170.0, y), "aboard the ship" if s.escaped else ("connection lost" if s.away else ("down, " if s.down else "")+way_to(s.position)), 17, dim)
+				write(Vector2(x+170.0, y), "aboard the "+(s.boat if s.boat != "" else "boat") if s.escaped else ("connection lost" if s.away else ("down, " if s.down else "")+way_to(s.position)), 17, dim)
 	draw_keys(a)
 
 func draw_keys(a: float) -> void:

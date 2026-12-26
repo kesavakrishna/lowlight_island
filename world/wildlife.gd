@@ -163,6 +163,9 @@ func comers() -> Array:
 			out.append([c.body.global_position, 8.0])
 	if g.creature.visible:
 		out.append([g.creature.global_position, 8.0])
+	for c in g.story.sleepers:
+		if c.anim.current_animation != "sleep":
+			out.append([c.body.global_position, 8.0])
 	var threats = g.story.threats
 	for c in threats.stalkers+threats.gliders:
 		if c.body.visible:

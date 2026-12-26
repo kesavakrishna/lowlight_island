@@ -27,7 +27,8 @@ func setup(game, water) -> void:
 	rng.seed = int(g.world_seed)*2731+3
 
 func build() -> void:
-	bury()
+	if g.story != null:
+		bury()
 	for patch in 60:
 		coral_patch(sea_spot(1.6, 7.0, 14.0), 13)
 	for patch in 46:
@@ -51,8 +52,11 @@ func sea_spot(least: float, most: float, room: float, near := Vector3.INF, from 
 		var coast: float = g.coast_depth(p)
 		if coast > -4.0 or coast < -48.0 or depth(p) < least or depth(p) > most:
 			continue
-		var plane: Vector3 = g.story.sites.plane
-		if Vector2(p.x-plane.x, p.z-plane.z).length() < room or graves.any(func(q: Vector3) -> bool: return Vector2(p.x-q.x, p.z-q.z).length() < room):
+		if g.story != null:
+			var plane: Vector3 = g.story.sites.plane
+			if Vector2(p.x-plane.x, p.z-plane.z).length() < room:
+				continue
+		if graves.any(func(q: Vector3) -> bool: return Vector2(p.x-q.x, p.z-q.z).length() < room):
 			continue
 		return Vector3(p.x, g.ground_surface_height(p), p.z)
 	return Vector3.INF
@@ -160,7 +164,7 @@ func coat(sway: float) -> ShaderMaterial:
 func bury() -> void:
 	var wreck := grave("wreck_ribs", g.story.sites.shipwreck, 15.0, 120.0, 4.5, 9.0, true)
 	if wreck != Vector3.INF:
-		sink("helmet", around(wreck, 6.0)+Vector3.RIGHT*3.0)
+		sink("dive_helmet", around(wreck, 6.0)+Vector3.RIGHT*3.0)
 		for k in 5:
 			drown(wreck+Vector3.RIGHT.rotated(Vector3.UP, (k+rng.randf()*0.6)*TAU/5.0)*rng.randf_range(6.5, 11.0))
 		net(wreck, 9.0, 16.0)
@@ -170,6 +174,7 @@ func bury() -> void:
 		drown(sea_spot(2.9, 5.5, 1.5, g.story.jetty_end, 3.0, 20.0))
 	for k in 5:
 		net(sea_spot(3.4, 5.5, 12.0), 0.0, 2.0)
+	g.wardrobe.worn.clear()  # they are out of sight: the Hollows on land start with a full wardrobe
 
 func grave(prop: String, near: Vector3, from: float, to: float, least: float, most: float, solid := false) -> Vector3:
 	var p := sea_spot(least, most, 12.0, near, from, to)
@@ -203,6 +208,9 @@ func drown(p: Vector3) -> void:
 	body.rotation.y = rng.randf()*TAU
 	(body.get_node("Skeleton") as Node3D).position = -ANKLE   # they turn about the rope
 	g.wardrobe.dress(body, ["passenger", "fisherman"][rng.randi()%2])
+	for part: MeshInstance3D in body.find_children("*", "MeshInstance3D", true, false):
+		part.visibility_range_end = 90.0
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var moves := AnimationPlayer.new()
 	body.add_child(moves)
 	moves.add_animation_library("", preload("res://creatures/Hollow_anims.res"))
@@ -210,4 +218,4 @@ func drown(p: Vector3) -> void:
 	moves.seek(rng.randf()*8.0)
 	var stone := sink("weight", p)
 	stone.position -= ROPE.rotated(Vector3.UP, stone.rotation.y)
-	g.story.dressing.watches(body, 180.0)
+	g.story.dressing.watches(body, 180.0, moves)

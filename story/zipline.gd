@@ -188,6 +188,7 @@ func interact(key: String) -> bool:
 
 func fit() -> void:
 	fitted = true
+	s.held_by.erase("pulley")
 	pulley.show()
 	if not g.quiet:
 		g.show_message("The pulley is back on the cable. It will take your weight. They will hear it.", 3.5)

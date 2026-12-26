@@ -6,7 +6,8 @@ func _ready() -> void:
 	population.enabled=false
 	story_enabled = false  # a daytime viewer: no expedition story
 	world_seed = 1057
-	super()
+	menu_shown = true  # no menu: straight to the island
+	await super()
 	creature.hide()
 	move_to_view(1)
 	show_message("FOREST WALK\nClick to explore. N switches daylight and night.",0.0)
@@ -22,14 +23,12 @@ func move_to_view(view: int) -> void:
 		p=night_basin-side*7.5+axis*2.0
 		target_view=night_basin
 	else:
-		var index:=0
-		for i in range(3,forest_walk.size()-4):
-			var q:=forest_walk[i]
-			if regional_cover(q)>.88 and q.dot(axis)>200 and freshwater_distance(q)>17 and ground_grade(q)<.2:
-				index=i
-				break
-		p=forest_walk[index]
-		target_view=forest_walk[index+3]
+		# A clear, level spot under thick trees.
+		var middle:=Vector3(jungles[0].x,0,jungles[0].z) if not jungles.is_empty() else Vector3.ZERO
+		for i in range(400):
+			p=middle+Vector3(cos(i*2.4),0,sin(i*2.4))*i*.3
+			if tree_clearance(p,2.5) and not karst.in_rock(p,2.0) and freshwater_distance(p)>4 and ground_grade(p)<.25: break
+		target_view=p+axis*10
 	p.y=ground_surface_height(p)+.12
 	player.position=p
 	player.velocity=Vector3.ZERO

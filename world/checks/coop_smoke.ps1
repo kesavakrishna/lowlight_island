@@ -48,6 +48,7 @@ Remove-Item (Join-Path $env:APPDATA "Godot\app_userdata\Lowlight Island\test_cre
 $expedition = Run-Pair "expedition" @("--test-down=4", "--quit-after=60") @("--quit-after=56")
 foreach ($event in @("take", "down", "revive", "install", "light", "ship", "escaped", "end")) { Both $expedition "\[coop\] $event" "expedition: both games saw '$event'" }
 Both $expedition "take \[0, \d{3,}\]" "expedition: the client's page reached both games"
+Both $expedition "\[coop\] door \[true, false, true\]" "expedition: the cave door the client shut is shut in both games"
 Both $expedition "whole crew reached the ship" "expedition: the run ended with both aboard the ship"
 
 # A resumed run with the lamp already lit reaches the ship within seconds, so fewer snapshots flow.

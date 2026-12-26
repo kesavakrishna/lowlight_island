@@ -4891,6 +4891,7 @@ func interact() -> void:
 			if hideouts.door_clear(player.position):
 				arms.play("push")
 				set_door_closed(true)
+				share_door()
 		_:
 			if key != "" and not floaters.interact(key) and story != null:
 				story.interact(key)
@@ -5358,7 +5359,7 @@ func step_world(delta: float) -> void:
 		story.step(delta)
 	update_hud(delta)
 
-# --bot: a scripted player for the co-op smoke test: pings and shoves once, plays the Expedition by script
+# --bot: a scripted player for the co-op smoke test: pings and shoves once, shuts the cave door (the client's), plays the Expedition by script
 # (bot_expedition) and helps up a downed teammate on the way. It teleports (it tests the network, not walking).
 var bot_stage := 0
 var bot_wait := 0.0
@@ -5379,6 +5380,10 @@ func bot_step() -> void:
 		bot_tried = true
 		ping()
 		shove()
+		if coop != null and not coop.is_host:   # shuts itself in the cave: the door has to be shut in every game
+			door_built = true
+			set_door_closed(true)
+			share_door()
 	if story != null:
 		bot_expedition()
 

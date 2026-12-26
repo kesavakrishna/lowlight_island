@@ -21,6 +21,8 @@ func _init() -> void:
 		var model: Node = load(folder + ".glb").instantiate()
 		for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 			part.mesh.surface_set_material(0, paint)
+			if meshes.has(String(part.name)):
+				push_error("Two props are called %s: the one in %s hides the other." % [part.name, kit])
 			meshes[String(part.name)] = part.mesh
 		model.free()
 

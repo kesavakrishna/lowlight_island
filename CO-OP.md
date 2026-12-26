@@ -95,7 +95,7 @@ Solo play is unchanged: click to start, and a catch ends the run.
 ## Building for friends
 
 `powershell -ExecutionPolicy Bypass -File Build-Windows.ps1` exports `build/windows/LowlightIsland.exe`
-(the whole game in one file, about 200 MB) and zips it with PLAYING.txt and this file into
+(the whole game in one file, about 800 MB) and zips it with PLAYING.txt and this file into
 `build/LowlightIsland-windows.zip`. Friends unzip it and run the exe; they don't need Godot. It needs the Godot
 4.5.1 export templates (Godot editor: Editor > Manage Export Templates). Exported builds leave out tests,
 review pictures, model sources and notes. In a release build, F9 does nothing and isn't listed.
@@ -182,4 +182,4 @@ From README, STORY.md, WHAT-WE-BUILT.md, CLAUDE.md and MODEL-LIST.md:
   - fauna
   - the 74 entries in MODEL-LIST.md, which are made by the model maker and drop in by name
 - **Performance:** not measured on a GTX 1650 yet. On an RTX 4060 laptop at 1080p (24 December 2026, seed 1057, Medium) the summit, the crash site and the jungle run at 69, 91 and 94 fps, under the ~110 that matches 60 on a GTX 1650; the other views 120 to 167. Since then nights draw about a tenth less (moon shadows to 55% of the sun's reach, and no prop is drawn once it is too small to see); measure again with `Measure-Speed.cmd`.
-- **Co-op visuals:** teammates are people now (`player/teammate.gd` and `player/survivor_body.gd`, checked by `world/checks/test-coop-avatar.gd`): a worn survivor in their own jacket colour and their own outfit (hood and pack, goggles and bedroll, caver's helmet, or hat and cape) who stands, walks, sprints, crouches, crawls, swims, climbs, rides the raft, carries the battery and reaches for you when caught. Their hands make the same moves as yours (shoving, throwing, bandaging, helping someone up: `doing` in the player state).
+- **Co-op visuals:** teammates are people now (`player/teammate.gd` and `player/survivor_body.gd`, checked by `world/checks/test-coop-avatar.gd`): a worn survivor in their own jacket colour and their own outfit (hood and pack, bush hat and cape, caver's helmet, or goggles and scarf) who stands, walks, sprints, crouches, crawls, swims, climbs, rides the raft, carries the battery and reaches for you when caught. Their hands make the same moves as yours (shoving, throwing, bandaging, helping someone up: `doing` in the player state).

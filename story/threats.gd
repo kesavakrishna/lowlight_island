@@ -466,7 +466,11 @@ func update_stalkers(delta: float) -> void:
 		stalker_warned = false
 
 func stalking() -> bool:
-	return stalkers.any(func(st: Dictionary) -> bool: return st.state in ["stalk", "lunge"])
+	return stalkers.any(func(st: Dictionary) -> bool: return st.state in ["stalk", "lunge"] and near_you(st, 45.0))
+
+# In co-op it may be a teammate's trouble, on the other side of the island.
+func near_you(creature: Dictionary, reach: float) -> bool:
+	return creature.body.global_position.distance_to(g.player.global_position) < reach
 
 # ---- Canopy Gliders -----------------------------------------------------------------------------
 
@@ -732,6 +736,6 @@ func warnings() -> Array:
 	var out: Array = []
 	if stalking():
 		out.append("Something is in the water with you")
-	if not gliders.is_empty():
+	if gliders.any(near_you.bind(30.0)):
 		out.append("Gliders are circling. Crouch at the trunk to hold on")
 	return out

@@ -26,6 +26,7 @@ var afloat_at := Vector3.INF    # where the tide floats it
 var spots := {}                 # part -> [where it lies, the place, as the note names it]
 var fitted := {}
 var clock := -1.0               # from WARM_UP+WINDOW down to 0 once the motor runs; -1 before
+var floated := false            # the tide has taken it
 var gone := false
 var aboard := false             # you went with it
 var boat: Node3D
@@ -291,7 +292,6 @@ func start() -> void:
 func step(delta: float) -> void:
 	if clock < 0.0 or gone:
 		return
-	var was_afloat := afloat()
 	clock = maxf(clock-delta, 0.0)
 	motor.pitch_scale = lerpf(0.6, 1.0, clampf((WARM_UP+WINDOW-clock)/WARM_UP, 0.0, 1.0))*(1.12 if afloat() else 1.0)
 	if s.host():
@@ -299,7 +299,8 @@ func step(delta: float) -> void:
 		if call_clock <= 0.0:
 			call_clock = CALL_EVERY
 			g.population.alert(boat.global_position, HEARD)
-	if afloat() and not was_afloat:
+	if afloat() and not floated:
+		floated = true
 		var float_y: float = g.water.surface_at(afloat_at)+DEPTH-0.3
 		var slide: Tween = g.create_tween().set_parallel()
 		slide.tween_property(boat, "position", Vector3(afloat_at.x, float_y, afloat_at.z), 4.0).set_trans(Tween.TRANS_SINE)

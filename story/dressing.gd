@@ -9,7 +9,7 @@ var out := Vector3.BACK     # ...the way out through its door,
 var right := Vector3.RIGHT  # ...and what is on your right as you look out
 
 var clock := 0.0
-var watchers: Array = []    # [the coat or the doll, the way it faced at first, how far it can turn]
+var watchers: Array = []    # [the coat or the doll, the way it faced at first, how far it can turn, its movements or null]
 var great_door: MeshInstance3D       # the lighthouse's: it swings when you shut it and jumps when something hits it
 var splinters: MeshInstance3D
 var great_door_yaw := 0.0
@@ -32,6 +32,8 @@ func _process(delta: float) -> void:
 	# While you look away, the coat and the doll turn to you.
 	for w in watchers:
 		var way: Vector3 = g.camera.global_position-w[0].global_position
+		if w[3] != null:
+			w[3].active = way.length() < 90.0
 		if way.length() < 14.0 and not [0.3, 1.1, 1.9].any(func(up: float) -> bool: return g.camera.is_position_in_frustum(w[0].global_position+Vector3.UP*up)):
 			w[0].rotation.y = w[1]+clampf(angle_difference(w[1], s.yaw_of(-way)), -w[2], w[2])
 	# Under water near the drowned (world/reef.gd) you hear them breathe.
@@ -70,9 +72,9 @@ func ajar(x: float, z: float, wide: float, open: float) -> void:
 	leaf.scale.x = wide/0.9
 	g.doors.hang(hinge, s.yaw_of(-out), deg_to_rad(open), spot(x+wide*0.5, 0, z), wide)
 
-# Something with a face. It can turn `most` degrees from the way it was put.
-func watches(thing: Node3D, most: float) -> void:
-	watchers.append([thing, thing.rotation.y, deg_to_rad(most)])
+# Something with a face. It can turn `most` degrees from the way it was put. Its movements only run while you are near.
+func watches(thing: Node3D, most: float, moves: AnimationPlayer = null) -> void:
+	watchers.append([thing, thing.rotation.y, deg_to_rad(most), moves])
 
 func hang_great_door(at: Vector3, facing: Vector3) -> void:
 	enter(at, facing)
@@ -479,6 +481,7 @@ func station(floor_middle: Vector3, facing: Vector3, mast_top: Vector3) -> void:
 	enter(floor_middle, facing)
 	building("station")
 	cups = put("wind_cups", 1.5, 3.71, 1.4)
+	cups.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # it never stops turning: the mast light would redraw every frame
 	put("window_broken", -2.1, 1.15, 0.3, 90)
 	put("clue_board", -0.7, 1.05, -1.95)
 	for x in [-0.55, 0.55]:  # two tables pushed together: the fuel and the binoculars are on them

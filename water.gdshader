@@ -85,9 +85,13 @@ void fragment() {
 	}
 	vec2 p = world_pos.xz;
 	// The sea's grid runs under the whole island. Some lake beds are lower than the sea, and there it showed through the
-	// lake, white with foam where it washed over the floor of the flooded lab.
-	if (body == 0 && water_info(p).g < 0.01) {
-		discard;
+	// lake, white with foam where it washed over the floor of the flooded lab. River mouths at sea level are the sea's to
+	// draw (island.gd, build_fresh_water), although the map calls them river.
+	if (body == 0) {
+		vec4 here = water_info(p);
+		if (here.g < 0.01 && here.r > SEA_BASE + 0.4) {
+			discard;
+		}
 	}
 	float speed = body == 3 ? (0.1 + 0.3 * COLOR.r) : 1.0;  // v9 (owner: big rivers too wild): slower again  // v8 (owner: too fast): a slow drift, 0.15-0.6 m/s (was 0.6 + 2.2 r)
 	// World v7: rivers carry their own flow direction in the vertex colour (b, a), one mesh for the whole network.
