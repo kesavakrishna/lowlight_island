@@ -174,6 +174,7 @@ Run everything with `world/run_checks.ps1`. `world/capture_expedition.gd` saves 
 | `world/` | Rocks and landmarks, plant placement, tests, screenshot tools |
 | `world/ground/`, `terrain.gdshader` | The painted ground: dead leaves, mud, trodden earth, sand, gravel, rock and moss |
 | `world/clutter.gd`, `world/falls.gd` | Logs, roots, leaves and driftwood; the waterfalls |
+| `world/hanging.gd`, `world/cloth.gd` | Lamps that swing from their hooks; the tent, awning and nets in the wind |
 | `world/storm.gd`, `world/ending.gd` | What a storm looks like; the scene at the end of a run |
 | `STORY.md` | Full story design and exact rules |
 | `CLAUDE.md` | Technical notes for continuing development |

@@ -86,7 +86,7 @@ void fragment() {
 	// The small streams of the forest, and the beds of the lakes.
 	float brook = texture(brook_map, metre_map).r;
 	lay(share, MUD, smoothstep(0.05, 0.35, brook) * 0.75);
-	lay(share, GRAVEL, smoothstep(0.45, 0.8, brook) * 0.8);
+	lay(share, GRAVEL, smoothstep(0.55, 0.9, brook) * 0.45);
 	lay(share, MUD, 1.0 - smoothstep(0.55, 0.95, basin));
 	// The beach, the lagoon and the sea's bed.
 	vec4 info = water_info(p);
@@ -146,7 +146,7 @@ void fragment() {
 	float damp = near_fresh * smoothstep(-0.45, -0.05, above) * (1.0 - smoothstep(0.06, 0.7, above + ragged * 0.5));
 	float wet = max(max(share[MUD] * 0.75, washed), max(damp, smoothstep(0.05, 0.5, brook)));
 	wet = max(wet, soaked * mix(1.0, 0.75, forest));
-	land *= mix(vec3(1.0), vec3(0.56, 0.54, 0.51), max(max(washed, damp), soaked * mix(0.75, 0.35, open_ground)));   // (wet grass shines more than it darkens)
+	land *= mix(vec3(1.0), vec3(0.56, 0.54, 0.51), max(max(max(washed, damp), 0.55 * smoothstep(0.1, 0.6, brook)), soaked * mix(0.75, 0.35, open_ground)));   // (wet grass shines more than it darkens)
 	rough = mix(rough, max(rough * 0.62, 0.36), wet);
 	float submerged = max(smoothstep(0.0, 0.12, under), (1.0 - smoothstep(-0.14, 0.0, above)) * near_fresh);
 	// Puddles, where mud and earth lie flat and low.

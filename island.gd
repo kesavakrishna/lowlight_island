@@ -97,6 +97,7 @@ var spill := OmniLight3D.new()  # the little of its light that falls round your 
 var lamps := preload("res://world/lamps.gd").new()  # every lamp that can flicker, your flashlight included
 var mood := preload("res://world/mood.gd").new()  # how the island shows that something is hunting you
 var hideouts := preload("res://world/hideouts.gd").new()  # the cave and the lookout near the crash
+var hanging := preload("res://world/hanging.gd").new()  # lamps that sway from their hooks
 var doors := preload("res://world/doors.gd").new()  # doors left ajar, which slam and jam during a hunt
 var score := preload("res://world/score.gd").new()  # the music, and the sudden sounds
 var smoke := preload("res://world/smoke.gd").new()  # what smoke pots give off; nothing sees through it
@@ -540,6 +541,8 @@ func _ready() -> void:
 	add_child(mood)
 	doors.g = self  # before the buildings go up: they hang their doors here
 	add_child(doors)
+	hanging.setup(self)
+	add_child(hanging)
 	hideouts.g = self
 	add_child(hideouts)
 	if story_enabled:
@@ -1222,7 +1225,7 @@ func build_world() -> void:
 	paint_fresh_levels()
 	terrain_material.set_shader_parameter("glow_map", night_glow.paint_ground())  # v9: glow pools under the glowing plants
 	terrain_material.set_shader_parameter("brook_map", forest_features.texture())  # v9: wet beds of the small streams and puddles
-	add_child(night_glow.build_spores())
+	night_glow.build_spores()
 	floor_cover.build(self)
 	add_child(floor_cover)
 	await stage("floor_cover")

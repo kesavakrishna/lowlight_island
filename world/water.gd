@@ -128,6 +128,10 @@ func wave_height(p: Vector3, scale: float) -> float:
 func sea_surface(p: Vector3) -> float:
 	return SEA_BASE+g.sea_offset+wave_height(p, sea_state*exposure_at(p))
 
+# How far the sea is above its calm level here, now.
+func swell(p: Vector3) -> float:
+	return wave_height(p, sea_state*exposure_at(p))
+
 func lake_index(p: Vector3) -> int:
 	for i in range(g.swamps.size()):
 		var marsh: Vector3 = g.swamps[i]

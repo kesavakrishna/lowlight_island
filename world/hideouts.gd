@@ -160,4 +160,4 @@ func build_lookout() -> void:
 	d.mark("claws_deep", deck.to_global(floor_at+Vector3(1.5, 0, 1.6)), Vector3.UP, 0.9, g.side)
 	d.mark("smear", deck.to_global(floor_at+Vector3(1.55, 0, 0.7)), Vector3.UP, 0.8, g.side)
 	var lamp: MeshInstance3D = g.props.put("lantern", deck, floor_at+Vector3(1.62, 1.45, -1.42), Vector3(0, 30, 0))
-	d.burn(lamp, 3.0, 9.0)
+	g.hanging.add(lamp, Vector3.UP*d.LANTERN_HOOK, 0.8, d.burn(lamp, 3.0, 9.0))

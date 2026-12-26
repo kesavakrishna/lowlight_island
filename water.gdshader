@@ -80,22 +80,6 @@ float shore_laps(vec2 p, float vdepth, float lace, float reach, float strength) 
 	return result * strength;
 }
 
-// Rings where raindrops land: how the surface tilts there.
-vec2 rain_rings(vec2 p) {
-	vec2 tilt = vec2(0.0);
-	for (int k = 0; k < 3; k++) {
-		vec2 q = p * (1.7 + 0.9 * float(k)) + float(k) * 7.3;
-		vec2 cell = floor(q);
-		vec3 h = fract(sin(vec3(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)), dot(cell, vec2(419.2, 371.9)))) * 43758.5453);
-		float age = fract(water_time * (0.9 + 0.5 * h.z) + h.x * 5.0);
-		vec2 d = fract(q) - 0.25 - 0.5 * h.xy;
-		float r = length(d);
-		float ring = sin((r - age * 0.42) * 46.0) * (1.0 - smoothstep(0.0, 0.09, abs(r - age * 0.42))) * (1.0 - age);
-		tilt += d / max(r, 0.01) * ring;
-	}
-	return tilt;
-}
-
 void fragment() {
 	if (shaped) {
 		vec2 n = local_pos.xz / basin_radius;

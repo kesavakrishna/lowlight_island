@@ -32,6 +32,7 @@ func build() -> void:
 	var out: Vector3 = s.cabin_dir
 	var right := out.cross(Vector3.UP)
 	var lamp: MeshInstance3D = s.item_node("lantern", s.cabin_floor+out*1.98-right*1.25+Vector3.UP*1.28, -out)
+	g.hanging.add(lamp, Vector3.UP*s.dressing.LANTERN_HOOK, 0.1)
 	s.add_pickup("lantern", lamp.position, "Take the keeper's lantern", "lantern", -1, lamp)
 	hang_herbs("herbs_cabin", s.cabin_floor+out*0.2-right*0.75+Vector3.UP*2.42, out)
 	hang_herbs("herbs_hut", s.hut+Vector3.UP*2.2, g.axis)

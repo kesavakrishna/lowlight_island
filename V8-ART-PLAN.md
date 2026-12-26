@@ -37,8 +37,7 @@ The owner's decisions after the island tour (1 December 2026). Tour pictures: `w
 **Things that were gone while you stood beside them (26 December 2026).** The engine measures how far off a thing is from the middle of its box, so a mesh or batch that is bigger than its draw distance is gone at its own edges.
 
 * **Fish, frogs, moths and crabs** are grouped in squares: 441 of 2,201 fish and 90 of 256 frogs could never be seen from 5 m away. Now a group's spread is added to its reach (`critters.see_from`), in squares of 64 m instead of 128. It costs less than 0.1 ms.
-* **Still open: small forest streams and puddles** (`forest_features.build_water`) are one mesh each for the whole island, drawn within 160 m of its middle. On seed 1057 not one of the 764 places along them shows its water to somebody there: you see only the wet bed. Shown as they are, they look like plastic sheets. A first version with clear water and edges that dip into the ground is on the local branch `streams-and-puddles` (its checks pass), but in the shade it still looks like a pale footpath. It needs darker water and ragged edges, and Kesav's OK on the pictures.
-* **Still open: the drifting spores** round the glowing plants at night (`night_glow.build_spores`) are 13,500 in one batch, drawn within 70 m of its middle, so since v9 they show near one spot of the island only. Showing them everywhere puts faint specks in the dark, so that waits for Kesav's word too.
+* **The small forest streams, the puddles and the drifting spores** had the same fault. All three show where you stand beside them now: see "Seventh pass".
 
 **Speed pass (24 December 2026; RTX 4060 laptop, 1080p Medium, seed 1057).** Tools: `world/profile_costs.gd` (what each part costs at a view, by switching it off; `play` keeps the game step and the light update running as in play; `split` splits the frame into drawing and everything else) and `world/profile_scripts.gd` (every per-frame script and the game step, timed call by call).
 
@@ -200,6 +199,16 @@ Kesav wants the island to feel like a horror game. This goes against some of the
 * **The skiff** has a proper model (`props/skiff/`): a clinker-built boat with flaking paint, its outboard bolted on in two pieces.
 * **Endings** (`world/ending.gd`): when a run ends you see it before you read it. From the stern of the ship you watch the island go down into the mist, with the Lowlight by its tower and those who couldn't leave along the shore. From the skiff, those in the water come after you for a while. If you didn't get away: your flashlight on the ground, and the feet that stop beside it. Then a grey morning, and who stands there now. Any key skips it; it never plays in the checks.
 * **Smaller:** eleven photo textures that nothing showed any more are gone, with the globals that loaded them on every run; and a thin dark line no longer crosses the ground 12 m from some rivers (the map of fresh-water levels was blended with its own "none").
+
+**Seventh pass (26 December 2026): the places people left don't stand still.** Kesav said yes to six things that stood still or didn't show.
+
+* **Flames** (`world/life/flame.gdshader`, `dressing.flame()`) lick, lean in a draught and sink when something comes near. They replace the kit's solid `flame`.
+* **Hanging lamps** (`world/hanging.gd`): a small pendulum on a hook. They hardly move when all is well, swing in a storm, and start to rock when something hunts close by: one more quiet warning. The cabin's and the weather station's lanterns now hang over the tables from the roof, and every lamp post has an arm with its lantern hanging from it. The lab's tube, the lookout's lantern and the keeper's own swing too. Within 13 m the light swings with the lamp, and so do the shadows; further off only the lamp moves, because each move of a light redraws its shadows.
+* **Cloth** (`world/cloth.gd`, `world/life/cloth.gdshader`): the tent, the awning, the nets, the coat, the alarm lines and the herbs. While loading, each point gets how freely it moves and which way. The shader reads `water_time`, not `TIME`: a material that uses `TIME` makes the engine redraw every lamp's shadow each frame.
+* **The skiff** rides the waves while it waits (`skiff.ride()`); the ship at the jetty, which only rolled, now lifts with the swell too (`water.swell()`).
+* **Small streams and puddles** (`forest_features.build_water()`, `world/trickle.gdshader`): the ground's 2 m grid is too coarse to dig a bed this narrow, so the water is a film on the ground whose edge frays where its depth runs out. The bed wavers under it, it mirrors what stands beside it, and it is drawn in 32 m squares. It is still only for the eye: you wade through it, and your steps don't splash in it yet.
+* **Spores** are drawn in 24 m squares, round every glowing plant.
+* Check: `world/checks/test-alive.gd`. **Not measured:** what this costs on a real card. The parts most likely to show are a swinging lamp close by (its shadows are drawn again as it moves) and the mirror in the streams.
 
 ## Order (pictures and tests after each step)
 

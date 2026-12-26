@@ -11,6 +11,9 @@ extends RefCounted
 # The water is shallow decoration: no swimming, you wade straight through.
 
 const SIZE := 2048  # brook map, 1 m per pixel over the middle 2048 m
+const ACROSS := 8     # pieces across a stream,
+const PUDDLE := 10    # ...and along each side of a puddle
+const SQUARE := 32.0  # metres: the water is drawn in squares
 
 var g
 var rng := RandomNumberGenerator.new()
@@ -19,6 +22,7 @@ var springs: Array[Vector3] = []
 var formations: Array[Vector3] = []  # centre of each rock formation
 var brooks: Array = []   # each a PackedVector3Array of centre points
 var puddles: Array = []  # [centre, radius]
+var squares := {}        # square -> what is drawn there, while building
 var counts := {"formations": 0, "brooks": 0, "puddles": 0}
 
 func plan(game) -> void:
@@ -181,61 +185,87 @@ func stamp(c: Vector3, radius: float, value: float) -> void:
 			if v > mask.get_pixel(x, z).r:
 				mask.set_pixel(x, z, Color(v, 0, 0))
 
+# The water itself lies on the ground like a wet film, a hand deep at most: the ground's own grid is too coarse to dig a
+# bed this narrow. Each point carries its depth (UV2.x), and world/trickle.gdshader frays the edge where that runs out.
 func build_water() -> void:
-	var stream := SurfaceTool.new()
-	stream.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for line: PackedVector3Array in brooks:
-		var rows: Array = []
-		for k in range(line.size()):
-			var c := line[k]
-			var ahead := (line[mini(k+1, line.size()-1)]-line[maxi(k-1, 0)])
+		var before: Array = []
+		var gone := 0.0
+		for step in range(0, (line.size()-1)*3+1):
+			var t := step/3.0
+			var c := along(line, t)
+			var ahead := along(line, t+0.2)-along(line, t-0.2)
 			ahead.y = 0.0
-			ahead = ahead.normalized() if ahead.length() > 0.01 else Vector3.FORWARD
-			var side := ahead.cross(Vector3.UP).normalized()
-			var half := lerpf(0.5, 1.3, float(k)/line.size())*0.5*(0.85+0.3*sin(k*0.7))
-			var left := c-side*half
-			var right := c+side*half
-			left.y = g.ground_surface_height(left)+0.04
-			right.y = g.ground_surface_height(right)+0.04
-			var mid := Vector3(c.x, maxf(c.y, (left.y+right.y)*0.5)+0.13, c.z)
-			var colour := Color(0.5, 0.0, ahead.x*0.5+0.5, clampf(ahead.z*0.5+0.5, 0.0, 0.998))
-			rows.append([left, mid, right, colour])
-		for k in range(rows.size()-1):
-			var a: Array = rows[k]
-			var b: Array = rows[k+1]
-			for tri in [[a[0], b[0], b[1]], [a[0], b[1], a[1]], [a[1], b[1], b[2]], [a[1], b[2], a[2]]]:
-				for v in tri:
-					stream.set_color(a[3])
-					stream.set_normal(Vector3.UP)
-					stream.add_vertex(v)
-	var still := SurfaceTool.new()
-	still.begin(Mesh.PRIMITIVE_TRIANGLES)
+			ahead = ahead.normalized() if ahead.length() > 0.001 else Vector3.FORWARD
+			var side := ahead.cross(Vector3.UP)
+			var half := lerpf(0.5, 1.3, t/line.size())*0.5*(0.95+0.3*sin(t*0.7))+0.18
+			var drop: float = g.ground_surface_height(c-ahead*0.7)-g.ground_surface_height(c+ahead*0.7)
+			var ends := smoothstep(0.0, 2.0, t)*smoothstep(0.0, 1.0, line.size()-1-t)   # it seeps out of the ground
+			var row: Array = []
+			for k in ACROSS+1:
+				var u := lerpf(-1.5, 1.5, float(k)/ACROSS)
+				var p := c+side*u*half
+				p.y = g.ground_surface_height(p)
+				var depth := lerpf(-0.08, 0.11, ends)-0.12*u*u
+				row.append([p+Vector3.UP*0.03, ahead, depth, clampf(drop/1.4, 0.0, 1.0), Vector2(gone, u*half)])
+			if not before.is_empty():
+				for k in ACROSS:
+					quad(before[k], before[k+1], row[k+1], row[k])
+			before = row
+			gone += 0.5
 	for pd in puddles:
 		var c: Vector3 = pd[0]
 		var r: float = pd[1]
-		var level := c.y+0.05
 		stamp(c, r+1.2, 0.55)
-		for k in range(16):
-			var a0 := k*TAU/16.0
-			var a1 := (k+1)*TAU/16.0
-			for v in [Vector3(c.x, level, c.z), Vector3(c.x+cos(a1)*r, level, c.z+sin(a1)*r), Vector3(c.x+cos(a0)*r, level, c.z+sin(a0)*r)]:
-				still.set_color(Color(0, 0, 0.5, 0.5))
-				still.set_normal(Vector3.UP)
-				still.add_vertex(v)
+		var grid: Array = []
+		for z in PUDDLE+1:
+			for x in PUDDLE+1:
+				var p := c+Vector3(x*2.0/PUDDLE-1.0, 0, z*2.0/PUDDLE-1.0)*(r+0.5)
+				var ground: float = g.ground_surface_height(p)
+				var rim := smoothstep(r*0.75, r+0.5, Vector2(p.x-c.x, p.z-c.z).length())
+				var depth := c.y+0.05-ground-0.11*rim
+				p.y = clampf(c.y+0.05, ground+0.02, ground+0.06)   # level where it can be
+				grid.append([p, Vector3.ZERO, depth, 0.0, Vector2.ZERO])
+		for z in PUDDLE:
+			for x in PUDDLE:
+				var i := z*(PUDDLE+1)+x
+				quad(grid[i], grid[i+1], grid[i+PUDDLE+2], grid[i+PUDDLE+1])
 		counts.puddles += 1
-	for pair in [[stream, g.water.RIVER], [still, g.water.MARSH]]:
-		var mesh: ArrayMesh = pair[0].commit()
-		if mesh.get_surface_count() == 0:
-			continue
+	var water := ShaderMaterial.new()
+	water.shader = preload("res://world/trickle.gdshader")
+	water.set_shader_parameter("ground_noise", preload("res://world/ground/noise.png"))
+	for square: Vector2i in squares:
 		var view := MeshInstance3D.new()
-		view.mesh = mesh
-		var mat: ShaderMaterial = g.water.make_material(pair[1])
-		view.material_override = mat
+		view.name = "Trickle"
+		squares[square].index()
+		view.mesh = squares[square].commit()
+		view.material_override = water
 		view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		view.visibility_range_end = 160.0
+		view.visibility_range_end = 60.0+view.mesh.get_aabb().size.length()*0.5   # (the engine measures from the middle)
 		view.set_meta("decor_water", true)  # shallow decoration over ground the generator calls dry (test-water-fit skips it)
 		g.add_child(view)
-		g.waters.append(mat)
+	squares.clear()
+
+# A point on the stream's line, `t` steps from its spring, without corners.
+func along(line: PackedVector3Array, t: float) -> Vector3:
+	var last := line.size()-1
+	var i := clampi(floori(t), 0, last-1)
+	return line[i].cubic_interpolate(line[i+1], line[maxi(i-1, 0)], line[mini(i+2, last)], clampf(t-i, 0.0, 1.0))
+
+func quad(a: Array, b: Array, c: Array, d: Array) -> void:
+	if maxf(maxf(a[2], b[2]), maxf(c[2], d[2])) < -0.045:
+		return   # never wet
+	var square := Vector2i(floori(a[0].x/SQUARE), floori(a[0].z/SQUARE))
+	if not squares.has(square):
+		squares[square] = SurfaceTool.new()
+		squares[square].begin(Mesh.PRIMITIVE_TRIANGLES)
+	var to: SurfaceTool = squares[square]
+	for v in [a, b, c, a, c, d]:
+		to.set_color(Color(v[1].x*0.5+0.5, v[1].z*0.5+0.5, v[3], 1.0-g.regional_cover(v[0])))
+		to.set_uv(v[4])
+		to.set_uv2(Vector2(v[2], 0.0))
+		to.set_normal(Vector3.UP)
+		to.add_vertex(v[0])
 
 func texture() -> ImageTexture:
 	return ImageTexture.create_from_image(mask)
