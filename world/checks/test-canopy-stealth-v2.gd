@@ -49,10 +49,19 @@ func test():
 				eye.y = g.elevation(eye)+1.91
 				if g.blocked(eye,deep+Vector3.UP*1.6,5):
 					continue
-				var open_spot := Vector3(0,0,0)
 				var hidden_ok: bool = not spotted(g,deep,away)
-				# Same geometry in open grassland near the battery field.
-				var open_ok: bool = spotted(g,g.field+g.side*3.0,away)
+				# Same geometry in open grassland near the battery field, from a side with a clear view: the deep spot's
+				# side can stand the creature inside a rock or wall there (island 5619943365150870048).
+				var open_spot: Vector3 = g.field+g.side*3.0
+				open_spot.y = g.elevation(open_spot)+0.05
+				var open_away := away
+				for j in range(12):
+					open_away = away.rotated(Vector3.UP,TAU*j/12.0)
+					var from := open_spot+open_away*15.0
+					from.y = g.elevation(from)+1.91
+					if not g.unseen(from,open_spot+Vector3.UP*1.6):   # as the creature sees
+						break
+				var open_ok: bool = spotted(g,open_spot,open_away)
 				check(hidden_ok and open_ok,"15 m away: spotted in the open, not deep under canopy (island %d)" % run)
 				tested += 1
 				break
