@@ -137,7 +137,7 @@ func brook(spring: Vector3) -> void:
 	for k in range(line.size()):
 		var c: Vector3 = line[k]
 		var width := lerpf(0.5, 1.3, float(k)/line.size())
-		stamp(c, width*0.5+0.6)
+		stamp(c, maxf(width*0.5+0.6, 1.05))   # (any thinner, and it slips between the map's pixels)
 		if k%2 == 0:
 			g.tree_sites.append(Vector3(c.x, width*0.5+0.8, c.z))
 		if k%5 == 0 and rng.randf() < 0.6:  # stones along the edges

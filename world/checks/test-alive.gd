@@ -120,7 +120,10 @@ func check() -> void:
 	for line: PackedVector3Array in game.forest_features.brooks:
 		for p in line:
 			places += 1
-			dry += int(game.forest_features.mask.get_pixel(roundi(p.x)+1024, roundi(p.z)+1024).r < 0.55)
+			var x := p.x+1023.5   # between the four nearest pixels, as the shader reads it
+			var z := p.z+1023.5
+			var there := func(i: int, j: int) -> float: return game.forest_features.mask.get_pixel(floori(x)+i, floori(z)+j).r
+			dry += int(lerpf(lerpf(there.call(0, 0), there.call(1, 0), x-floorf(x)), lerpf(there.call(0, 1), there.call(1, 1), x-floorf(x)), z-floorf(z)) < 0.55)
 	report(places > 100 and dry == 0, "%d of %d places along the small streams have water" % [places-dry, places])
 
 	for path in ["user://test_alive_save.json", "user://test_alive_lore.json"]:
