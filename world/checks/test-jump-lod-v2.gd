@@ -29,6 +29,7 @@ func test():
 	var g = load("res://island.tscn").instantiate()
 	root.add_child(g)
 	await physics_frame
+	print("island seed ", g.world_seed)
 	g.started = true
 	g.time = 60.0
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
