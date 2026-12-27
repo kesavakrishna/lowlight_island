@@ -168,10 +168,10 @@ The result is `build\LowlightIsland-windows.zip`.
 ### Test it
 
 ```powershell
-# Every check, one after another (hours); the results go to world\checks.log
+# The 30 main checks, one after another (hours); the results go to world\checks.log
 powershell -ExecutionPolicy Bypass -File world\run_checks.ps1
 
-# One check (a few minutes)
+# One check (a few minutes). The others are in world\checks, such as test-new-trees.gd and test-water-fit.gd
 engine\Godot_console.exe --headless --fixed-fps 60 --path . --script world/checks/test-water.gd
 
 # Co-op between copies on this PC (about 10 minutes), and a long run with three players (about 5)
