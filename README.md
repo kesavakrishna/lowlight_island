@@ -1,79 +1,196 @@
 # Lowlight Island
 
-**Play with friends:** MULTIPLAYER on the main menu opens the co-op lobby for 2–4 players over the internet or your home network. One player hosts and the others join by address, then the host starts the Expedition (or continues the crew's saved one). A caught player goes down until a teammate helps them up with **E**. See [CO-OP.md](CO-OP.md) for setup and how it works. To give friends the game without Godot: `powershell -ExecutionPolicy Bypass -File Build-Windows.ps1` builds `build/LowlightIsland-windows.zip`.
+A first-person survival horror game for Windows, alone or with up to three friends. Your plane comes down in a storm on an island that hunts at night. The creatures go by sight, light and sound, and you can't fight them: you hide.
 
-Double-click **Play.cmd** for **The Last Signal**, a long expedition across the whole island. (The original six-minute rescue was removed in the water update; see [WATER-PLAN.md](WATER-PLAN.md).) Find the keeper's page by the wreck and the journal in the keeper's cabin. Then recover three lighthouse parts:
+Every run grows a new island, about 1.5 km across, with jungle, rivers, caves, a flooded lab and a lighthouse. Made with Godot 4.5.1.
 
-* the Power Core from the old mine, past a nest of sleeping Hollows
-* the Lens from a flooded lab at the bottom of the lake (the diving mask is at the fisherman's hut)
-* the Fuel from the weather station on the summit (a rope and grapple at the gorge camp opens two cliff climbs)
+* [Run the game](#run-the-game)
+* [How to play](#how-to-play)
+* [Controls](#controls)
+* [Play with friends](#play-with-friends)
+* [Saving and settings](#saving-and-settings)
+* [If something goes wrong](#if-something-goes-wrong)
+* [For developers](#for-developers)
 
-Fit the parts at the lighthouse and light the lamp. The light wakes the whole island. Shut yourself in the lighthouse, nail planks across the door, stay quiet and hold out until the ship docks at dawn. Days repeat; there is no six-minute deadline.
+## Run the game
 
-**Threats:**
+You need Windows 10 or 11 and a graphics card that supports Vulkan. The Medium setting is aimed at 60 fps at 1080p on a GTX 1650.
 
-* The island alert rises with light, noise and chases, and sends hunters after you.
-* Mire Stalkers hunt anyone wading at night.
-* Canopy Gliders knock climbers out of jungle trees.
-* The Lowlight, a towering drowned man with a light in his ribs, wakes when the island is roused.
-* Falls injure or kill.
+### The easy way: the finished game
 
-**Weather and tides:**
+Got `LowlightIsland-windows.zip` from someone? (It isn't on GitHub. [Build it yourself](#build-the-zip-for-friends) if nobody has one.)
 
-* Storms bring lightning on the heights, flash floods in the gorge and landslides.
-* Fog days and nights, and blood moons.
-* Tides decide when the shoals to the islets can be waded.
+1. Unpack the zip into its own empty folder.
+2. Run **LowlightIsland.exe**. Windows may say that it doesn't recognise the app, because it isn't signed: choose **More info**, then **Run anyway**.
+3. Click **NEW GAME**. Growing the island takes about a minute, and the window may not answer for a moment. Don't close it.
 
-**Optional sites:** a shipwreck, a sunken plane, an abandoned village, a watchtower and a sinkhole hold gear and the pages of a hidden ending.
+### From this repository
 
-**Saving:** the game autosaves at each dawn, or rest at the cabin bunk. Press **C** on the title screen to continue.
+You need [Git](https://git-scm.com/download/win) and about 3 GB of free space.
 
-**Keys:** **J** journal, **Z** binoculars, **1** flare, **2** glow stick, **5** smoke pot, **6** bitter herbs, **L** lantern, **H** bandage.
+1. **Get the files.** Open PowerShell in the folder where you want the game (the download is about 460 MB):
 
-**Settings:** **Esc** pauses and opens the settings: quality preset (Low, Medium, High or Ultra), mouse sensitivity, volume, full screen and a frame-rate display (**F3**). The game uses Godot's Forward+ renderer. Medium is aimed at 60 fps on a GTX 1650 at 1080p.
+   ```powershell
+   git clone --depth 1 https://github.com/kesavakrishna/lowlight_island.git
+   cd lowlight_island
+   ```
 
-**Water update:** in progress (see [WATER-PLAN.md](WATER-PLAN.md)). Done so far:
+   To work on the game as well, leave out `--depth 1`: you then get the whole history.
 
-* Real sea waves. The water is dark and murky, and darker the deeper you dive.
-* Reflections, sun glitter, light dancing on the seabed, and glowing plankton at night.
-* A dead reef in the lagoon near the crash, stands of kelp all round the island, and wrecks and worse on the seabed.
-* Rivers that flow and push you, and a better waterfall.
-* Ripples and wakes everywhere you move.
-* Swimming and diving: WASD where you look, **Space** up, **C** down, **Shift** fast stroke. Breath and stamina count.
-* Floating logs and crates, and a raft: 6 planks, built at the water's edge. **E** to board, W/S paddle, A/D turn.
-* Deep water is a refuge: land creatures won't follow you in, but the water has its own hunters.
+2. **Get the engine.** It is too big for GitHub. Download **Godot 4.5.1** for Windows (64-bit, the standard version, not .NET) from the [Godot archive](https://godotengine.org/download/archive/4.5.1-stable/). Make a folder called `engine` inside `lowlight_island`, put the two files in it and rename them:
 
-**World update:** in progress, in this folder (the previous version is `../lowlight_island`). The island now looks more like a rainforest valley:
+   | Downloaded file | Rename it to |
+   |---|---|
+   | `Godot_v4.5.1-stable_win64.exe` | `engine\Godot.exe` |
+   | `Godot_v4.5.1-stable_win64_console.exe` | `engine\Godot_console.exe` |
 
-* Limestone mesas with cliffs and walkable ramps, and towers 60–120 m tall.
-* Waterfalls dropping into plunge pools.
-* Sea stacks off the coast.
-* A closed jungle canopy with mossy fallen logs, hanging moss and massed colour along the water.
-* Open plains with bands of tall grass you can hide in.
-* Forest that reaches the horizon, and layered haze.
-* Ground, rock, bark and leaves painted by ourselves, no photos (`world/ground/`).
+   Use exactly this version. Already have it somewhere else? Set the environment variable `GODOT_EXE` to its full path instead.
 
-Medium uses FXAA for speed.
+3. **Prepare the files, once.** This takes a minute or more. Without it, the game can't find its models and sounds:
 
-See [STORY.md](STORY.md) for the full rules and what is built.
+   ```powershell
+   engine\Godot_console.exe --headless --path . --import
+   ```
 
-# Lowlight Island v5
+   If it crashes, run it again: it goes on where it stopped.
 
-Forest-Walk.cmd opens exploration. The v5 island distributes fireflies and small luminous colonies across walkable regions, lights the ground near emissive plants, mixes adjacent tree families, and keeps winding routes open on the rear shoulders of ridges.
+4. **Play:** double-click **Play.cmd**.
 
-# Lowlight Island v4
+**To update later:** run `git pull`, then step 3 again, because there may be new models or sounds.
 
-**Forest-Walk.cmd** opens daytime exploration on seed 1057. Use **1** for the forest interior, **2** for the river, **3** for the glow grove and **N** for day or night. Both launchers look for a portable Godot 4.5.1 at `engine/Godot.exe` (not stored in the repository because it exceeds GitHub's file size limit; download it from godotengine.org) or use the `GODOT_EXE` environment variable. The project also opens in Godot 4.5.1 through project.godot.
+## How to play
 
-## Ecosystem rules
+1. **Survive the first night.** Look for a page by the wreck. It points to the keeper's cabin.
+2. **Search the keeper's cabin.** The journal names three lighthouse parts and where they are.
+3. **Find the three parts**, in any order:
+   * the **Power Core**, in the old mine, past a nest of sleeping Hollows. Light and running wake them.
+   * the **Lens**, in a flooded lab in the lake. The diving mask from the fisherman's hut gives you the breath for it.
+   * the **Fuel**, at the weather station on the summit. The rope and grapple from the gorge camp open two cliff climbs.
+4. **Fit the parts at the lighthouse and light the lamp.** The light wakes the whole island. Shut the door, nail planks across it and hold out.
+5. **Board the ship at dawn.**
 
-* Use locally dominant plants in irregular patches. Shade pockets carry broad leaves, moss and quiet ground cover. Sunny gaps favor grasses and occasional flowers. Rocky ground gets litter, fractured chips and low shrubs. Two broadened Needle Cushion variants occupy small rocky pockets.
-* Follow the actual terrain height at the waterline. Group wet pebbles and flat stones with gaps of exposed mud. Plant fiddleheads and low ferns at the edge, broad leaves higher up, then tree ferns, palms and figs beyond. Some bends open into gravel or a plain.
-* Place fallen wood where the ground can support its length. Fit limestone to the waterfall, cliff and pool. Keep fords, the dock, the rescue corridor and walking trails available. Place understory on trail shoulders and position vines from branch coordinates.
-* Concentrate glowing plants around mature host trees near the night grove. The established light cycle drives their emission and the island retains its drifting fireflies.
-* Batch small plants and rocks spatially. The new catalogue includes 32 distant meshes. Use detailed geometry near the player and reduced silhouettes beyond it. Substantial trunks, logs and limestone provide collision. Both new giant fan palm forms have crown landings.
+There is no deadline: days repeat, and a day and a night take about 7 minutes. There is a second way off, too: the keeper's skiff, on a far beach.
 
-## Files
+**To stay alive:**
 
-The playable scene is island.tscn. The new placement and habitat rules are in world/ecosystem.gd, with bank and forest batching in island.gd and landmark placement in world/karst.gd. The 64 additions and their 32 distant alternatives are baked into flora and listed in flora/ecosystem.json. The three creature rigs and animations are in creatures. The earlier design documents describe the project's history. See this file first for v4 integration status.
+* **Crouch** in bushes, tall grass or thick leaves up a tree. Keep your **flashlight off** when they're near, and don't run past them.
+* **Watch the place itself.** Lamps falter when something is close. When it hunts you, they go out one by one, mist closes in and doors slam. When they burn again, it has lost you.
+* **Crows** fly up when anything comes near, you included, and everything hears them.
+* **Deep water** is a refuge from land creatures, but it has its own hunters at night.
+* **Long falls** injure or kill. A bandage (**H**) heals an injury.
+* **Take what others left:** a lantern, smoke pots, bitter herbs, a machete.
 
+All rules, places and creatures are in [STORY.md](STORY.md) (it gives everything away).
+
+## Controls
+
+Hold **Tab** in the game to see where to go, what you carry and every key. You can change the keys under **Esc**, then **Controls**.
+
+| Key | What it does |
+|---|---|
+| **Mouse**, **W A S D** | Look, move |
+| **Shift** / **Space** | Sprint / jump, or climb onto a ledge |
+| **C** / **Ctrl** | Crouch / lie flat |
+| **3** / **4** (hold) | Peek left / right |
+| **F** | Flashlight |
+| **E** | Use: pick up, climb, open, fit, board, help a teammate up |
+| **Q** / **V** | In a tree: climb higher / build a platform |
+| **B** / **T** | Place / turn a screen to hide behind |
+| **G** | Throw a decoy |
+| **Tab** (hold) / **M** / **J** | What to do / map / journal |
+| **Z** (hold) | Binoculars |
+| **1** / **2** | Flare / glow stick |
+| **5** / **6** / **L** | Smoke pot / bitter herbs / lantern |
+| **H** | Bandage |
+| **X** / **right mouse** | Mark a spot for your crew / shove a creature back |
+| **Esc** | Free the mouse; alone, this pauses the game and opens the settings |
+| **F11** / **F3** / **F8** | Full screen / frame rate / write a note for the developers |
+| **R** | A new island, after a run has ended |
+
+**In the water:** W A S D swims where you look, Space goes up, C dives, Shift is a fast stroke.
+**On the raft:** E gets on or off, W / S paddles, A / D turns.
+
+With the mouse free, **H** opens How to play and **O** the options.
+
+## Play with friends
+
+For 2 to 4 players. Everyone needs the same version of the game.
+
+1. Everyone clicks **MULTIPLAYER** on the main menu.
+2. One player clicks **Host**. If Windows asks, allow the game through the firewall.
+3. The others type the host's address and click **Join**.
+   * **Same Wi-Fi:** use the address that the host's lobby shows.
+   * **Different homes:** everyone installs [Tailscale](https://tailscale.com/download) (free) and uses the host's Tailscale address.
+4. The host clicks **Start Expedition**, or **Continue crew expedition** if the crew has a save.
+
+A caught player goes down instead of losing. Hold **E** beside them to help them up. The island doesn't pause. If someone's connection drops, their place waits for two minutes. The game uses port 24680. More in [CO-OP.md](CO-OP.md).
+
+## Saving and settings
+
+* **Saving:** the game saves at every dawn, and when you rest at the cabin's bunk. **LOAD GAME** on the main menu continues.
+* **Settings:** on the main menu, or **Esc** during the game: quality (Low, Medium, High, Ultra), mouse sensitivity, volume, full screen and head bob. Under **Controls**: key bindings, field of view, brightness and captions for howls.
+* **Your files**, including saves, settings and run reports, are in `%APPDATA%\Godot\app_userdata\Lowlight Island\`.
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| "Godot 4 was not found" | The engine isn't at `engine\Godot.exe`. See step 2 above. |
+| Errors about files it can't open or load, or a start that never ends | Run the import (step 3) again. It is also needed after every `git pull`. |
+| The window doesn't answer while the island grows | Normal: it takes about a minute, longer on a slow PC. Wait. |
+| It runs slowly | Choose **Low** in the settings and close other programs. **Measure-Speed.cmd** measures your PC in about five minutes. |
+| Friends can't join | Check that everyone has the same version, the host's firewall allows the game, and you use the Tailscale address between homes. |
+| Git lists hundreds of `.import` files as changed | Godot only rewrote their line endings. `git add -u -- '*.import'` clears them. |
+
+## For developers
+
+Everything is on the one branch, **`main`**. Older branches are kept as tags named `archive/...`. Read [CLAUDE.md](CLAUDE.md) before you change anything: it explains how the code is built and which rules to follow.
+
+### Programs in this folder
+
+| Double-click | What it does |
+|---|---|
+| **Play.cmd** | Starts the game |
+| **Forest-Walk.cmd** | A quiet walk by day, without the story. **1**, **2**, **3** jump to the forest, the river and the glow grove; **N** switches day and night |
+| **Sound-Board.cmd** | Plays every sound in the game |
+| **Measure-Speed.cmd** | Measures the frame rate and opens the results |
+
+### Build the zip for friends
+
+They then don't need Godot. You need the 4.5.1 export templates once: open the project in Godot and choose **Editor > Manage Export Templates > Download**. Then:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File Build-Windows.ps1
+```
+
+The result is `build\LowlightIsland-windows.zip`.
+
+### Test it
+
+```powershell
+# Every check, one after another (hours); the results go to world\checks.log
+powershell -ExecutionPolicy Bypass -File world\run_checks.ps1
+
+# One check (a few minutes)
+engine\Godot_console.exe --headless --fixed-fps 60 --path . --script world/checks/test-water.gd
+
+# Co-op between copies on this PC (about 10 minutes), and a long run with three players (about 5)
+powershell -ExecutionPolicy Bypass -File world\checks\coop_smoke.ps1
+powershell -ExecutionPolicy Bypass -File world\checks\soak.ps1
+```
+
+Run the last two alone, because they play in real time.
+
+### Where to read more
+
+| File | About |
+|---|---|
+| [STORY.md](STORY.md) | The rules: places, creatures, weather, tools and endings |
+| [CO-OP.md](CO-OP.md) | Playing together, and how it works inside |
+| [CLAUDE.md](CLAUDE.md) | How the code is built, all commands, and the rules for changing it |
+| [V8-ART-PLAN.md](V8-ART-PLAN.md), [WATER-PLAN.md](WATER-PLAN.md) | The current work on the look and the water |
+| [SOUND.md](SOUND.md), [audio/CREDITS.md](audio/CREDITS.md) | The sounds, and who recorded them |
+| [WHAT-WE-BUILT.md](WHAT-WE-BUILT.md) | What has been built, in order |
+| [LOWLIGHT_ISLAND.md](LOWLIGHT_ISLAND.md) | The original design |
+
+**Credits:** the sounds are CC0 recordings from Freesound, except the menu music, by quatricise ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The full list is in [audio/CREDITS.md](audio/CREDITS.md).

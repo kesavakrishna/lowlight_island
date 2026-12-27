@@ -371,3 +371,24 @@ Target look: the "Insane Open World" Frontiers of Pandora free roam (`WORLD-REFE
 
 Review pictures: `world/capture_world.gd` (windowed, seed as argument) writes Waterfall, Tower, Stream, Lake, Forest, Night, Plain, Overview and Map views to `world/review/<seed>/`. Run every check with `world/run_checks.ps1` (writes `world/checks.log`). Not done yet: a second waterfall/gorge set piece, model-based rocks, fauna, and a frame-rate measurement on the GTX 1650.
 
+## From the old README (versions 4 and 5)
+
+### Lowlight Island v5
+
+Forest-Walk.cmd opens exploration. The v5 island distributes fireflies and small luminous colonies across walkable regions, lights the ground near emissive plants, mixes adjacent tree families, and keeps winding routes open on the rear shoulders of ridges.
+
+### Lowlight Island v4
+
+**Forest-Walk.cmd** opens daytime exploration on seed 1057. Use **1** for the forest interior, **2** for the river, **3** for the glow grove and **N** for day or night. Both launchers look for a portable Godot 4.5.1 at `engine/Godot.exe` (not stored in the repository because it exceeds GitHub's file size limit; download it from godotengine.org) or use the `GODOT_EXE` environment variable. The project also opens in Godot 4.5.1 through project.godot.
+
+#### Ecosystem rules
+
+* Use locally dominant plants in irregular patches. Shade pockets carry broad leaves, moss and quiet ground cover. Sunny gaps favor grasses and occasional flowers. Rocky ground gets litter, fractured chips and low shrubs. Two broadened Needle Cushion variants occupy small rocky pockets.
+* Follow the actual terrain height at the waterline. Group wet pebbles and flat stones with gaps of exposed mud. Plant fiddleheads and low ferns at the edge, broad leaves higher up, then tree ferns, palms and figs beyond. Some bends open into gravel or a plain.
+* Place fallen wood where the ground can support its length. Fit limestone to the waterfall, cliff and pool. Keep fords, the dock, the rescue corridor and walking trails available. Place understory on trail shoulders and position vines from branch coordinates.
+* Concentrate glowing plants around mature host trees near the night grove. The established light cycle drives their emission and the island retains its drifting fireflies.
+* Batch small plants and rocks spatially. The new catalogue includes 32 distant meshes. Use detailed geometry near the player and reduced silhouettes beyond it. Substantial trunks, logs and limestone provide collision. Both new giant fan palm forms have crown landings.
+
+#### Files
+
+The playable scene is island.tscn. The new placement and habitat rules are in world/ecosystem.gd, with bank and forest batching in island.gd and landmark placement in world/karst.gd. The 64 additions and their 32 distant alternatives are baked into flora and listed in flora/ecosystem.json. The three creature rigs and animations are in creatures. The earlier design documents describe the project's history. See this file first for v4 integration status.
