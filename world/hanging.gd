@@ -34,6 +34,8 @@ func setup(game) -> void:
 func add(item: Node3D, hook: Vector3, airy: float, lamp = null) -> void:
 	var hung := Hung.new()
 	hung.item = item
+	if item is GeometryInstance3D:   # moving, it would have every lamp nearby redraw all its shadows: 1 ms a frame in the cabin
+		item.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	hung.rest = item.global_transform
 	hung.hook = item.global_transform*hook
 	hung.pull = 9.8/maxf(hung.hook.distance_to(item.global_position), 0.2)

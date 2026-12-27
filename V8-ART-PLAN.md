@@ -208,7 +208,7 @@ Kesav wants the island to feel like a horror game. This goes against some of the
 * **Cloth** (`world/cloth.gd`, `world/life/cloth.gdshader`): the tent, the awning, the nets, the coat, the alarm lines and the herbs. While loading, each point gets how freely it moves and which way. The shader reads `water_time`, not `TIME`: a material that uses `TIME` makes the engine redraw every lamp's shadow each frame.
 * **The skiff** rides the waves while it waits (`skiff.ride()`); the ship at the jetty, which only rolled, now lifts with the swell too (`water.swell()`).
 * **Small streams and puddles:** this pass brought a second version of their water (squares of film with a mirror, `world/trickle.gdshader`, in the history at adce307). Kesav had already chosen the one that the ground draws, so that one stayed.
-* Check: `world/checks/test-alive.gd`. **Not measured:** what this costs on a real card. The part most likely to show is a swinging lamp close by (its shadows are drawn again as it moves).
+* Check: `world/checks/test-alive.gd`. **What it costs** (27 December 2026, RTX 4060): the swinging had cost 1 ms a frame near a lamp, because the keeper's lantern cast a shadow and every move made the cabin's lamp redraw all of its own. What hangs casts no shadow now, and swinging costs 0.1 to 0.4 ms.
 
 ## Order (pictures and tests after each step)
 

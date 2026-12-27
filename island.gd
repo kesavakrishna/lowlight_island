@@ -3963,6 +3963,7 @@ func glint(parent: Node3D, height: float) -> void:
 		speck.gradient.set_color(1, Color(1, 1, 1, 0))
 		speck.gradient.add_point(0.3, Color(1, 1, 1, 0.5))
 	var dot := Sprite3D.new()
+	dot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF   # (what glints may swing: world/hanging.gd)
 	dot.texture = speck
 	dot.pixel_size = 0.0022
 	dot.billboard = BaseMaterial3D.BILLBOARD_ENABLED
