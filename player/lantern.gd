@@ -22,16 +22,14 @@ func setup(game, mine: bool) -> void:
 	body = g.props.put("lantern", self, Vector3.DOWN*HANGS)
 	body.scale = Vector3.ONE*SIZE
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var flame: MeshInstance3D = g.props.put("flame", body, Vector3.ZERO)
-	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var fire: StandardMaterial3D = g.story.glow_material(Color("ffb45e"), 4.0)
-	flame.material_override = fire
+	var flame: MeshInstance3D = g.story.dressing.flame(body, 0.122)
 	light = g.story.dressing.glow_light(self, 0.15*SIZE-HANGS, Color("ffac5c"), 4.0, 13.0, true)
 	light.distance_fade_enabled = not mine
 	if mine:   # your own flashlight would burn it white (player/own_body.gd)
 		body.layers = g.own_body.SEEN
 		flame.layers = g.own_body.SEEN
-	g.lamps.add(light, fire, false, false)   # nothing puts it out but you
+	g.lamps.add(light, null, false, false)   # nothing puts it out but you
+	g.lamps.lamps.back().flame = flame
 	hide()
 
 # Both hands are busy: it stands somewhere at your feet, still burning.

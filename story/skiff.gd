@@ -10,6 +10,8 @@ const PARTS := ["motor_head", "petrol", "oars"]
 const NAMES := {"motor_head": "the motor head", "petrol": "the can of petrol", "oars": "the oars"}
 const LEAD_NAMES := {"motor_head": "Motor head", "petrol": "Petrol", "oars": "Oars"}
 const WARM_UP := 45.0           # seconds of noise before it floats
+const RIDES := 0.42             # metres her gunwale stands out of the water
+const SLIDES := 4.0             # seconds, off the sand onto the water
 const WINDOW := 40.0            # seconds afloat before it drifts out
 const HEARD := 320.0            # metres: creatures this far off come for the motor
 const CALL_EVERY := 4.0
@@ -28,6 +30,7 @@ var spots := {}                 # part -> [where it lies, the place, as the note
 var fitted := {}
 var clock := -1.0               # from WARM_UP+WINDOW down to 0 once the motor runs; -1 before
 var floated := false            # the tide has taken it
+var riding := 0.0               # 0 still on the sand, 1 riding the waves
 var gone := false
 var aboard := false             # you went with it
 var boat: Node3D
@@ -222,6 +225,8 @@ func start() -> void:
 	g.show_message("The motor coughs, and catches. It is LOUD: everything on the island heard that.\nIt needs to warm up before the tide will take it. Hold on, close by.", 6.0)
 
 func step(delta: float) -> void:
+	if floated and boat.visible:
+		ride(delta)
 	if clock < 0.0 or gone:
 		return
 	clock = maxf(clock-delta, 0.0)
@@ -233,16 +238,37 @@ func step(delta: float) -> void:
 			g.population.alert(boat.global_position, HEARD)
 	if afloat() and not floated:
 		floated = true
-		var float_y: float = g.water.surface_at(afloat_at)+DEPTH-0.3
+		var float_y: float = g.water.surface_at(afloat_at)+RIDES
 		var slide: Tween = g.create_tween().set_parallel()
-		slide.tween_property(boat, "position", Vector3(afloat_at.x, float_y, afloat_at.z), 4.0).set_trans(Tween.TRANS_SINE)
-		slide.tween_property(boat, "quaternion", Basis.looking_at(sea, Vector3.UP).get_rotation_quaternion(), 4.0)   # level on the water
+		slide.tween_property(boat, "position", Vector3(afloat_at.x, float_y, afloat_at.z), SLIDES).set_trans(Tween.TRANS_SINE)
+		slide.tween_property(boat, "quaternion", level_basis().get_rotation_quaternion(), SLIDES)
 		g.show_message("It's afloat! Get aboard: %d seconds." % int(WINDOW), 5.0)
 	if clock <= 0.0 and s.host():
 		if s.coop():
 			g.coop.world_event("skiff_gone", [])
 		else:
 			leave()
+
+func level_basis() -> Basis:
+	return Basis.looking_at(sea, Vector3.UP)
+
+# On the water it is never still: it lifts and tips with the waves, and rolls a little by itself.
+func ride(delta: float) -> void:
+	riding = minf(riding+delta/SLIDES, 2.0)
+	var sways := smoothstep(1.0, 1.6, riding)   # once it has slid off the sand
+	if sways == 0.0:
+		return
+	var here: Vector3 = boat.global_position
+	var side := sea.cross(Vector3.UP)
+	var bow: float = g.water.swell(here+sea*1.6)
+	var stern: float = g.water.swell(here-sea*1.6)
+	var across: float = g.water.swell(here+side*0.7)-g.water.swell(here-side*0.7)
+	var t: float = g.water.time
+	var pitch := clampf((bow-stern)/3.2, -0.08, 0.08)+0.018*sin(t*1.7)
+	var roll := clampf(across/1.4, -0.09, 0.09)+0.04*sin(t*1.25)
+	boat.basis = level_basis()*Basis.from_euler(Vector3(pitch, 0, roll)*sways)
+	var crest := maxf(maxf(bow, stern), g.water.swell(here))   # over the highest wave along her, or the sea would stand in her
+	boat.position.y = lerpf(boat.position.y, g.gen.SEA+g.sea_offset+RIDES+crest+0.015*sin(t*1.1), sways*minf(delta*6.0, 1.0))
 
 # It drifts out on the tide, with whoever got aboard (co-op: the "skiff_gone" event).
 func leave() -> void:
@@ -252,7 +278,8 @@ func leave() -> void:
 	clock = 0.0
 	body.get_child(0).disabled = true
 	var way: Tween = g.create_tween()
-	way.tween_property(boat, "position", boat.position+sea*160.0, 24.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	for along in ["x", "z"]:   # (its height is the waves')
+		way.parallel().tween_property(boat, "position:"+along, boat.position[along]+sea[along]*160.0, 24.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	way.parallel().tween_property(motor, "volume_db", -40.0, 24.0)
 	way.tween_callback(boat.hide)
 	if not aboard and not g.me.escaped:

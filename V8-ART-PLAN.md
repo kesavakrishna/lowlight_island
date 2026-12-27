@@ -201,6 +201,15 @@ Kesav wants the island to feel like a horror game. This goes against some of the
 * **Endings** (`world/ending.gd`): when a run ends you see it before you read it. From the stern of the ship you watch the island go down into the mist, with the Lowlight by its tower and those who couldn't leave along the shore. From the skiff, those in the water come after you for a while. If you didn't get away: your flashlight on the ground, and the feet that stop beside it. Then a grey morning, and who stands there now. Any key skips it; it never plays in the checks.
 * **Smaller:** eleven photo textures that nothing showed any more are gone, with the globals that loaded them on every run; and a thin dark line no longer crosses the ground 12 m from some rivers (the map of fresh-water levels was blended with its own "none").
 
+**Seventh pass (26 December 2026): the places people left don't stand still.** Kesav said yes to these.
+
+* **Flames** (`world/life/flame.gdshader`, `dressing.flame()`) lick, lean in a draught and sink when something comes near. They replace the kit's solid `flame`.
+* **Hanging lamps** (`world/hanging.gd`): a small pendulum on a hook. They hardly move when all is well, swing in a storm, and start to rock when something hunts close by: one more quiet warning. The cabin's and the weather station's lanterns now hang over the tables from the roof, and every lamp post has an arm with its lantern hanging from it. The lab's tube, the lookout's lantern and the keeper's own swing too. Within 13 m the light swings with the lamp, and so do the shadows; further off only the lamp moves, because each move of a light redraws its shadows.
+* **Cloth** (`world/cloth.gd`, `world/life/cloth.gdshader`): the tent, the awning, the nets, the coat, the alarm lines and the herbs. While loading, each point gets how freely it moves and which way. The shader reads `water_time`, not `TIME`: a material that uses `TIME` makes the engine redraw every lamp's shadow each frame.
+* **The skiff** rides the waves while it waits (`skiff.ride()`); the ship at the jetty, which only rolled, now lifts with the swell too (`water.swell()`).
+* **Small streams and puddles:** this pass brought a second version of their water (squares of film with a mirror, `world/trickle.gdshader`, in the history at adce307). Kesav had already chosen the one that the ground draws, so that one stayed.
+* Check: `world/checks/test-alive.gd`. **Not measured:** what this costs on a real card. The part most likely to show is a swinging lamp close by (its shadows are drawn again as it moves).
+
 ## Order (pictures and tests after each step)
 
 1. **Terrain**: smooth the faceted 4 m shapes (no pyramid peaks or tent ridges), erosion-like detail, soft normals; the waterfall and river banks.

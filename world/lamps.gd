@@ -12,6 +12,8 @@ class Lamp:
 	var bright := 0.0           # its brightness when all is well
 	var glass: BaseMaterial3D   # the part you see glowing, or null,
 	var glow := 0.0             # ...and how strongly
+	var flame: MeshInstance3D   # its flame (world/life/flame.gdshader), or null
+	var danger := 0.0           # how close something is, 0 to 1
 	var rhythm := 0.0           # its own, so that no two falter together
 	var blinks := false
 	var dies := true            # false: it falters, but the dark can't put it out
@@ -52,6 +54,7 @@ func _process(delta: float) -> void:
 			continue  # nobody sees it
 		burn(lamp, lamp.dies and g.mood.covers(at), delta)
 		var danger := danger_at(at, WARNS_AT, about)
+		lamp.danger = danger
 		var level := brightness(clock+lamp.rhythm, danger)*guttering(lamp)
 		if lamp.blinks and fmod(clock, 3.2) > 1.3:
 			level = 0.0
@@ -64,6 +67,12 @@ func _process(delta: float) -> void:
 		lamp.light.light_energy = lamp.bright*level
 		if lamp.glass != null:
 			lamp.glass.emission_energy_multiplier = lamp.glow*level
+		if lamp.flame != null:
+			# It sinks as something comes near, and leans away from what the lamp hangs in: a draught, or the wind of a hunt.
+			var pull: float = 0.004+0.016*maxf(g.mood.fury, smoothstep(0.35, 0.9, danger))
+			var gust := Vector2(wobble.get_noise_1d(clock*0.9+lamp.rhythm), wobble.get_noise_1d(clock*0.9+lamp.rhythm+50.0))
+			lamp.flame.set_instance_shader_parameter("draught", gust*2.0*pull)
+			lamp.flame.set_instance_shader_parameter("burns", clampf(level*lerpf(1.0, 0.45, smoothstep(0.35, 0.95, danger)), 0.0, 1.0))
 		if lamp.moths != null:
 			lamp.gathered = move_toward(lamp.gathered, 1.0 if lamp.life > 0.5 and danger < 0.45 else 0.0, delta*(0.12 if lamp.gathered < 1.0 and danger < 0.45 else 1.1))
 			lamp.moths.set_instance_shader_parameter("gathered", lamp.gathered)

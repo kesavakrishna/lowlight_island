@@ -2,6 +2,8 @@ extends Node
 # What people left behind: the furniture, lamps, marks and small things that show someone lived, waited or died in each
 # place. It is all for the eye, and to hide behind: it changes no rule and draws no random numbers.
 
+const LANTERN_HOOK := 0.36  # how high a lantern's handle is
+
 var g
 var s                       # story/expedition.gd
 var base := Vector3.ZERO    # the place being dressed: the middle of its floor,
@@ -19,6 +21,7 @@ var hull: Node3D                     # the rescue ship, rocking
 var searchlight: SpotLight3D
 var hewn := 0                        # how many sides of rock the mine has so far
 var hush := 20.0                     # seconds until you hear something in the house with you
+var wick: QuadMesh                   # every flame's
 var cups: Node3D                     # the wind gauge on the weather station: it spins up before you see why
 
 func setup(game, story) -> void:
@@ -62,6 +65,8 @@ func _process(delta: float) -> void:
 		door_seen = s.door_hp
 	if hull != null:
 		hull.rotation = Vector3(0.012*sin(clock*0.7), 0, 0.03*sin(clock*0.9))
+		if not g.ended:   # (world/ending.gd rides the waves itself)
+			hull.position.y = lerpf(hull.position.y, 0.7*g.water.swell(hull.global_position), minf(delta*1.5, 1.0))
 		searchlight.rotation.y = 0.9*sin(clock*0.35)
 
 # A door left ajar (world/doors.gd), hung at (x, z) on the left as you look out.
@@ -177,15 +182,38 @@ func free_near(x: float, z: float, room: float) -> Vector2:
 func lantern(x: float, y: float, z: float, bright: float, reach: float) -> void:
 	burn(put("lantern", x, y, z, 35.0), bright, reach)
 
+# A lantern on a cord from the roof, its foot at `y`. It swings (world/hanging.gd), and the shadows in the room with it.
+func hung_lantern(x: float, y: float, z: float, roof: float, bright: float, reach: float) -> void:
+	var lamp := put("lantern", x, y, z, 35.0)
+	var cord: MeshInstance3D = g.props.put("rope", lamp, Vector3.UP*LANTERN_HOOK)
+	cord.scale = Vector3(0.45, roof-y-LANTERN_HOOK, 0.45)
+	cord.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	g.hanging.add(lamp, Vector3.UP*(roof-y), 0.12, burn(lamp, bright, reach))
+
+# A flame on a wick, at this height.
+func flame(parent: Node3D, height: float) -> MeshInstance3D:
+	if wick == null:
+		wick = QuadMesh.new()
+		wick.size = Vector2(0.044, 0.08)
+		wick.material = ShaderMaterial.new()
+		wick.material.shader = preload("res://world/life/flame.gdshader")
+	var fire := MeshInstance3D.new()
+	fire.mesh = wick
+	fire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fire.visibility_range_end = 60.0
+	parent.add_child(fire)
+	fire.position.y = height
+	return fire
+
 # Light a lantern, or a candle, whose flame sits `lower`. It falters when something is near (world/lamps.gd).
-func burn(body: MeshInstance3D, bright: float, reach: float, lower := 0.0) -> void:
-	var flame: MeshInstance3D = g.props.put("flame", body, Vector3.DOWN*lower)
-	var fire: StandardMaterial3D = s.glow_material(Color("ffb45e"), 4.0)
-	flame.material_override = fire
-	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+# Gives back the lamp, as world/lamps.gd keeps it.
+func burn(body: MeshInstance3D, bright: float, reach: float, lower := 0.0) -> Variant:
 	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # or its own frame would black out the room
-	g.lamps.add(glow_light(body, 0.17-lower, Color("ffac5c"), bright, reach, true), fire)
-	g.lamps.lamps.back().moths = g.critters.moths_at(body, 0.2-lower)
+	g.lamps.add(glow_light(body, 0.17-lower, Color("ffac5c"), bright, reach, true))
+	var lamp = g.lamps.lamps.back()
+	lamp.flame = flame(body, 0.122-lower)
+	lamp.moths = g.critters.moths_at(body, 0.2-lower)
+	return lamp
 
 # A lantern on a post, on the way to a door. It lights only its own patch of ground, so that whatever comes out of the door
 # is a shape against the light behind it. Two in a row show you how fast the dark is coming (world/mood.gd).
@@ -193,8 +221,14 @@ func lamp_post(x: float, z: float) -> void:
 	var free := free_near(x, z, 0.8)
 	var foot := spot(free.x, 0, free.y)
 	foot.y = g.ground_surface_height(foot)
-	post(foot-Vector3.UP*0.3, 1.5).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # or it would stand in a black ring
-	lantern(free.x, foot.y+1.2-base.y, free.y, 1.5, 5.5)
+	var inward := -signf(x)*right   # its arm reaches over the path
+	var wood := post(foot-Vector3.UP*0.3, 2.05)
+	var arm := post(foot+Vector3.UP*1.66-inward*0.12, 0.62)
+	arm.basis = Basis(out, inward, out.cross(inward))*Basis.from_scale(Vector3(0.7, 0.31, 0.7))
+	for piece in [wood, arm]:
+		piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # or it would stand in a black ring
+	var lamp: MeshInstance3D = g.props.put("lantern", g, foot+inward*0.38+Vector3.UP*(1.68-LANTERN_HOOK), Vector3(0, 35.0+foot.x*50.0, 0))
+	g.hanging.add(lamp, Vector3.UP*LANTERN_HOOK, 1.0, burn(lamp, 1.5, 5.5))
 
 # A mark on a wall or floor (props/marks/). `facing` is the way the surface looks, `top` where the mark's top edge points.
 func mark(picture: String, at: Vector3, facing: Vector3, wide: float, top := Vector3.UP, strength := 0.9) -> void:
@@ -314,7 +348,7 @@ func cabin(floor_middle: Vector3, facing: Vector3) -> void:
 	watches(put("coat", 1.35, 0, 1.98, 180), 55.0)
 	put("photo_b", -1.1, 1.45, -2.08)
 	put("shoe", 0.15, 0.02, 1.2, 130)
-	lantern(0.72, 0.75, -1.05, 7.0, 14.0)
+	hung_lantern(0.72, 1.42, -1.05, 2.42, 7.0, 14.0)   # over the table
 	lamp_post(1.9, 7.5)
 	lamp_post(-1.9, 13.0)
 	ajar(-0.64, 2.32, 1.27, 106.0)
@@ -450,10 +484,11 @@ func lab(floor_middle: Vector3, facing: Vector3, ceiling: float) -> void:
 	put("drum", -1.5, 0.29, 2.4, 40, false, 90)
 	put("cupboard", 2.25, 0, 0.6, 90, true)
 	put("clue_board", 2.44, high-1.15, -1.4, 90)
-	put("strip_light", 0, high-0.42, -0.4, 90, false, 0, 7)
+	var strip := put("strip_light", 0, high-0.42, -0.4, 90, false, 0, 7)
 	var tube: OmniLight3D = glow_light(g, 0.0, Color("cfe0c8"), 4.0, 11.0, true)
 	tube.position = spot(0, high-0.5, -0.4)
 	g.lamps.add(tube)
+	g.hanging.add(strip, Vector3.UP*0.42, 0.0, g.lamps.lamps.back())
 	put("page_a", 1.6, high-0.93, 0.6, 30)
 	mark("it_hears", spot(-2.46, high-0.55, -1.2), right, 1.5)
 	mark("claws_deep", spot(-0.4, high-0.7, -3.46), out, 0.9)
@@ -498,7 +533,7 @@ func station(floor_middle: Vector3, facing: Vector3, mast_top: Vector3) -> void:
 	put("books", 1.85, 0.92, -0.45, 90)
 	put("tins", 1.85, 1.35, -0.6, 90)
 	put("bedroll", 0.35, 0, 0.75, 4)
-	lantern(0.0, 0.84, -1.5, 6.0, 13.0)
+	hung_lantern(0.0, 1.42, -1.3, 2.42, 6.0, 13.0)
 	lamp_post(2.0, 7.5)
 	ajar(-0.68, 2.2, 1.36, 98.0)
 	lay("generator", 3.1, -0.4, 90, true)

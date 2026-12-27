@@ -3,6 +3,7 @@ extends Node
 # of them costs little to draw. Place one by its name: put("lantern", parent, position, turn).
 
 const KITS := ["plane", "boat", "house", "items", "coast", "mine", "built", "life", "gear", "rooms", "lab", "sea", "wild", "ground", "skiff"]
+const Cloth := preload("res://world/cloth.gd")
 const FAR := 80.0  # how many times its own size away a prop is still drawn: a chair to 100 m, a wall to 300 m
 const LAMP_BLOCKER := 32  # the render layer of whatever throws a shadow in lamplight: walls, props and creatures
 
@@ -20,10 +21,13 @@ func _init() -> void:
 		paint.vertex_color_use_as_albedo = true  # the buildings are darker in their corners
 		var model: Node = load(folder + ".glb").instantiate()
 		for part: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-			part.mesh.surface_set_material(0, paint)
+			var mesh: Mesh = part.mesh
+			mesh.surface_set_material(0, paint)
+			if Cloth.LOOSE.has(String(part.name)):
+				mesh = Cloth.loosen(part.name, mesh, paint)
 			if meshes.has(String(part.name)):
 				push_error("Two props are called %s: the one in %s hides the other." % [part.name, kit])
-			meshes[String(part.name)] = part.mesh
+			meshes[String(part.name)] = mesh
 		model.free()
 
 # `turn` is in degrees round each axis. A solid prop can be walked on and hidden behind; its shape is the mesh itself.
