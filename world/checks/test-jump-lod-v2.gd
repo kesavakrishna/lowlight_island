@@ -27,6 +27,8 @@ func jump_peak(g, spot: Vector3) -> float:
 
 func test():
 	var g = load("res://island.tscn").instantiate()
+	if not OS.get_cmdline_user_args().is_empty():
+		g.world_seed = int(OS.get_cmdline_user_args()[0])
 	root.add_child(g)
 	await physics_frame
 	print("island seed ", g.world_seed)
@@ -68,6 +70,22 @@ func test():
 	# Jump on the branch and land back on it, still in the tree.
 	h = await jump_peak(g,site.seat+Vector3.UP*0.05)
 	check(h > 0.6 and g.perch != null and g.player.position.y > site.seat.y-0.5,"jump on a branch and land back on it (%.2f m, in tree %s)" % [h,g.perch != null])
+	# Seats that hold the capsule fast (island.wriggle_free): Space must lift you there too.
+	var held := 0
+	var lifted := 0
+	for tight in g.perches:
+		if held == 3 or tight.kind != "Copper Coppice - spreading" or tight.pad == null:
+			continue
+		g.player.position = tight.seat+Vector3.UP*0.05
+		g.player.velocity = Vector3.ZERO
+		for i in 14:
+			g.player.velocity = Vector3(0, g.player.velocity.y-0.3, 0)
+			g.player.move_and_slide()
+		if g.player.test_move(g.player.global_transform, Vector3.UP*0.05):
+			held += 1
+			h = await jump_peak(g, tight.seat+Vector3.UP*0.05)
+			lifted += int(h > 0.2)
+	check(lifted == held, "Space lifts you off the seats that hold you fast (%d of %d)" % [lifted, held])
 	# LOD: every distant tree mesh takes over no closer than 10 m. Cohesion pass: the swap is
 	# world/nature.gdshaderinc's dither (instance parameter lod_fade, z..w = fading in), not the engine's fade
 	# margin; the engine's own range must not cut the model before the dither brings it in.

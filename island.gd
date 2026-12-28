@@ -5259,6 +5259,8 @@ func step_world(delta: float) -> void:
 		player.velocity.z = horizontal.z
 		player.velocity.y -= 18.0 * delta
 		if jump_requested and player.is_on_floor() and not placing_screen and not try_mantle():
+			if perch != null and player.test_move(player.global_transform, Vector3.UP*0.05):
+				wriggle_free()
 			player.velocity.y = JUMP_CARRYING if carrying else JUMP
 		jump_requested = false
 		clutter.walk(player)
@@ -5458,7 +5460,7 @@ var stuck_from := Vector3.ZERO
 var unstuck_count := 0
 
 func unstick(delta: float, move: Vector3) -> bool:
-	if move == Vector3.ZERO or perch != null:
+	if move == Vector3.ZERO:
 		stuck_time = 0.0
 		stuck_from = player.position
 		return false
@@ -5479,6 +5481,8 @@ func unstick(delta: float, move: Vector3) -> bool:
 			blocked_sides += 1
 	if blocked_sides < 6:
 		return false
+	if perch != null:
+		return wriggle_free()
 	for ring in range(1, 9):
 		for k in range(12):
 			var a := k*TAU/12.0+ring*0.4
@@ -5493,6 +5497,22 @@ func unstick(delta: float, move: Vector3) -> bool:
 				stuck_from = spot
 				unstuck_count += 1
 				return true
+	return false
+
+# On about one branch seat in 200 the twigs, or the hidden footpad and the tree together, hold the capsule so fast that it can
+# neither jump nor walk. Shift it to the nearest place on the wood with room to do both, or else to jump.
+func wriggle_free() -> bool:
+	for walks: bool in [true, false]:
+		for out: float in [0.0, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5]:
+			for k in range(12 if out > 0.0 else 1):
+				var way := Vector3(cos(k*TAU/12.0), 0, sin(k*TAU/12.0))
+				var at := Transform3D(player.global_basis, player.global_position+way*out+Vector3.UP*0.01)
+				# No headroom, or nothing to stand on (a ray: test_move overlooks the footpad where the tree grazes the capsule).
+				if player.test_move(at, Vector3.UP*0.3) or not blocked(at.origin+Vector3.UP*0.3, at.origin+Vector3.DOWN*0.4, 1):
+					continue
+				if not walks or range(8).any(func(i: int) -> bool: return not player.test_move(at, Vector3(cos(i*TAU/8.0), 0, sin(i*TAU/8.0))*0.2)):
+					player.global_position = at.origin
+					return true
 	return false
 
 # Up a tree, side twigs crossing a branch would stop the capsule dead. Lift over anything up to 0.32 m
